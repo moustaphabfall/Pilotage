@@ -297,6 +297,11 @@
       supprimer: async pid=>{ const {error}=await sb.rpc('projet_supprimer',{p_id:pid}); if(error) throw error; },
       dupliquer: async (src,id,nom)=>{ const {error}=await sb.rpc('projet_dupliquer',{p_src:src,p_id:id,p_nom:nom}); if(error) throw error; }
     };
+    /* Résumés de chantier : un petit document « pilotage/resume » par projet, lu pour tous les projets accessibles (la base ne renvoie que ceux dont l'utilisateur est membre) */
+    window.PILOTAGE_RESUMES = {
+      liste: async ()=>{ const ids=(PJ.projets||[]).map(p=>p.id); if(!ids.length) return []; const {data,error}=await sb.from('docs').select('projet_id,data,updated_at').eq('path','pilotage/resume').in('projet_id',ids); if(error) throw error; return data||[]; },
+      doc: async (pid,path)=>{ if(!(PJ.projets||[]).some(p=>p.id===pid)) return null; const {data,error}=await sb.from('docs').select('data').eq('projet_id',pid).eq('path',path).maybeSingle(); if(error) throw error; return data?data.data:null; }
+    };
     window.pilotageSwitchProjet = async id2=>{ try{ if(PJ&&PJ.id&&id2!==PJ.id) localStorage.setItem('pilotage_pid', PJ.id); localStorage.setItem('pg_projet', id2); }catch(e){} try{ await Promise.race([sb.auth.refreshSession(), new Promise(r=>setTimeout(r,2500))]); }catch(e){} location.reload(); };   /* jeton rafraîchi avant le rechargement : pas de déconnexion au changement de projet */
   }
 

@@ -1,0 +1,53 @@
+/* Tests du résumé de chantier, de l'agrégation, des filtres et des exports (lit <script id="chResumeJs"> de index.html, sans navigateur).
+   Lancer : node tests/chantiers.test.js */
+const fs=require('fs'), vm=require('vm'), path=require('path'), assert=require('assert');
+const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
+const m=/<script id="chResumeJs">([\s\S]*?)<\/script>/.exec(html); if(!m){ console.error('script chResumeJs introuvable'); process.exit(1); }
+const sb={console}; sb.window=sb; vm.createContext(sb); vm.runInContext(m[1],sb,{timeout:3000});
+const CR=sb.ChResume; let n=0, bad=0;
+function t(nom,fn){ n++; try{ fn(); }catch(e){ bad++; console.error('ECHEC : '+nom+' -> '+(e&&e.message)); } }
+const J=o=>JSON.stringify(o), clone=o=>JSON.parse(J(o));
+const ETAT=()=>({projet:{nom:'Résidence A'},metiers:[{id:'m1',nom:'Gros œuvre'},{id:'m2',nom:'Plomberie'}],reperage:{entreprises:[{id:'e1',nom:'Entreprise Martin'}]},
+ tasks:[{id:'T1',quoi:'Semelle',niveau:'Fondations',metierId:'m1',etat:'fait',pct:100,dureeEstimee:2},{id:'T2',quoi:'Poteau',niveau:'RDC',metierId:'m1',etat:'encours',pct:50,dureeEstimee:2},{id:'T3',quoi:'Dalle',niveau:'RDC',metierId:'m1',etat:'afaire',pct:0,dureeEstimee:4},{id:'T4',quoi:'Réseau',niveau:'RDC',metierId:'m2',etat:'encours',pct:25,lotId:'e1'},{id:'T5',quoi:'Sans niveau ni corps',etat:'afaire'},{id:'T6',quoi:'Supprimé',niveau:'RDC',metierId:'m1',etat:'fait',deleted:true},{id:'T7',quoi:'Sous-tâche',niveau:'RDC',metierId:'m1',etat:'fait',parentTaskId:'T2'}],
+ mchActions:[{statut:'ouverte'},{statut:'ouverte'},{statut:'levee'}],net:{demandes:[{statut:'recue'},{statut:'clos'},{statut:'envoyee'}],pointages:[{date:'2026-03-01'},{date:'2026-03-09'},{date:'2026-03-05'}]}});
+const R=()=>CR.calculer(ETAT(),{nom:'Résidence A',phase:'EXE',maintenant:'2026-03-10T10:00:00.000Z'});
+t('résumé : ouvrages comptés sans supprimés ni sous-tâches',()=>{ const r=R(); assert.strictEqual(r.total.n,5); assert.strictEqual(r.total.fait,1); assert.strictEqual(r.total.encours,2); assert.strictEqual(r.total.afaire,2); });
+t('résumé : avancement pondéré par la durée estimée',()=>{ const r=R(); const att=(100*2+50*2+0*4+25*1+0*1)/(2+2+4+1+1); assert(Math.abs(r.total.pct-Math.round(att*10)/10)<0.001,r.total.pct+' vs '+att); });
+t('résumé : par corps d état',()=>{ const r=R(); const go=r.corps.find(c=>c.nom==='Gros œuvre'); assert.strictEqual(go.n,3); assert.strictEqual(go.pct,Math.round((100*2+50*2)/(8)*10)/10); assert(r.corps.find(c=>c.nom==='Plomberie')); assert(r.corps.find(c=>c.nom==='Sans corps d’état')); });
+t('résumé : par niveau, avec « Sans niveau »',()=>{ const r=R(); assert.strictEqual(J(r.niveaux.map(x=>x.nom).sort()),J(['Fondations','RDC','Sans niveau'])); assert.strictEqual(r.niveaux.find(x=>x.nom==='Fondations').pct,100); });
+t('résumé : par lot (entreprise), seulement les lots connus',()=>{ const r=R(); assert.strictEqual(J(r.lots.map(x=>x.nom)),J(['Entreprise Martin'])); });
+t('résumé : croisé corps x niveau',()=>{ const r=R(); const x=r.croise.find(c=>c.corps==='Gros œuvre'&&c.niveau==='RDC'); assert.strictEqual(x.n,2); assert(r.croise.length>=4); });
+t('résumé : réserves, demandes ouvertes, dernier pointage',()=>{ const r=R(); assert.strictEqual(J(r.reserves),J({ouvertes:2,total:3})); assert.strictEqual(J(r.demandes),J({ouvertes:2,total:3})); assert.strictEqual(r.dernierPointage,'2026-03-09'); });
+t('résumé : valeurs absentes = null ou 0, jamais inventées',()=>{ const r=CR.calculer({},{nom:'Vide'}); assert.strictEqual(r.total.n,0); assert.strictEqual(r.total.pct,0); assert.strictEqual(r.dernierPointage,null); assert.strictEqual(r.reserves.ouvertes,0); assert.doesNotThrow(()=>CR.calculer(null,{})); });
+t('résumé : un ouvrage fait compte 100 % même sans pourcentage, pct hors bornes borné',()=>{ const r=CR.calculer({tasks:[{etat:'fait'},{etat:'encours',pct:250},{etat:'afaire',pct:-5}]},{}); assert.strictEqual(r.total.fait,2); assert.strictEqual(r.total.afaire,1); assert(r.total.pct<=100&&r.total.pct>=0); });
+t('résumé : valide / invalide',()=>{ assert(CR.valide(R())); assert(!CR.valide(null)); assert(!CR.valide({v:1})); assert(!CR.valide({v:1,total:{n:1},corps:[]})); assert(!CR.valide('x')); });
+t('résumé : signature stable (ne dépend pas de la date de calcul)',()=>{ const a=R(), b=CR.calculer(ETAT(),{nom:'Résidence A',phase:'EXE',maintenant:'2030-01-01T00:00:00.000Z'}); assert.strictEqual(CR.signature(a),CR.signature(b)); const s=ETAT(); s.tasks[0].pct=40; s.tasks[0].etat='encours'; assert.notStrictEqual(CR.signature(a),CR.signature(CR.calculer(s,{nom:'Résidence A',phase:'EXE'}))); });
+t('résumé : petit document (moins de 40 Ko même avec beaucoup d ouvrages)',()=>{ const s=ETAT(); for(let i=0;i<5000;i++) s.tasks.push({id:'X'+i,niveau:'N'+(i%30),metierId:i%2?'m1':'m2',etat:'afaire'}); assert(J(CR.calculer(s,{})).length<40000); });
+/* ---- démonstration : plusieurs chantiers dans un projet ---- */
+const DEMO=()=>{ const s=ETAT(); s.projetsMission=[{id:'DEMO-PJM-C1',nom:'Résidence Les Tilleuls',demo:true},{id:'DEMO-PJM-C2',nom:'Bureaux du Quai',demo:true}]; ['C1','C2'].forEach((c,i)=>{ for(let k=0;k<3;k++) s.tasks.push({id:'DEMO-T-'+c+k,niveau:c+' Démo · RDC',metierId:'m1',etat:k<=i?'fait':'afaire',pct:k<=i?100:0,demo:true,demoChantier:c}); }); return s; };
+t('démo : un résumé par chantier de démonstration, marqué Démo',()=>{ const L=CR.parChantierDemo(DEMO()); assert.strictEqual(L.length,2); assert(L.every(c=>c.demo&&CR.valide(c.resume))); assert.strictEqual(L[0].nom,'Résidence Les Tilleuls'); assert.strictEqual(L[0].resume.total.n,3); assert.strictEqual(L[0].resume.total.fait,1); assert.strictEqual(L[1].resume.total.fait,2); });
+t('démo : aucun chantier de démonstration sans la marque',()=>{ assert.strictEqual(CR.parChantierDemo(ETAT()).length,0); });
+t('démo : le résumé du projet complet reste inchangé par la démo (même total)',()=>{ const r=CR.calculer(DEMO(),{}); assert.strictEqual(r.total.n,5+6); });
+/* ---- agrégation, tri, filtre ---- */
+const LISTE=()=>[{id:'P1',nom:'Chantier B',resume:CR.calculer(ETAT(),{phase:'EXE'})},{id:'P2',nom:'chantier a',archive:true,resume:CR.calculer({tasks:[{etat:'fait',niveau:'N1'}]},{phase:'DET'})},{id:'P3',nom:'Zèbre',resume:null},{id:'P4',nom:'Éco-quartier',resume:CR.calculer({tasks:[{etat:'afaire'}]},{})}];
+t('agrégation : seuls les chantiers avec résumé comptent',()=>{ const a=CR.agreger(LISTE()); assert.strictEqual(a.chantiers,3); assert.strictEqual(a.n,5+1+1); });
+t('filtre : archivés masqués par défaut, recherche sans accent ni casse',()=>{ assert.strictEqual(CR.filtrer(LISTE(),{}).length,3); assert.strictEqual(CR.filtrer(LISTE(),{archives:true}).length,4); assert.strictEqual(CR.filtrer(LISTE(),{q:'ECO'}).length,1); assert.strictEqual(CR.filtrer(LISTE(),{q:'zebre'}).length,1); assert.strictEqual(CR.filtrer(LISTE(),{archives:true,chantiers:['P1','P2']}).length,2); });
+t('tri : nom, avancement, réserves ; sans résumé en dernier',()=>{ const L=LISTE(); assert.strictEqual(CR.trier(L,'nom')[0].nom,'chantier a'); const d=CR.trier(L,'avancement_desc'); assert.strictEqual(d[0].id,'P2'); assert.strictEqual(d[d.length-1].id,'P3'); assert.strictEqual(CR.trier(L,'avancement_asc')[0].id,'P3'); assert.strictEqual(CR.trier(L,'reserves')[0].id,'P1'); });
+t('tri : ne modifie pas la liste d origine',()=>{ const L=LISTE(), ids=L.map(x=>x.id).join(); CR.trier(L,'avancement_desc'); assert.strictEqual(L.map(x=>x.id).join(),ids); });
+/* ---- exports ---- */
+t('export par chantier : une ligne par chantier avec résumé',()=>{ const x=CR.lignes(LISTE(),'chantier'); assert.strictEqual(x.lignes.length,3); assert.strictEqual(x.entetes[0],'Chantier'); assert.strictEqual(x.entetes.length,x.lignes[0].length); assert.strictEqual(x.lignes[0][0],'Chantier B'); });
+t('export par corps d état',()=>{ const x=CR.lignes(LISTE(),'corps'); assert(x.lignes.some(l=>l[0]==='Chantier B'&&l[1]==='Plomberie')); assert.strictEqual(x.entetes[1],'Corps d’état'); });
+t('export par niveau',()=>{ const x=CR.lignes(LISTE(),'niveau'); assert(x.lignes.some(l=>l[1]==='Fondations'&&l[3]==='100')); });
+t('export par lot',()=>{ const x=CR.lignes(LISTE(),'lot'); assert.strictEqual(x.lignes.length,1); assert.strictEqual(x.lignes[0][1],'Entreprise Martin'); });
+t('export croisé chantier x corps x niveau',()=>{ const x=CR.lignes(LISTE(),'croise'); assert.strictEqual(x.entetes.length,5); assert(x.lignes.some(l=>l[0]==='Chantier B'&&l[1]==='Gros œuvre'&&l[2]==='RDC')); });
+t('export synthèse par corps d état pour tous les chantiers',()=>{ const x=CR.lignes(LISTE(),'corps_global'); const go=x.lignes.find(l=>l[0]==='Gros œuvre'); assert(go); assert.strictEqual(go[1],1); });
+t('export : filtres corps et niveau',()=>{ const x=CR.lignes(LISTE(),'croise',{corps:'plomb',niveau:'rdc'}); assert(x.lignes.length>0&&x.lignes.every(l=>/Plomberie/.test(l[1])&&/RDC/.test(l[2]))); assert.strictEqual(CR.lignes(LISTE(),'corps',{corps:'introuvable'}).lignes.length,0); });
+t('export : mode inconnu = par chantier',()=>{ assert.strictEqual(CR.lignes(LISTE(),'zzz').mode,'chantier'); });
+t('export : un seul chantier',()=>{ const x=CR.lignes(CR.filtrer(LISTE(),{chantiers:['P1']}),'corps'); assert(x.lignes.every(l=>l[0]==='Chantier B')); });
+t('CSV : BOM UTF-8, séparateur point-virgule, virgule décimale',()=>{ const c=CR.csv(CR.lignes(LISTE(),'chantier')); assert.strictEqual(c.charCodeAt(0),0xFEFF); const L=c.slice(1).split('\r\n'); assert.strictEqual(L[0].split(';').length,10); assert(/;\d+,\d;/.test(L[1])||/;\d+;/.test(L[1])); assert(!/\d\.\d/.test(L[1].replace(/\d{4}-\d{2}-\d{2}/g,''))); assert(/Chantier B;EXE;5;/.test(L[1])); });
+t('CSV : guillemets, point-virgule et retour à la ligne dans une cellule',()=>{ const c=CR.csv({entetes:['A','B'],lignes:[['a;b','c"d'],['x\ny','z']]}); assert.strictEqual(c,'﻿A;B\r\n"a;b";"c""d"\r\n"x\ny";z'); });
+t('CSV : une cellule qui commence par = + @ - est neutralisée',()=>{ const c=CR.csv({entetes:['A'],lignes:[['=1+1'],['+cmd'],['@x'],['-a'],['-12'],['normal']]}).split('\r\n'); assert.strictEqual(c[1],"'=1+1"); assert.strictEqual(c[2],"'+cmd"); assert.strictEqual(c[3],"'@x"); assert.strictEqual(c[4],"'-a"); assert.strictEqual(c[5],'-12'); assert.strictEqual(c[6],'normal'); });
+t('CSV : accents conservés',()=>{ assert(/Éco-quartier/.test(CR.csv(CR.lignes(LISTE(),'chantier')))); });
+t('nom de fichier',()=>{ assert.strictEqual(CR.nomFichier('corps','csv','2026-03-10'),'chantiers-corps-2026-03-10.csv'); });
+t('pourcentage affiché avec virgule',()=>{ assert.strictEqual(CR.fmtPct(12.5),'12,5'); assert.strictEqual(CR.fmtPct(100),'100'); assert.strictEqual(CR.fmtPct('x'),''); });
+console.log(n+' tests, '+bad+' echec(s)'); process.exit(bad?1:0);

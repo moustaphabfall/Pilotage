@@ -6104,6 +6104,7 @@ async function sbPush(data){
   const old = _sbLast.length;
   for(let k=0;k<chunks.length;k++){ if(_sbLast[k]!==chunks[k]) await db.doc('pilotage/p'+k).set({s:chunks[k]}); }
   await db.doc('pilotage/meta').set({n:chunks.length, ts:new Date().toISOString(), size:str.length});
+  try{ if(typeof window.chResumeEcrire==='function') await window.chResumeEcrire(db); }catch(e){ /* le résumé est un plus : il ne bloque jamais la sauvegarde */ }
   for(let k=chunks.length;k<old;k++){ try{ await db.doc('pilotage/p'+k).delete(); }catch(e){} }
   _sbLast = chunks;
 }
@@ -51211,6 +51212,332 @@ td .dimIBl,th .dimIBl{overflow-wrap:normal;max-width:none}
   if(A[a]){ ev.preventDefault(); A[a](); }
  });
  window.evlUi={listeHtml:listeHtml,migrer:migrer,corrQuestionHtml:corrQuestionHtml,deposer:deposer,evalsAdmin:evalsAdmin,evalsEleveHtml:evalsEleveHtml,comptesAdmin:comptesAdmin,comptesEleve:comptesEleve,pseudoEvs:pseudoEvs,recap:recap,jouer:jouer,voirResultat:voirResultat,rafraichirTout:rafraichirTout,valide:valide,relecture:relecture,transformer:transformer};
+})();
+</script>
+<script id="chResumeJs">
+(function(G){
+ 'use strict';
+ /* Tous les chantiers : résumé d'un chantier (petit document gardé avec le projet), agrégation, exports.
+    Module pur, sans écran, testé sans navigateur. Un projet = un chantier. Le résumé est recalculé à chaque sauvegarde du projet. */
+ var VERSION=1, SANS_CORPS='Sans corps d’état', SANS_NIVEAU='Sans niveau';
+ function arr(a){ return Array.isArray(a)?a:[]; }
+ function r1(n){ return Math.round(n*10)/10; }
+ function txt(s){ return String(s==null?'':s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,' ').trim(); }
+ function pctTache(t){ if(t.etat==='fait') return 100; var p=Number(t.pct); if(!isFinite(p)) p=0; return Math.max(0,Math.min(100,p)); }
+ function poids(t){ var d=Number(t.dureeEstimee); return d>0?d:1; }
+ function etatDe(t){ if(t.etat==='fait'||pctTache(t)>=100) return 'fait'; if(t.etat==='encours'||pctTache(t)>0) return 'encours'; return 'afaire'; }
+ function ouvrages(S){ return arr(S&&S.tasks).filter(function(t){ return t&&!t.deleted&&!t.parentTaskId; }); }
+ function nomCorps(S,t){ var m=arr(S.metiers).filter(function(x){ return x.id===t.metierId; })[0]; return txt(m&&m.nom)||SANS_CORPS; }
+ function nomLot(S,t){ if(txt(t.lotNom)) return txt(t.lotNom); var ents=arr(S.reperage&&S.reperage.entreprises), e=ents.filter(function(x){ return x.id===t.lotId; })[0]; return txt(e&&e.nom); }
+ function cumul(){ return {n:0,sp:0,sw:0,fait:0,encours:0,afaire:0}; }
+ function ajoute(c,t){ var w=poids(t); c.n++; c.sp+=pctTache(t)*w; c.sw+=w; c[etatDe(t)]++; }
+ function sortie(nom,c){ return {nom:nom,n:c.n,pct:c.sw?r1(c.sp/c.sw):0,fait:c.fait,encours:c.encours,afaire:c.afaire}; }
+ function groupes(list,keyFn){ var m={}, ordre=[]; list.forEach(function(t){ var k=keyFn(t); if(!k) return; if(!m[k]){ m[k]=cumul(); ordre.push(k); } ajoute(m[k],t); }); return ordre.sort(function(a,b){ return a.localeCompare(b,'fr',{numeric:true,sensitivity:'base'}); }).map(function(k){ return sortie(k,m[k]); }); }
+ /* résumé d'un état de projet. ctx : {nom, phase, maintenant (ISO)} */
+ function calculer(S,ctx){
+  ctx=ctx||{}; S=S||{}; var T=ouvrages(S), tot=cumul(); T.forEach(function(t){ ajoute(tot,t); });
+  var corps=groupes(T,function(t){ return nomCorps(S,t); }), niveaux=groupes(T,function(t){ return txt(t.niveau)||SANS_NIVEAU; }), lots=groupes(T,function(t){ return nomLot(S,t); });
+  var cr={}, ordre=[]; T.forEach(function(t){ var k=nomCorps(S,t)+'\u0001'+(txt(t.niveau)||SANS_NIVEAU); if(!cr[k]){ cr[k]=cumul(); ordre.push(k); } ajoute(cr[k],t); });
+  var croise=ordre.slice(0,400).map(function(k){ var p=k.split('\u0001'), s=sortie('',cr[k]); return {corps:p[0],niveau:p[1],n:s.n,pct:s.pct}; });
+  var net=S.net||{}, dem=arr(net.demandes), pts=arr(net.pointages), act=arr(S.mchActions);
+  var dernier=pts.map(function(p){ return String(p.date||''); }).filter(Boolean).sort().pop()||null;
+  var ouvDem=dem.filter(function(d){ return !/^(clos|close|termine|refusee|annulee|archivee)/i.test(String(d.statut||'')); }).length;
+  return {v:VERSION,calculeLe:ctx.maintenant||new Date().toISOString(),nom:txt(ctx.nom||(S.projet&&S.projet.nom)),phase:txt(ctx.phase),
+   total:{n:tot.n,pct:tot.sw?r1(tot.sp/tot.sw):0,fait:tot.fait,encours:tot.encours,afaire:tot.afaire},corps:corps,lots:lots,niveaux:niveaux,croise:croise,
+   reserves:{ouvertes:act.filter(function(a){ return a.statut==='ouverte'; }).length,total:act.length},demandes:{ouvertes:ouvDem,total:dem.length},dernierPointage:dernier};
+ }
+ function signature(r){ if(!r) return ''; var c=JSON.parse(JSON.stringify(r)); delete c.calculeLe; return JSON.stringify(c); }
+ /* résumé valide ? (lecture prudente d'un document venu de la base) */
+ function valide(r){ return !!(r&&typeof r==='object'&&r.v>=1&&r.total&&typeof r.total.n==='number'&&Array.isArray(r.corps)&&Array.isArray(r.niveaux)); }
+ /* jeu de démonstration : plusieurs chantiers dans un seul projet, reconnus par la marque demoChantier des ouvrages */
+ function parChantierDemo(S){
+  var codes=[], parCode={}; ouvrages(S).forEach(function(t){ if(!t.demo||!t.demoChantier) return; if(!parCode[t.demoChantier]){ parCode[t.demoChantier]=[]; codes.push(t.demoChantier); } parCode[t.demoChantier].push(t); });
+  codes.sort();
+  return codes.map(function(c){ var pj=arr(S.projetsMission).filter(function(p){ return p.id==='DEMO-PJM-'+c||p.id==='DEMO-PJM-'+c.toLowerCase(); })[0], nomBat=arr(S.batiments).filter(function(b){ return b.id==='DEMO-B-'+c; })[0], nom=txt(pj&&pj.nom)||txt(nomBat&&nomBat.nom)||c;
+   var sub=Object.assign({},S,{tasks:parCode[c]}); return {id:'DEMO-'+c,nom:nom,demo:true,code:c,resume:calculer(sub,{nom:nom,phase:'Démonstration'})}; });
+ }
+ function agreger(list){
+  var t=cumul(); var res={chantiers:0,n:0,pct:0,fait:0,encours:0,afaire:0,reserves:0,demandes:0}; var sp=0,sw=0;
+  arr(list).forEach(function(c){ var r=c.resume; if(!valide(r)) return; res.chantiers++; res.n+=r.total.n; sp+=r.total.pct*r.total.n; sw+=r.total.n; res.fait+=r.total.fait; res.encours+=r.total.encours; res.afaire+=r.total.afaire; res.reserves+=(r.reserves&&r.reserves.ouvertes)||0; res.demandes+=(r.demandes&&r.demandes.ouvertes)||0; });
+  res.pct=sw?r1(sp/sw):0; return res;
+ }
+ /* ---------- tri, filtre ---------- */
+ function sansAccent(s){ return txt(s).toLowerCase().replace(/œ/g,'oe').normalize('NFD').replace(/[̀-ͯ]/g,''); }
+ function filtrer(list,f){
+  f=f||{}; var q=sansAccent(f.q||''), ids=arr(f.chantiers);
+  return arr(list).filter(function(c){ if(ids.length&&ids.indexOf(c.id)<0) return false; if(!f.archives&&c.archive) return false; if(q&&sansAccent(c.nom+' '+(c.resume&&c.resume.phase||'')).indexOf(q)<0) return false; return true; });
+ }
+ function trier(list,mode){
+  var L=arr(list).slice(), p=function(c){ return valide(c.resume)?c.resume.total.pct:-1; }, res=function(c){ return valide(c.resume)?(c.resume.reserves&&c.resume.reserves.ouvertes)||0:-1; };
+  var cmpNom=function(a,b){ return String(a.nom).localeCompare(String(b.nom),'fr',{numeric:true,sensitivity:'base'}); };
+  if(mode==='avancement_asc') L.sort(function(a,b){ return p(a)-p(b)||cmpNom(a,b); });
+  else if(mode==='avancement_desc') L.sort(function(a,b){ return p(b)-p(a)||cmpNom(a,b); });
+  else if(mode==='reserves') L.sort(function(a,b){ return res(b)-res(a)||cmpNom(a,b); });
+  else L.sort(cmpNom);
+  return L;
+ }
+ /* ---------- exports ---------- */
+ var MODES=[['chantier','Par chantier'],['corps','Par corps d’état'],['niveau','Par niveau'],['lot','Par lot'],['croise','Croisé : chantier, corps d’état, niveau'],['corps_global','Tous chantiers : synthèse par corps d’état']];
+ function fmtPct(n){ return typeof n==='number'?String(r1(n)).replace('.',','):''; }
+ function ligneGroupe(c,nom,g){ return [c.nom,nom,g.n,fmtPct(g.pct),g.fait,g.encours,g.afaire]; }
+ function lignes(list,mode,filtre){
+  filtre=filtre||{}; var L=arr(list).filter(function(c){ return valide(c.resume); }), fc=sansAccent(filtre.corps||''), fn=sansAccent(filtre.niveau||'');
+  var okC=function(n){ return !fc||sansAccent(n).indexOf(fc)>=0; }, okN=function(n){ return !fn||sansAccent(n).indexOf(fn)>=0; };
+  var H, R=[];
+  if(mode==='corps'){ H=['Chantier','Corps d’état','Ouvrages','Avancement (%)','Faits','En cours','À faire']; L.forEach(function(c){ c.resume.corps.forEach(function(g){ if(okC(g.nom)) R.push(ligneGroupe(c,g.nom,g)); }); }); }
+  else if(mode==='niveau'){ H=['Chantier','Niveau','Ouvrages','Avancement (%)','Faits','En cours','À faire']; L.forEach(function(c){ c.resume.niveaux.forEach(function(g){ if(okN(g.nom)) R.push(ligneGroupe(c,g.nom,g)); }); }); }
+  else if(mode==='lot'){ H=['Chantier','Lot','Ouvrages','Avancement (%)','Faits','En cours','À faire']; L.forEach(function(c){ arr(c.resume.lots).forEach(function(g){ R.push(ligneGroupe(c,g.nom,g)); }); }); }
+  else if(mode==='croise'){ H=['Chantier','Corps d’état','Niveau','Ouvrages','Avancement (%)']; L.forEach(function(c){ arr(c.resume.croise).forEach(function(x){ if(okC(x.corps)&&okN(x.niveau)) R.push([c.nom,x.corps,x.niveau,x.n,fmtPct(x.pct)]); }); }); }
+  else if(mode==='corps_global'){ H=['Corps d’état','Chantiers','Ouvrages','Avancement (%)','Faits','En cours','À faire']; var m={}, ordre=[]; L.forEach(function(c){ c.resume.corps.forEach(function(g){ if(!okC(g.nom)) return; if(!m[g.nom]){ m[g.nom]={ch:0,n:0,sp:0,fait:0,encours:0,afaire:0}; ordre.push(g.nom); } var x=m[g.nom]; x.ch++; x.n+=g.n; x.sp+=g.pct*g.n; x.fait+=g.fait; x.encours+=g.encours; x.afaire+=g.afaire; }); }); ordre.sort(function(a,b){ return a.localeCompare(b,'fr',{numeric:true}); }).forEach(function(k){ var x=m[k]; R.push([k,x.ch,x.n,fmtPct(x.n?x.sp/x.n:0),x.fait,x.encours,x.afaire]); }); }
+  else{ mode='chantier'; H=['Chantier','Phase','Ouvrages','Avancement (%)','Faits','En cours','À faire','Réserves ouvertes','Demandes ouvertes','Dernier pointage']; L.forEach(function(c){ var r=c.resume; R.push([c.nom,r.phase||'',r.total.n,fmtPct(r.total.pct),r.total.fait,r.total.encours,r.total.afaire,(r.reserves&&r.reserves.ouvertes)||0,(r.demandes&&r.demandes.ouvertes)||0,r.dernierPointage||'']); }); }
+  return {mode:mode,entetes:H,lignes:R};
+ }
+ /* CSV : UTF-8 avec BOM, séparateur « ; », virgule décimale ; une cellule qui commence par = + - @ est neutralisée (tableur) */
+ function cellule(v){ var s=v==null?'':String(v); if(/^[=+@]/.test(s)||(/^-/.test(s)&&!/^-?\d+([.,]\d+)?$/.test(s))) s="'"+s; return /[;"\n\r]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s; }
+ function csv(t){ var L=[t.entetes].concat(t.lignes); return '﻿'+L.map(function(l){ return l.map(cellule).join(';'); }).join('\r\n'); }
+ function nomFichier(mode,ext,date){ return 'chantiers-'+mode+'-'+(date||new Date().toISOString().slice(0,10))+'.'+ext; }
+ G.ChResume={VERSION:VERSION,MODES:MODES,calculer:calculer,signature:signature,valide:valide,parChantierDemo:parChantierDemo,agreger:agreger,filtrer:filtrer,trier:trier,lignes:lignes,csv:csv,nomFichier:nomFichier,fmtPct:fmtPct,sansAccent:sansAccent};
+ if(typeof module!=='undefined'&&module.exports) module.exports=G.ChResume;
+})(typeof window!=='undefined'?window:this);
+</script>
+<style id="chxCss">
+.chxRoot{color:var(--ds-ink,var(--ink,#16232B));font-size:15px;line-height:1.4;max-width:100%;overflow-wrap:anywhere}
+.chxRoot *{box-sizing:border-box}
+.chxTop{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:0 0 8px}
+.chxTop h2{margin:0;flex:1 1 220px;font:700 22px/1.2 var(--ds-font-title,system-ui,sans-serif)}
+.chxNote{margin:6px 0;color:var(--ds-ink-soft,var(--ink-soft,#5f6a66));font-size:14px}
+.chxInfo{margin:8px 0;padding:8px 12px;border:1.5px solid var(--ds-accent,#FFC400);border-radius:12px;font-size:14px}
+.chxErr{margin:8px 0;padding:8px 12px;border:1.5px solid var(--ds-danger,#B4432D);border-radius:12px;color:var(--ds-danger,#B4432D);font-size:14px}
+.chxRow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 12px;margin:8px 0;align-items:start}
+.chxRow.chxOne{display:flex;justify-content:flex-end}
+@media (max-width:640px){.chxRow{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:360px){.chxRow{grid-template-columns:minmax(0,1fr)}}
+.chxBw{display:flex;align-items:center;gap:8px;min-height:48px;min-width:0}
+.chxBl{font-weight:600;font-size:14.5px;line-height:1.2;min-width:0;cursor:pointer}
+.chxRoot button.chxIcB,body>.chxSheet button.chxIcB{display:inline-flex;align-items:center;justify-content:center;flex:none;width:48px;height:48px;min-width:48px;padding:0;border:2px solid var(--ds-accent,#FFC400);border-radius:14px;background:transparent;color:inherit;cursor:pointer}
+.chxRoot button.chxIcB:hover,.chxRoot button.chxIcB:focus-visible{background:var(--ds-accent-soft,#FFE9A3);color:#000}
+.chxRoot button.chxIcB:disabled{opacity:.4;cursor:not-allowed}
+.chxPri button.chxIcB{background:var(--ds-accent,#FFC400);color:#000}
+.chxRoot button:focus-visible,.chxRoot input:focus-visible,.chxRoot select:focus-visible,body>.chxSheet button:focus-visible{outline:3px solid var(--ds-focus,#16232B);outline-offset:2px}
+.chxTools{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px 12px;margin:8px 0}
+@media (max-width:520px){.chxTools{grid-template-columns:minmax(0,1fr)}}
+.chxRoot .chxIn{width:100%;font-size:16px;min-height:44px;padding:9px 10px;border:1.5px solid var(--ds-line,#9a9a9a);border-radius:10px;background:transparent;color:inherit}
+.chxRoot select.chxIn{appearance:auto}
+.chxChk{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.chxChk input{width:22px;height:22px;flex:none}
+.chxTotal{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;padding:10px 12px;border:1.5px solid var(--ds-line,#DAD8D1);border-radius:14px;margin:8px 0}
+.chxTotal b{font-size:20px}
+.chxGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin:10px 0}
+@media (max-width:640px){.chxGrid{grid-template-columns:minmax(0,1fr)}}
+.chxCard{border:1.5px solid var(--ds-line,#DAD8D1);border-radius:16px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.chxCard.chxCur{border-color:var(--ds-accent,#FFC400);border-width:2px}
+.chxH{display:flex;align-items:center;gap:8px;min-height:48px}
+.chxH b{flex:1 1 auto;min-width:0;font-size:17px}
+.chxRoot button.chxEye{display:inline-flex;align-items:center;justify-content:center;flex:none;width:44px;height:44px;padding:0;border:1.5px solid var(--ds-line,#9a9a9a);border-radius:14px;background:transparent;color:inherit}
+.chxChip{display:inline-block;white-space:nowrap;padding:2px 10px;border:1.5px solid var(--ds-line,#9a9a9a);border-radius:999px;font-size:13px;margin:0 4px 2px 0}
+.chxChipOn{border-color:var(--ds-accent,#FFC400);font-weight:600}
+.chxH .chxChip{flex:none}
+.chxChipDemo{border-style:dashed;border-color:var(--ds-ink-soft,#5f6a66)}
+.chxBar{height:12px;border-radius:999px;background:var(--ds-line,#DAD8D1);overflow:hidden}
+.chxBar i{display:block;height:100%;background:var(--ds-accent,#FFC400)}
+.chxPct{display:flex;align-items:center;gap:10px}
+.chxPct b{font-size:22px;min-width:64px}
+.chxPct .chxBar{flex:1 1 auto}
+.chxLst{margin:2px 0;padding:0;list-style:none;font-size:14px}
+.chxLst li{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 52px;gap:8px;align-items:center;min-height:30px}
+.chxLst .chxBar{height:8px}
+.chxLst span:last-child{text-align:end;font-variant-numeric:tabular-nums}
+.chxH6{margin:8px 0 2px;font-size:13px;font-weight:700;color:var(--ds-ink-soft,#5f6a66);text-transform:none}
+.chxB[hidden]{display:none!important}
+.chxSwitch{display:inline-flex;align-items:center;gap:6px;min-height:44px;max-width:min(52vw,320px);padding:0 12px;border:2px solid var(--ds-accent,#FFC400);border-radius:14px;background:transparent;color:inherit;font:600 14px/1.2 system-ui,sans-serif;cursor:pointer}
+.chxSwitch span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body>.chxSheet{position:fixed;inset:0;z-index:100400;background:rgba(22,35,43,.5);display:flex;align-items:flex-end;justify-content:center}
+body>.chxSheet .chxBox{background:var(--ds-bg,#fff);color:var(--ds-ink,#16232B);width:min(560px,100%);max-height:85vh;overflow:auto;border-radius:22px 22px 0 0;padding:12px 16px calc(18px + env(safe-area-inset-bottom,0px));font:15px/1.4 system-ui,sans-serif}
+@media (min-width:700px){body>.chxSheet{align-items:center}body>.chxSheet .chxBox{border-radius:22px}}
+body>.chxSheet .chxItem{display:flex;align-items:center;gap:10px;width:100%;min-height:56px;padding:6px 10px;margin:6px 0;border:1.5px solid var(--ds-line,#9a9a9a);border-radius:14px;background:transparent;color:inherit;text-align:start;font:inherit;cursor:pointer}
+body>.chxSheet .chxItem[aria-current=true]{border-color:var(--ds-accent,#FFC400);border-width:2px}
+body>.chxSheet .chxItem b{flex:1 1 auto;min-width:0}
+body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
+</style>
+<script id="chUiJs">
+(function(){
+ 'use strict';
+ var CR=window.ChResume; if(!CR) return;
+ var esc=function(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
+ var EN_={"Tous les chantiers":"All sites","Ouvrir le chantier":"Open the site","Exporter ce chantier":"Export this site","Exporter l’état de tous les chantiers":"Export the status of all sites","Actualiser":"Refresh","Rechercher un chantier":"Search for a site","Trier par":"Sort by","Nom":"Name","Avancement : du plus faible":"Progress: lowest first","Avancement : du plus fort":"Progress: highest first","Réserves ouvertes":"Open snags","Afficher les chantiers archivés":"Show archived sites","Avancement global":"Overall progress","Corps d’état":"Trades","Niveaux":"Levels","Lots":"Lots","Demandes ouvertes":"Open requests","Dernier pointage":"Last clock-in","Ouvrages":"Items","Chantier":"Site","Niveau":"Level","Changer de chantier":"Switch site","Chantier ouvert":"Open site","Résumé absent : ouvrez ce chantier une fois.":"No summary yet: open this site once.","Calculer maintenant":"Compute now","Exporter":"Export","Fichier CSV":"CSV file","Document PDF":"PDF document","Partager":"Share","Fermer":"Close","Annuler":"Cancel","Retour":"Back","Par chantier":"By site","Par corps d’état":"By trade","Par niveau":"By level","Par lot":"By lot","Croisé : chantier, corps d’état, niveau":"Cross: site, trade, level","Tous chantiers : synthèse par corps d’état":"All sites: summary by trade","Mode démonstration":"Demo mode","Démo":"Demo","Bientôt disponible":"Coming soon","Aucun chantier.":"No site.","Phase":"Phase","Détail":"Details","Faits":"Done","En cours":"In progress","À faire":"To do"};
+ var T=function(s){ try{ if(window.dimLang&&window.dimLang()==='en'&&EN_[s]) return EN_[s]; return window.dimT?window.dimT(s):s; }catch(_){ return s; } };
+ var IC={back:'<path d="M15 5l-7 7 7 7"/>',open:'<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',eyeoff:'<path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.1 4M6.6 6.7A16.6 16.6 0 0 0 2 12s3.6 7 10 7a9.7 9.7 0 0 0 4.4-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',down:'<path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 20h16"/>',doc:'<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',share:'<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 11l7.6-4M8.2 13l7.6 4"/>',refresh:'<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/>',site:'<path d="M3 20h18M5 20V9l7-5 7 5v11"/><path d="M9 20v-6h6v6"/>',calc:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h2M12 12h2M16 12h0M8 16h2M12 16h2"/>',demo:'<path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/>',close:'<path d="M6 6l12 12M18 6L6 18"/>'};
+ var svg=function(k,s){ return '<svg viewBox="0 0 24 24" width="'+(s||26)+'" height="'+(s||26)+'" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+(IC[k]||IC.doc)+'</svg>'; };
+ function btn(ic,label,act,id,o){ o=o||{}; var nm=T(label); return '<span class="chxBw'+(o.primary?' chxPri':'')+'"><button type="button" class="chxIcB" aria-label="'+esc(nm)+'" title="'+esc(nm)+'" data-chx="'+esc(act)+'"'+(id!=null?' data-id="'+esc(id)+'"':'')+(o.disabled?' disabled':'')+'>'+svg(ic)+'</button><span class="chxBl">'+esc(nm)+'</span></span>'; }
+ function row(items,one){ return '<div class="chxRow'+(one?' chxOne':'')+'">'+items.join('')+'</div>'; }
+ function S(){ try{ return (typeof state!=='undefined')?state:window.state; }catch(_){ return window.state; } }
+ function PJ(){ return window.PILOTAGE_PROJET||null; }
+ function ar(){ try{ return !!(window.dimLang&&window.dimLang()==='ar'); }catch(_){ return false; } }
+ function eleve(){ var p=PJ(); return !!(p&&p.fonction==='Élève stagiaire'); }
+ function phaseTxt(){ try{ return typeof projLabel==='function'?projLabel():''; }catch(_){ return ''; } }
+ function nomCourant(){ var p=PJ(); return (p&&p.nom)||(S()&&S().projet&&S().projet.nom)||''; }
+ /* ---------- écriture du résumé avec la sauvegarde du projet (chemin normal : même stockage que les données) ---------- */
+ var derniere='';
+ window.chResumeEcrire=async function(db,force){
+  var S0=S(); if(!S0||window.PILOTAGE_RO) return false; var r=CR.calculer(S0,{nom:nomCourant(),phase:phaseTxt()}), sig=CR.signature(r); if(!force&&sig===derniere) return false;
+  await db.doc('pilotage/resume').set(r); derniere=sig; return true;
+ };
+ /* à l'ouverture : si le résumé manque dans la base, on l'écrit */
+ window.chResumeVerifier=async function(){
+  try{ if(window.PILOTAGE_RO||!window.PILOTAGE_PROJET||typeof sbDb!=='function') return; var db=await sbDb(), d=await db.doc('pilotage/resume').get(); if(d&&d.exists&&CR.valide(d.data())){ derniere=CR.signature(d.data()); return; } await window.chResumeEcrire(db,true); }catch(_){ }
+ };
+ setTimeout(function(){ window.chResumeVerifier(); },9000);
+ /* ---------- données de la page ---------- */
+ var DT={entrees:[],charge:false,occupe:false,erreur:'',q:'',tri:'nom',archives:false,demo:false,ouverts:{}};
+ var CK='ch_cache';
+ function cacheLire(){ try{ return JSON.parse(sessionStorage.getItem(CK)||'{}')||{}; }catch(_){ return {}; } }
+ function cacheEcrire(o){ try{ sessionStorage.setItem(CK,JSON.stringify(o)); }catch(_){ } }
+ function aDemo(){ var t=(S()&&S().tasks)||[]; return t.some(function(x){ return x&&x.demo&&x.demoChantier; }); }
+ async function charger(){
+  DT.occupe=true; DT.erreur=''; var P=PJ(), E=[], cache=cacheLire();
+  var cour={id:(P&&P.id)||'courant',nom:nomCourant()||'Ce chantier',archive:false,courant:true,resume:CR.calculer(S()||{},{nom:nomCourant(),phase:phaseTxt()}),maj:new Date().toISOString()};
+  if(DT.demo&&aDemo()){ /* mode démonstration : le projet ne garde que ses données réelles, les chantiers fictifs ont leurs propres cartes */
+   var reel=Object.assign({},S(),{tasks:((S()&&S().tasks)||[]).filter(function(t){ return !t.demo; })}); cour.resume=CR.calculer(reel,{nom:nomCourant(),phase:phaseTxt()});
+  }
+  if(!(DT.demo&&aDemo()&&cour.resume.total.n===0)){ E.push(cour); cache[cour.id]={resume:cour.resume,maj:cour.maj}; }
+  var autres=(P&&Array.isArray(P.projets)?P.projets:[]).filter(function(p){ return p.id!==cour.id; });
+  if(autres.length){
+   var lignes=[]; try{ if(window.PILOTAGE_RESUMES) lignes=await window.PILOTAGE_RESUMES.liste(); else DT.erreur=T('Lecture des autres chantiers impossible hors réseau.'); }catch(e){ DT.erreur=T('Lecture des autres chantiers impossible pour l’instant.'); }
+   autres.forEach(function(p){ var l=lignes.filter(function(x){ return x.projet_id===p.id; })[0], r=l&&CR.valide(l.data)?l.data:null; if(!r&&cache[p.id]&&cache[p.id].resume&&CR.valide(cache[p.id].resume)){ r=cache[p.id].resume; }
+    if(r) cache[p.id]={resume:r,maj:(l&&l.updated_at)||(cache[p.id]&&cache[p.id].maj)||''};
+    E.push({id:p.id,nom:p.nom||p.id,archive:!!p.archive,mrole:p.mrole,resume:r,maj:r?((l&&l.updated_at)||(cache[p.id]&&cache[p.id].maj)||r.calculeLe):''}); });
+  }
+  cacheEcrire(cache);
+  if(DT.demo&&aDemo()){ CR.parChantierDemo(S()).forEach(function(d){ E.push(Object.assign({archive:false,maj:d.resume.calculeLe},d)); }); }
+  DT.entrees=E; DT.charge=true; DT.occupe=false;
+ }
+ /* résumé d'un autre projet à la demande : lecture de ses données (droits de la base) puis calcul */
+ async function calculerALaDemande(id){
+  if(!window.PILOTAGE_RESUMES||typeof heavyParse!=='function') throw new Error('indispo');
+  var meta=await window.PILOTAGE_RESUMES.doc(id,'pilotage/meta'); if(!meta) throw new Error('vide'); var n=meta.n|0, parts=[], k;
+  for(k=0;k<n;k+=6){ var lot=await Promise.all(Array.from({length:Math.min(6,n-k)},function(_,x){ return window.PILOTAGE_RESUMES.doc(id,'pilotage/p'+(k+x)); })); lot.forEach(function(d){ parts.push(d&&d.s?d.s:''); }); }
+  var st=heavyParse(parts.join('')); var e=DT.entrees.filter(function(x){ return x.id===id; })[0];
+  var r=CR.calculer(st,{nom:(e&&e.nom)||'',phase:(st.projet&&st.projet.phase)||''}); if(e){ e.resume=r; e.maj=r.calculeLe; } var c=cacheLire(); c[id]={resume:r,maj:r.calculeLe}; cacheEcrire(c); return r;
+ }
+ /* ---------- page ---------- */
+ function barre(p){ return '<div class="chxBar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(p)+'"><i style="width:'+Math.max(0,Math.min(100,p))+'%"></i></div>'; }
+ function liste(titre,L,max){ if(!L||!L.length) return ''; return '<h6 class="chxH6">'+esc(T(titre))+'</h6><ul class="chxLst">'+L.slice(0,max||60).map(function(g){ return '<li><span>'+esc(g.nom)+'</span>'+barre(g.pct)+'<span>'+esc(CR.fmtPct(g.pct))+' %</span></li>'; }).join('')+'</ul>'; }
+ function carte(c){
+  var r=c.resume, ok=CR.valide(r), hidden=!DT.ouverts[c.id], h='<div class="chxCard'+(c.courant?' chxCur':'')+'" data-chid="'+esc(c.id)+'"><div class="chxH"><span aria-hidden="true">'+svg('site',24)+'</span><b>'+esc(c.nom)+'</b>';
+  if(c.demo) h+='<span class="chxChip chxChipDemo">'+esc(T('Démo'))+'</span>'; if(c.courant) h+='<span class="chxChip chxChipOn">'+esc(T('Chantier ouvert'))+'</span>'; h+='</div>';
+  if(!ok){ h+='<p class="chxNote">'+esc(T('Résumé absent : ouvrez ce chantier une fois.'))+'</p>'+row([btn('open','Ouvrir le chantier','ouvrir',c.id),btn('calc','Calculer maintenant','calc',c.id,{disabled:!window.PILOTAGE_RESUMES||c.demo})]); return h+'</div>'; }
+  h+='<div class="chxPct"><b>'+esc(CR.fmtPct(r.total.pct))+' %</b>'+barre(r.total.pct)+'</div>';
+  h+='<div>'+(r.phase?'<span class="chxChip">'+esc(r.phase)+'</span>':'')+'<span class="chxChip">'+r.total.n+' '+esc(T('Ouvrages'))+'</span>'+((r.reserves&&r.reserves.ouvertes)?'<span class="chxChip chxChipOn">'+r.reserves.ouvertes+' '+esc(T('Réserves ouvertes'))+'</span>':'')+((r.demandes&&r.demandes.ouvertes)?'<span class="chxChip">'+r.demandes.ouvertes+' '+esc(T('Demandes ouvertes'))+'</span>':'')+(r.dernierPointage?'<span class="chxChip">'+esc(T('Dernier pointage'))+' : '+esc(r.dernierPointage)+'</span>':'')+'</div>';
+  h+='<div class="chxHd"><button type="button" class="chxEye" data-chx="plier" data-id="'+esc(c.id)+'" aria-pressed="'+(hidden?'false':'true')+'" aria-label="'+esc(T('Détail')+' : '+c.nom)+'" title="'+esc(T('Détail'))+'">'+svg(hidden?'eyeoff':'open',22)+'</button></div>';
+  h+='<div class="chxB"'+(hidden?' hidden':'')+'>'+liste('Corps d’état',r.corps)+liste('Niveaux',r.niveaux)+liste('Lots',r.lots)+(c.maj?'<p class="chxNote">'+esc(String(c.maj).slice(0,16).replace('T',' '))+'</p>':'')+'</div>';
+  h+=row([btn('open','Ouvrir le chantier','ouvrir',c.id,{primary:1}),btn('down','Exporter ce chantier','export1',c.id)]);
+  return h+'</div>';
+ }
+ function pageHtml(){
+  if(ar()) return '<div class="chxRoot"><h2>'+esc(T('Tous les chantiers'))+'</h2><p style="margin:30px 0;text-align:center;font-weight:700;font-size:22px">'+esc(T('Bientôt disponible'))+' — قريبًا</p></div>';
+  var L=CR.trier(CR.filtrer(DT.entrees,{q:DT.q,archives:DT.archives}),DT.tri), ag=CR.agreger(L), h='<div class="chxRoot"><div class="chxTop"><h2>🏗 '+esc(T('Tous les chantiers'))+'</h2></div>';
+  h+=row([btn('down','Exporter l’état de tous les chantiers','export_tous',null,{primary:1}),btn('refresh','Actualiser','actualiser'),aDemo()?btn('demo',DT.demo?'Quitter le mode démonstration':'Mode démonstration','demo'):'']);
+  h+='<div class="chxTools"><label>'+esc(T('Rechercher un chantier'))+'<input class="chxIn" type="search" data-chx-q value="'+esc(DT.q)+'" placeholder="'+esc(T('Nom du chantier'))+'"></label><label>'+esc(T('Trier par'))+'<select class="chxIn" data-chx-tri>'+[['nom','Nom'],['avancement_asc','Avancement : du plus faible'],['avancement_desc','Avancement : du plus fort'],['reserves','Réserves ouvertes']].map(function(o){ return '<option value="'+o[0]+'"'+(DT.tri===o[0]?' selected':'')+'>'+esc(T(o[1]))+'</option>'; }).join('')+'</select></label></div>';
+  if(DT.entrees.some(function(c){ return c.archive; })) h+='<label class="chxChk"><input type="checkbox" data-chx-arch'+(DT.archives?' checked':'')+'><span>'+esc(T('Afficher les chantiers archivés'))+'</span></label>';
+  if(DT.erreur) h+='<p class="chxErr" role="alert">'+esc(DT.erreur)+'</p>';
+  if(DT.demo) h+='<p class="chxInfo">'+esc(T('Mode démonstration : les chantiers fictifs du jeu de démonstration sont présentés comme des chantiers à part. Rien n’est enregistré.'))+'</p>';
+  h+='<div class="chxTotal"><span>'+esc(T('Avancement global'))+' : <b>'+esc(CR.fmtPct(ag.pct))+' %</b></span><span>'+ag.chantiers+' '+esc(T('chantier(s)'))+'</span><span>'+ag.n+' '+esc(T('Ouvrages'))+'</span>'+(ag.reserves?'<span>'+ag.reserves+' '+esc(T('Réserves ouvertes'))+'</span>':'')+'</div>';
+  h+=DT.occupe&&!DT.charge?'<p class="chxNote">'+esc(T('Chargement…'))+'</p>':(L.length?'<div class="chxGrid">'+L.map(carte).join('')+'</div>':'<p class="chxNote">'+esc(T('Aucun chantier.'))+'</p>');
+  return h+'</div>';
+ }
+ function rendre(){ var w=document.getElementById('chxWrap'); if(!w) return; var sc=window.scrollY; var f=document.activeElement, keep=f&&f.hasAttribute&&f.hasAttribute('data-chx-q'); w.innerHTML=pageHtml(); if(keep){ var i=w.querySelector('[data-chx-q]'); if(i){ i.focus(); try{ i.setSelectionRange(i.value.length,i.value.length); }catch(_){ } } } }
+ async function actualiser(){ DT.occupe=true; rendre(); try{ await charger(); }catch(e){ DT.erreur=T('Chargement impossible.'); DT.occupe=false; } rendre(); }
+ /* ---------- bascule de chantier : la page courante est gardée quand elle existe dans le chantier suivant ---------- */
+ function pageCourante(){ var a=document.querySelector('.page.active'); return a&&a.id?a.id.replace(/^page-/,''):'dashboard'; }
+ function ouvrirChantier(id,page){
+  var c=DT.entrees.filter(function(x){ return x.id===id; })[0], P=PJ();
+  if(c&&c.demo){ var niv=((c.resume&&c.resume.niveaux)||[])[0]; try{ if(niv&&typeof travauxNiveauActif!=='undefined') travauxNiveauActif=(S().niveaux||[]).filter(function(n){ return String(n).indexOf(c.code+' Démo')===0; })[0]||travauxNiveauActif; }catch(_){ } try{ showPage('travaux'); }catch(_){ } return; }
+  if(!P||id===P.id||id==='courant'){ try{ showPage(page||'dashboard'); }catch(_){ } return; }
+  try{ sessionStorage.setItem('ch_page',page||(pageCourante()==='chantiers'?'dashboard':pageCourante())); }catch(_){ }
+  if(typeof window.pilotageSwitchProjet==='function') window.pilotageSwitchProjet(id);
+ }
+ function feuilleBascule(){
+  if(document.getElementById('chxSheet')) return; var P=PJ(), cache=cacheLire(), L=(P&&P.projets&&P.projets.length?P.projets:[{id:'courant',nom:nomCourant()}]).filter(function(p){ return !p.archive||P&&p.id===P.id; });
+  var o=document.createElement('div'); o.id='chxSheet'; o.className='chxSheet'; o.setAttribute('role','dialog'); o.setAttribute('aria-modal','true'); o.setAttribute('aria-label',T('Changer de chantier'));
+  var cur=(P&&P.id)||'courant', ouvrageCur=CR.calculer(S()||{},{}).total.pct;
+  o.innerHTML='<div class="chxBox chxRoot"><h4>'+esc(T('Changer de chantier'))+'</h4>'+L.map(function(p){ var r=p.id===cur?{total:{pct:ouvrageCur}}:(cache[p.id]&&cache[p.id].resume); return '<button type="button" class="chxItem" data-chs="'+esc(p.id)+'"'+(p.id===cur?' aria-current="true"':'')+'><span aria-hidden="true">'+svg('site',22)+'</span><b>'+esc(p.nom||p.id)+'</b>'+(r&&r.total?'<span>'+esc(CR.fmtPct(r.total.pct))+' %</span>':'')+'</button>'; }).join('')
+   +'<div class="chxRow"><span class="chxBw chxPri"><button type="button" class="chxIcB" data-chs-all="1" aria-label="'+esc(T('Tous les chantiers'))+'" title="'+esc(T('Tous les chantiers'))+'">'+svg('site')+'</button><span class="chxBl" data-chs-all="1">'+esc(T('Tous les chantiers'))+'</span></span><span class="chxBw"><button type="button" class="chxIcB" data-chs-x="1" aria-label="'+esc(T('Fermer'))+'" title="'+esc(T('Fermer'))+'">'+svg('close')+'</button><span class="chxBl" data-chs-x="1">'+esc(T('Fermer'))+'</span></span></div></div>';
+  document.body.appendChild(o);
+  var ferme=function(){ var x=document.getElementById('chxSheet'); if(x) x.remove(); document.removeEventListener('keydown',esc_); };
+  var esc_=function(e){ if(e.key==='Escape') ferme(); }; document.addEventListener('keydown',esc_);
+  o.addEventListener('click',function(e){ if(e.target===o){ ferme(); return; } var b=e.target.closest('[data-chs]'), a=e.target.closest('[data-chs-all]'), x=e.target.closest('[data-chs-x]'); if(x){ ferme(); return; } if(a){ ferme(); try{ showPage('chantiers'); }catch(_){ } return; } if(b){ var id=b.getAttribute('data-chs'); ferme(); if(id===cur) return; try{ sessionStorage.setItem('ch_page',pageCourante()==='chantiers'?'chantiers':pageCourante()); }catch(_){ } if(typeof window.pilotageSwitchProjet==='function') window.pilotageSwitchProjet(id); } });
+  var f=o.querySelector('[aria-current=true]')||o.querySelector('.chxItem'); if(f) f.focus();
+ }
+ window.chFeuilleBascule=feuilleBascule;
+ /* ---------- exports ---------- */
+ var EX={mode:'chantier',ids:null,corps:'',niveau:'',msg:'',ko:false};
+ function entreesValides(){ return DT.entrees.filter(function(c){ return CR.valide(c.resume); }); }
+ function exportFenetre(ids){
+  if(ar()){ openModal('<button class="close-x" onclick="closeModal()" aria-label="Fermer" title="Fermer">×</button><div class="chxRoot"><h3>'+esc(T('Exporter'))+'</h3><p style="margin:30px 0;text-align:center;font-weight:700;font-size:22px">'+esc(T('Bientôt disponible'))+' — قريبًا</p></div>'); return; }
+  EX.ids=ids||null; EX.msg=''; EX.ko=false; rendreExport();
+ }
+ function rendreExport(){
+  var V=entreesValides(), sel=EX.ids||V.map(function(c){ return c.id; });
+  var h='<h3>'+esc(T('Exporter l’état des chantiers'))+'</h3><p class="chxNote">'+esc(T('Choisissez le découpage, les chantiers, puis le format.'))+'</p>';
+  h+='<div class="chxFld"><label for="chxMode">'+esc(T('Découpage'))+'</label><select id="chxMode" class="chxIn" data-chx-mode>'+CR.MODES.map(function(m){ return '<option value="'+m[0]+'"'+(EX.mode===m[0]?' selected':'')+'>'+esc(T(m[1]))+'</option>'; }).join('')+'</select></div>';
+  h+='<h4>'+esc(T('Chantiers'))+'</h4>'+(V.length?V.map(function(c){ return '<label class="chxChk"><input type="checkbox" data-chx-ch="'+esc(c.id)+'"'+(sel.indexOf(c.id)>=0?' checked':'')+'><span>'+esc(c.nom)+(c.demo?' ('+esc(T('Démo'))+')':'')+'</span></label>'; }).join(''):'<p class="chxNote">'+esc(T('Aucun chantier avec un résumé.'))+'</p>');
+  h+='<div class="chxTools"><label>'+esc(T('Corps d’état (filtre)'))+'<input class="chxIn" type="text" data-chx-fc value="'+esc(EX.corps)+'" placeholder="'+esc(T('par exemple : plomberie'))+'"></label><label>'+esc(T('Niveau (filtre)'))+'<input class="chxIn" type="text" data-chx-fn value="'+esc(EX.niveau)+'" placeholder="'+esc(T('par exemple : RDC'))+'"></label></div>';
+  if(EX.msg) h+='<p class="'+(EX.ko?'chxErr':'chxInfo')+'" role="'+(EX.ko?'alert':'status')+'">'+esc(EX.msg)+'</p>';
+  h+=row([btn('doc','Fichier CSV','ex_csv',null,{primary:1,disabled:!V.length}),btn('doc','Document PDF','ex_pdf',null,{disabled:!V.length}),btn('share','Partager','ex_share',null,{disabled:!V.length})]);
+  h+=row([btn('back','Retour','ex_retour')]);
+  openModal('<button class="close-x" onclick="closeModal()" aria-label="Fermer" title="Fermer">×</button><div class="chxRoot">'+h+'</div>');
+ }
+ function tableExport(){ var V=entreesValides(), ids=[]; document.querySelectorAll('.chxRoot [data-chx-ch]').forEach(function(c){ if(c.checked) ids.push(c.getAttribute('data-chx-ch')); }); var m=document.getElementById('chxMode'); EX.mode=m?m.value:EX.mode; var fc=document.querySelector('.chxRoot [data-chx-fc]'), fn=document.querySelector('.chxRoot [data-chx-fn]'); EX.corps=fc?fc.value:''; EX.niveau=fn?fn.value:''; EX.ids=ids;
+  if(!ids.length) return {mode:EX.mode,entetes:[],lignes:[]};
+  return CR.lignes(CR.filtrer(V,{chantiers:ids,archives:true}),EX.mode,{corps:EX.corps,niveau:EX.niveau}); }
+ function telecharger(blob,nom){ var a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=nom; document.body.appendChild(a); a.click(); setTimeout(function(){ try{ URL.revokeObjectURL(a.href); a.remove(); }catch(_){ } },3000); }
+ function partager(blob,nom,type){ try{ var f=new File([blob],nom,{type:type}); if(navigator.canShare&&navigator.canShare({files:[f]})&&navigator.share){ return navigator.share({files:[f],title:nom}).then(function(){ return true; },function(e){ if(e&&e.name==='AbortError') return true; telecharger(blob,nom); return false; }); } }catch(_){ } telecharger(blob,nom); return Promise.resolve(false); }
+ function avertir(m,ko){ EX.msg=m; EX.ko=!!ko; var rt=document.querySelector('#modalBody .chxRoot')||document, p=rt.querySelector('p[role]'); if(!p){ var h=rt.querySelector('.chxRow'); if(h){ p=document.createElement('p'); h.parentNode.insertBefore(p,h); } } if(p){ p.className=ko?'chxErr':'chxInfo'; p.setAttribute('role',ko?'alert':'status'); p.textContent=m; } try{ if(typeof clipToast==='function'&&!ko) clipToast(m); }catch(_){ } }
+ function csvBlob(t){ return new Blob([CR.csv(t)],{type:'text/csv;charset=utf-8'}); }
+ function pdfBlob(t){
+  return loadPdfLibs().then(function(){ var J=window.jspdf.jsPDF, doc=new J({unit:'mm',format:'a4',orientation:t.entetes.length>7?'landscape':'portrait'}), M=12, W=doc.internal.pageSize.getWidth();
+   var tx=typeof pdfTxt==='function'?pdfTxt:function(x){ return String(x==null?'':x); };
+   doc.setFontSize(15); doc.setFont(undefined,'bold'); doc.text(tx('Etat des chantiers — '+(CR.MODES.filter(function(m){ return m[0]===t.mode; })[0]||['',''])[1]),M,M+4);
+   doc.setFontSize(9); doc.setFont(undefined,'normal'); doc.text(tx(new Date().toLocaleDateString('fr-FR')+' · '+t.lignes.length+' ligne(s)'),M,M+10);
+   doc.autoTable({startY:M+14,head:[t.entetes.map(tx)],body:t.lignes.map(function(l){ return l.map(tx); }),styles:{fontSize:8,cellPadding:1.8,overflow:'linebreak'},headStyles:{fillColor:[22,35,43],textColor:[255,196,0]},alternateRowStyles:{fillColor:[247,246,242]},margin:{left:M,right:M},didDrawPage:function(){ var n=doc.internal.getNumberOfPages(); doc.setFontSize(8); doc.text(tx('Page '+n),W-M-14,doc.internal.pageSize.getHeight()-6); }});
+   return doc.output('blob'); });
+ }
+ /* ---------- événements ---------- */
+ document.addEventListener('click',function(ev){
+  var sw=ev.target.closest&&ev.target.closest('#chSwitch'); if(sw){ ev.preventDefault(); feuilleBascule(); return; }
+  var lb=ev.target.closest&&ev.target.closest('.chxBl'); if(lb&&lb.closest('.chxRoot')){ var b0=lb.parentNode.querySelector('.chxIcB'); if(b0&&!b0.disabled) b0.click(); return; }
+  var b=ev.target.closest&&ev.target.closest('[data-chx]'); if(!b||b.disabled||!b.closest('.chxRoot')) return; var a=b.getAttribute('data-chx'), id=b.getAttribute('data-id');
+  var A={
+   ouvrir:function(){ ouvrirChantier(id); }, actualiser:function(){ actualiser(); },
+   plier:function(){ DT.ouverts[id]=!DT.ouverts[id]; rendre(); }, demo:function(){ DT.demo=!DT.demo; actualiser(); },
+   calc:function(){ var e=DT.entrees.filter(function(x){ return x.id===id; })[0]; if(e){ e.occupe=true; } calculerALaDemande(id).then(function(){ rendre(); },function(){ DT.erreur=T('Calcul impossible pour ce chantier : ouvrez-le une fois.'); rendre(); }); },
+   export_tous:function(){ exportFenetre(null); }, export1:function(){ exportFenetre([id]); },
+   ex_retour:function(){ closeModal(); }, ex_csv:function(){ var t=tableExport(); if(!t.lignes.length){ avertir(T('Rien à exporter avec ces filtres.'),true); return; } telecharger(csvBlob(t),CR.nomFichier(t.mode,'csv')); avertir(T('Fichier CSV préparé.')); },
+   ex_pdf:function(){ var t=tableExport(); if(!t.lignes.length){ avertir(T('Rien à exporter avec ces filtres.'),true); return; } pdfBlob(t).then(function(bl){ telecharger(bl,CR.nomFichier(t.mode,'pdf')); avertir(T('Document PDF préparé.')); },function(){ avertir(T('Le PDF n’a pas pu être produit ici. Utilisez le CSV.'),true); }); },
+   ex_share:function(){ var t=tableExport(); if(!t.lignes.length){ avertir(T('Rien à exporter avec ces filtres.'),true); return; } partager(csvBlob(t),CR.nomFichier(t.mode,'csv'),'text/csv').then(function(ok){ avertir(T(ok?'Fichier partagé.':'Fichier téléchargé.')); }); }
+  };
+  if(A[a]){ ev.preventDefault(); A[a](); }
+ });
+ document.addEventListener('input',function(e){ var t=e.target; if(t&&t.hasAttribute&&t.hasAttribute('data-chx-q')&&t.closest('.chxRoot')){ DT.q=t.value; rendre(); } });
+ document.addEventListener('change',function(e){ var t=e.target; if(!t||!t.closest||!t.closest('.chxRoot')) return;
+  if(t.hasAttribute('data-chx-tri')){ DT.tri=t.value; rendre(); } else if(t.hasAttribute('data-chx-arch')){ DT.archives=t.checked; rendre(); } else if(t.hasAttribute('data-chx-mode')){ EX.mode=t.value; } });
+ document.addEventListener('keydown',function(e){ if(!e.altKey||e.ctrlKey||e.metaKey) return; if(e.key==='c'||e.key==='C'){ e.preventDefault(); feuilleBascule(); } else if(e.key==='t'||e.key==='T'){ e.preventDefault(); try{ showPage('chantiers'); }catch(_){ } } });
+ /* ---------- montage : page, entrée de menu, bouton de bascule, retour à la page courante ---------- */
+ function monter(){
+  if(!document.getElementById('page-chantiers')){ var d=document.getElementById('page-dashboard'); if(!d) return false; var pg=document.createElement('div'); pg.className='page'; pg.id='page-chantiers'; pg.innerHTML='<div id="chxWrap"></div>'; d.insertAdjacentElement('afterend',pg); }
+  if(!document.querySelector('.tab[data-page="chantiers"]')){ var t0=document.querySelector('.tab[data-page="dashboard"]'); if(t0){ var b=document.createElement('button'); b.className='tab'; b.dataset.page='chantiers'; b.id='chxTab'; b.textContent='🏗 Tous les chantiers'; b.setAttribute('onclick',"showPage('chantiers')"); t0.insertAdjacentElement('afterend',b); } }
+  if(!document.getElementById('chSwitch')){ var mw=document.querySelector('.cartouche .menu-wrap'); if(mw){ var s=document.createElement('button'); s.type='button'; s.id='chSwitch'; s.className='chxSwitch'; s.setAttribute('aria-label',T('Changer de chantier')); s.title=T('Changer de chantier')+' (Alt+C)'; mw.insertAdjacentElement('afterend',s); } }
+  var sw=document.getElementById('chSwitch'); if(sw){ sw.innerHTML='<span aria-hidden="true">🏗</span><span>'+esc(nomCourant()||T('Chantier'))+'</span><span aria-hidden="true">▾</span>'; sw.hidden=eleve(); }
+  var tb=document.getElementById('chxTab'); if(tb) tb.hidden=eleve();
+  return true;
+ }
+ function envelopper(){ var sp=window.showPage; if(typeof sp!=='function'||sp.__chx) return; var g=function(p){ var r=sp.apply(this,arguments); if(p==='chantiers'){ if(!DT.charge) actualiser(); else{ rendre(); actualiser(); } } return r; }; g.__chx=1; window.showPage=g; }
+ var n=0, iv=setInterval(function(){ n++; monter(); envelopper(); if(n>40) clearInterval(iv); },500);
+ monter(); envelopper();
+ setInterval(function(){ var sw=document.getElementById('chSwitch'); if(sw){ var nm=sw.children[1]; if(nm&&nm.textContent!==(nomCourant()||T('Chantier'))) monter(); } },3000);
+ /* après une bascule : retour à la page où l'on était, quand elle existe dans le chantier ouvert */
+ (function(){ var p=null; try{ p=sessionStorage.getItem('ch_page'); sessionStorage.removeItem('ch_page'); }catch(_){ } if(!p) return; var k=0, t=setInterval(function(){ k++; try{ if(window.PILOTAGE_PROJET&&document.querySelector('.tab[data-page="'+p+'"]')&&document.getElementById('page-'+p)){ clearInterval(t); setTimeout(function(){ try{ showPage(p); }catch(_){ } },900); } }catch(_){ } if(k>30) clearInterval(t); },500); })();
+ window.chUi={charger:charger,actualiser:actualiser,rendre:rendre,etat:DT,feuilleBascule:feuilleBascule,ouvrirChantier:ouvrirChantier,exportFenetre:exportFenetre};
 })();
 </script>
 <script id="plLecJs">
