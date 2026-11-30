@@ -59,7 +59,7 @@ const SEED=()=>{
  /* avancement qui remonte */
  await p.evaluate(()=>{ window.assocOpen('FIN-T'); }); await p.waitForTimeout(150);
  const av=await p.evaluate(()=>{ const d=state.finDocs[state.finDocs.length-1]||state.finDocs.filter(x=>x.id==='FIN-T')[0]; const D=state.finDocs.filter(x=>x.id==='FIN-T')[0]; return window.assocEng.avancement(D,function(id){ const t=taskById(id); return t?tPct(t):null; }); });
- ok(await p.evaluate(()=>{ const D=state.finDocs.filter(x=>x.id==='FIN-T')[0]; return window.sitEng.lignePct(D.lignes[0],function(id){ const t=taskById(id); return t?tPct(t):null; }).pct; })===100&&av.niveaux.filter(x=>x.nom==='')[0].groupes[0].pct===93.75,'échangeur : ouvrage 100 % → ligne 100 % ; pièce du devis = moyenne pondérée de ses lignes (100 % et 75 %)');
+ ok(await p.evaluate(()=>{ const D=state.finDocs.filter(x=>x.id==='FIN-T')[0]; return window.sitEng.lignePct(D.lignes[0],function(id){ const t=taskById(id); return t?tPct(t):null; }).pct; })===100&&(function f(L){ for(const x of L){ if(x.nom==='Local technique') return x.pct; const r=f(x.enfants); if(r!=null) return r; } return null; })(av.noeuds)===93.75,'échangeur : ouvrage 100 % → ligne 100 % ; pièce du devis = moyenne pondérée de ses lignes (100 % et 75 %)');
  const l2=await p.evaluate(()=>{ const D=state.finDocs.filter(x=>x.id==='FIN-T')[0]; return window.sitEng.lignePct(D.lignes[1],function(id){ const t=taskById(id); return t?tPct(t):null; }).pct; }); ok(l2===75,'collecteur : ouvrage 75 % → ligne 75 %');
  ok(await p.evaluate(()=>/Devis · 81,3 %|Devis · 81,2 %|Devis · 100 %|Devis · \d/.test(document.querySelector('#ascPage [data-c="d"] h3').innerText)),'avancement du devis affiché');
  /* niveau et pièce du devis ↔ niveau et pièce du projet */
@@ -67,14 +67,14 @@ const SEED=()=>{
  await clic(p,'niveau','RDC'); await p.click('#ascPage [data-a="pick"][data-k="plan"][data-id="PL1"]'); ok(await p.evaluate(()=>state.assoc.niveaux['FIN-T']['RDC'])==='RDC','niveau du devis ↔ niveau du projet');
  await p.click('#ascPage [data-a="pick"][data-k="plan"][data-id="PL1"]'); ok(await p.evaluate(()=>state.assoc.niveaux['FIN-T']['RDC'])===undefined,'un clic défait le niveau');
  await clic(p,'niveau','RDC'); await clic(p,'plan','PL1');
- await clic(p,'groupe','|Local technique'); await clic(p,'piece','Z1'); ok(await p.evaluate(()=>state.assoc.pieces['FIN-T']['|Local technique'])==='Z1','pièce du devis ↔ pièce du projet');
+ await clic(p,'groupe','p:Bâtiment A›Production›Local technique'); await clic(p,'piece','Z1'); ok(await p.evaluate(()=>state.assoc.pieces['FIN-T']['p:Bâtiment A›Production›Local technique'])==='Z1','pièce du devis ↔ pièce du projet');
  ok(await p.evaluate(()=>/\d+(,\d)? %/.test(document.querySelector('#ascPage [data-k="piece"][data-id="Z1"]').innerText)),'avancement de la pièce affiché (moyenne de ses lignes)');
  /* création de pièce avec accord */
- await clic(p,'groupe','RDC|Émission'); ok(await p.evaluate(()=>!!document.querySelector('#ascPage [data-a="creer"]')),'bouton créer la pièce proposé');
+ await clic(p,'groupe','p:Bâtiment A›RDC›Distribution›Émission'); ok(await p.evaluate(()=>!!document.querySelector('#ascPage [data-a="creer"]')),'bouton créer la pièce proposé');
  await p.click('#ascPage [data-a="creer"]'); await p.waitForTimeout(150);
  ok(await p.evaluate(()=>document.getElementById('miniPromptOverlay').style.display==='flex'),'accord demandé avant de créer');
  const nz0=await p.evaluate(()=>state.zonesChantier.length); await p.click('#miniPromptOkBtn'); await p.waitForTimeout(200);
- ok(await p.evaluate((n)=>state.zonesChantier.length===n+1&&state.zonesChantier.some(z=>z.assoc&&z.nom==='Émission'),nz0)&&await p.evaluate(()=>state.assoc.pieces['FIN-T']['RDC|Émission']!==undefined),'pièce créée et associée après accord');
+ ok(await p.evaluate((n)=>state.zonesChantier.length===n+1&&state.zonesChantier.some(z=>z.assoc&&z.nom==='Émission'),nz0)&&await p.evaluate(()=>state.assoc.pieces['FIN-T']['p:Bâtiment A›RDC›Distribution›Émission']!==undefined),'pièce créée et associée après accord');
  /* filtre pas encore associé */
  await p.evaluate(()=>{ document.querySelector('#ascPage [data-a="desel"]')&&document.querySelector('#ascPage [data-a="desel"]').click(); });
  const nAvant=await p.evaluate(()=>document.querySelectorAll('#ascPage [data-k="ligne"]').length);

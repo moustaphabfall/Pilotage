@@ -25,15 +25,15 @@ d=devis(); T.T1=100; T.T2=75; T.T3=0;
 A.lier(d.lignes[0],'T1'); A.lier(d.lignes[1],'T2'); A.lier(d.lignes[2],'T3');
 const av=A.avancement(d,pctOf);
 ok(window.sitEng.lignePct(d.lignes[0],pctOf).pct===100&&window.sitEng.lignePct(d.lignes[1],pctOf).pct===75,'ouvrage 100 % → ligne 100 %, ouvrage 75 % → ligne 75 %');
-const sans=av.niveaux.filter(n=>n.nom==='')[0], rdc=av.niveaux.filter(n=>n.nom==='RDC')[0];
-ok(sans.pct===100,'niveau sans nom (échangeur) à 100 %');
-ok(rdc.n===1&&rdc.groupes[0].pct===(window.sitEng.r2((1000*75+1000*0)/2000))&&rdc.pct===37.5,'pièce = moyenne pondérée par le montant (contestée exclue) : 37,5 %');
+const sans=av.noeuds.filter(n=>n.nom==='Production')[0], rdc=av.noeuds.filter(n=>n.nom==='RDC')[0], emis=rdc.enfants[0].enfants[0];
+ok(sans.pct===100,'pièce sans niveau (échangeur) à 100 %');
+ok(rdc.n===2&&emis.nom==='Émission'&&emis.pct===(window.sitEng.r2((1000*75+1000*0)/2000))&&rdc.pct===37.5,'pièce = moyenne pondérée par le montant (contestée exclue) : 37,5 %');
 ok(av.pct===(window.sitEng.r2((3000*100+2000*37.5)/5000))||Math.abs(av.pct-75)<0.01,'devis = total pondéré');
 const dS=Object.assign(devis(),{moyenne:'simple'}); dS.lignes.forEach((l,i)=>{ if(i<3) A.lier(l,['T1','T2','T3'][i]); });
-const avS=A.avancement(dS,pctOf); ok(avS.pondere===false&&avS.niveaux.filter(n=>n.nom==='RDC')[0].pct===37.5&&avS.pct===68.75,'moyenne simple : moyenne des niveaux (100 et 37,5)');
+const avS=A.avancement(dS,pctOf); ok(avS.pondere===false&&avS.noeuds.filter(n=>n.nom==='RDC')[0].pct===37.5&&avS.pct===68.75,'moyenne simple : moyenne des pièces (100 et 37,5)');
 const L0=A.avancement(Object.assign(devis(),{}),pctOf); ok(L0.pct===0,'rien lié et rien pointé : 0 %, rien d’inventé');
 /* pièce du projet : avancement */
-const asso={pieces:{D1:{'RDC|Émission':'Z1'}}};
+const asso={pieces:{D1:{'RDC|Émission':'Z1'}}}; /* ancienne clé niveau|groupe : traduite en clé de l'arbre */
 ok(A.avancementPiece([d],asso,'Z1',pctOf)===37.5&&A.avancementPiece([d],asso,'ZX',pctOf)===null,'avancement de la pièce rattachée, rien si aucun groupe rattaché');
 /* propositions par les noms */
 const taches=[{id:'T1',nom:'Échangeur chaufferie',niveau:'',piece:'Local technique'},{id:'T2',nom:'Radiateur chambre 1',niveau:'RDC',piece:'Chambre 1'},{id:'T3',nom:'Radiateur salon',niveau:'R+1',piece:'Salon'},{id:'T4',nom:'Peinture murs',niveau:'RDC',piece:''}];

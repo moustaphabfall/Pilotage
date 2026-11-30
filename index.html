@@ -18363,7 +18363,7 @@ const PG_FEATS=[
   function montantLigne(l){ var q=num(l.qte), p=num(l.pu); if(q!=null&&p!=null) return r2(q*p); var m=num(l.montant); return m!=null?r2(m):0; }
   function totalDevis(d){ return r2((d.lignes||[]).reduce(function(s,l){ return s+montantLigne(l); },0)); }
   /* avancement d'une ligne : moyenne pondérée des ouvrages liés (poids 1 si vide) ; sinon avancement saisi à la main ; pctOf(id) renvoie null si l'ouvrage n'existe plus */
-  function lignePct(l,pctOf){ var L=(l.liens||[]).filter(function(k){ return pctOf(k.tid)!=null; });
+  function lignePct(l,pctOf){ var base=(l.liens&&l.liens.length)?l.liens:(l.liensHerites||[]); var L=base.filter(function(k){ return pctOf(k.tid)!=null; });
     if(L.length){ var sw=0,s=0; L.forEach(function(k){ var w=num(k.poids); if(!(w>0)) w=1; sw+=w; s+=w*pctOf(k.tid); }); return {pct:r2(clamp(s/sw)),source:'ouvrages',n:L.length}; }
     return {pct:r2(clamp(num(l.pctManuel)||0)),source:'manuel',n:0}; }
   /* liens automatiques par code : l'ouvrage porte le code dans son nom ou son identifiant */
@@ -18416,6 +18416,28 @@ const PG_FEATS=[
       if(t.retenuePeriode!=null) rows.push(['Retenue de garantie','','','','','','',virg(t.retenuePeriode)]); if(t.avanceRembPeriode!=null) rows.push(['Remboursement d\'avance','','','','','','',virg(t.avanceRembPeriode)]); rows.push(['Net à payer','','','','','','',virg(t.net)]);
       if(d.commentaire) rows.push(['Commentaire',d.commentaire]); }
     return '﻿'+rows.map(function(r){ return r.map(Q).join(';'); }).join('\r\n'); }
+  /* Pièces de devis : le devis est un arbre libre (une pièce peut contenir d'autres pièces, sans limite de profondeur). La ligne chiffrée est une pièce sans enfant. L'arbre se lit dans le chemin de chaque ligne (noms des pièces parentes, de la plus grande à la plus petite) ; un ancien devis plat (bâtiment, niveau, titre, sous-titre, prestation) est converti à la lecture, sans rien perdre. */
+  var GEN=['bat','niv','titre','sous','presta'], SEPP='›';
+  function cheminDe(l){ if(!l) return []; var out=[], i;
+    if(Array.isArray(l.chemin)){ var g=Array.isArray(l.genres)?l.genres:[]; for(i=0;i<l.chemin.length;i++){ var nm=String(l.chemin[i]==null?'':l.chemin[i]).trim(); if(nm) out.push({nom:nm,k:g[i]||'piece'}); } return out; }
+    var v=[l.bat,l.niv!=null?l.niv:l.niveau,l.titre,l.sous!=null?l.sous:l.sousTitre,l.presta!=null?l.presta:l.prestation];
+    for(i=0;i<5;i++){ var s=String(v[i]==null?'':v[i]).trim(); if(s) out.push({nom:s,k:GEN[i]}); } return out; }
+  function cleChemin(names){ return 'p:'+names.join(SEPP); }
+  function arbrePieces(lignes){ var racine={nom:'',k:'',chemin:[],cle:'',items:[],parent:null,idx:Object.create(null)};
+    (lignes||[]).forEach(function(l){ var nd=racine, names=[]; cheminDe(l).forEach(function(c){ names.push(c.nom); var f=nd.idx[c.nom]; if(!f){ f={nom:c.nom,k:c.k,chemin:names.slice(),cle:cleChemin(names),items:[],parent:nd,idx:Object.create(null)}; nd.idx[c.nom]=f; nd.items.push({n:f}); } nd=f; }); nd.items.push({l:l}); });
+    return racine; }
+  function lignesSous(n){ var out=[]; (n.items||[]).forEach(function(it){ if(it.l) out.push(it.l); else Array.prototype.push.apply(out,lignesSous(it.n)); }); return out; }
+  function noeudDeCle(racine,cle){ var r=null; (function w(n){ n.items.forEach(function(it){ if(r||!it.n) return; if(it.n.cle===cle){ r=it.n; return; } w(it.n); }); })(racine); return r; }
+  function liensNoeud(d,cle){ var m=d&&d.liensPieces; return (m&&Array.isArray(m[cle]))?m[cle]:[]; }
+  /* un lien posé sur une pièce parente s'applique à ses enfants, sauf si un enfant a son propre lien : le plus précis gagne */
+  function recalcHerites(d){ if(!d) return; var R=arbrePieces(d.lignes);
+    (function w(n,h){ n.items.forEach(function(it){ if(it.n){ var own=liensNoeud(d,it.n.cle); w(it.n,own.length?own:h); return; } var l=it.l; if(h&&h.length&&!(l.conteste||l.valid==='conteste')) l.liensHerites=h.map(function(k){ return {tid:k.tid,poids:k.poids}; }); else delete l.liensHerites; }); })(R,null); }
+  /* anciennes clés de pièces du devis (niveau|groupe) : traduites en clés de l'arbre, sans perte */
+  function migrerCles(d,assoc){ var pm=assoc&&assoc.pieces&&assoc.pieces[d.id]; if(!pm) return 0; var map=null, n=0;
+    Object.keys(pm).forEach(function(k){ if(k.indexOf('p:')===0) return; if(!map){ map={}; (d.lignes||[]).forEach(function(l){ if(Array.isArray(l.chemin)) return; var ch=cheminDe(l).filter(function(c){ return c.k!=='presta'; }), niv=String(l.niv!=null?l.niv:(l.niveau||'')), sous=String(l.sous!=null?l.sous:(l.sousTitre||'')), tit=String(l.titre||''), g=sous||tit; if(!g) return; var haut=[]; for(var i=0;i<ch.length;i++){ haut.push(ch[i].nom); if(ch[i].k===(sous?'sous':'titre')) break; } var key=niv+'|'+g; if(!map[key]) map[key]=cleChemin(haut); }); }
+      var nk=map[k]; if(!nk) return; if(!Object.prototype.hasOwnProperty.call(pm,nk)) pm[nk]=pm[k]; delete pm[k]; n++; });
+    return n; }
+  window.pieceEng={cheminDe:cheminDe,cle:cleChemin,arbre:arbrePieces,lignesSous:lignesSous,noeudDeCle:noeudDeCle,liensNoeud:liensNoeud,recalcHerites:recalcHerites,migrerCles:migrerCles,GEN:GEN};
   window.sitEng={r2:r2,num:num,montantLigne:montantLigne,totalDevis:totalDevis,lignePct:lignePct,liensParCode:liensParCode,recalc:recalc,derniere:derniere,creer:creer,actualiser:actualiser,ajuster:ajuster,commenter:commenter,envoyer:envoyer,valider:valider,facturer:facturer,numeroSuivant:numeroSuivant,csv:csv};
 })();
 </script>
@@ -18454,7 +18476,7 @@ const PG_FEATS=[
       creer.push({ligneId:l.id,quoi:nomOuvrage(l)}); }); return {creer:creer,maj:maj}; }
   /* ---- projection ---- */
   function valeurA(recs,d){ var v=null; recs.forEach(function(r){ if(dn(r.d)<=dn(d)) v=r.p; }); return v; }
-  function serieLigne(l,hist,pctNow,today){ var liens=(l.liens||[]).filter(function(k){ return pctNow(k.tid)!=null; }); if(!liens.length) return null;
+  function serieLigne(l,hist,pctNow,today){ var liens=((l.liens&&l.liens.length)?l.liens:(l.liensHerites||[])).filter(function(k){ return pctNow(k.tid)!=null; }); if(!liens.length) return null;
     var per=liens.map(function(k){ var w=S.num(k.poids)>0?S.num(k.poids):1, recs=hist.filter(function(h){ return h.t===k.tid&&dn(h.d)!=null&&dn(h.d)<=dn(today); }).sort(function(a,b){ return dn(a.d)-dn(b.d); }).map(function(h){ return {d:h.d,p:+h.p}; });
       recs=recs.filter(function(r){ return r.d!==today; }); recs.push({d:today,p:pctNow(k.tid)}); return {w:w,recs:recs}; });
     var start=Math.max.apply(null,per.map(function(x){ return dn(x.recs[0].d); })), set={}; per.forEach(function(x){ x.recs.forEach(function(r){ if(dn(r.d)>=start) set[r.d]=1; }); });
@@ -18895,35 +18917,55 @@ const PG_FEATS=[
 })();
 </script>
 <script id="devLecJs">
-/* Lecture du devis par l'IA : moteur sans écran (nettoyage de la réponse, parcours du plus gros au plus petit, état de validation, récapitulatif, devis du module Finance). Le devis est indépendant des plans et des ouvrages. */
+/* Lecture du devis par l'IA : moteur sans écran (nettoyage de la réponse, parcours en profondeur de l'arbre des pièces, état de validation, récapitulatif, devis du module Finance). Le devis est un arbre libre de pièces (une pièce peut contenir d'autres pièces, sans limite de profondeur) ; la ligne chiffrée est une pièce sans enfant. Le devis est indépendant des plans et des ouvrages. */
 (function(root){
-  var ORDRE=['bat','niv','titre','sous','presta'];
-  var NOMS={bat:'Bâtiment',niv:'Niveau',titre:'Gros titre',sous:'Sous-titre',presta:'Prestation'};
+  var NOMS={bat:'Bâtiment',niv:'Niveau',titre:'Gros titre',sous:'Sous-titre',presta:'Prestation',piece:'Pièce'};
+  var CHAMP={bat:'bat',niv:'niv',titre:'titre',sous:'sous',presta:'presta'};
+  function PE(){ return root.pieceEng; }
   function txt(x,n){ return String(x==null?'':x).replace(/[\u0000-\u001f<>]/g,' ').replace(/\s+/g,' ').trim().slice(0,n||300); }
-  function num(x){ if(x==null||x==='') return null; if(typeof x==='number') return isFinite(x)?x:null; var s=String(x).replace(/[\s  €]/g,'').replace(',','.'); if(!/^-?\d+(\.\d+)?$/.test(s)) return null; return Number(s); }
+  function num(x){ if(x==null||x==='') return null; if(typeof x==='number') return isFinite(x)?x:null; var s=String(x).replace(/[\s  €]/g,'').replace(',','.'); if(!/^-?\d+(\.\d+)?$/.test(s)) return null; return Number(s); }
   function r2(n){ return Math.round(n*100)/100; }
   function sNum(n){ return n==null?'':String(n).replace('.',','); }
   /* montant d'une ligne : quantité x prix quand les deux existent, sinon le montant écrit, sinon rien (jamais inventé) */
   function montant(v){ var q=num(v.qte), p=num(v.pu); if(q!=null&&p!=null) return r2(q*p); var m=num(v.montant); return m!=null?r2(m):null; }
-  /* nettoyage de la réponse de l'agent : tout est une proposition, une valeur illisible reste absente */
+  /* une ligne chiffrée (pièce sans enfant) : chemin = noms des pièces parentes, genres = type connu de chaque pièce (ancien devis plat seulement) */
+  function ligne(id,chemin,genres,des,src,legacy){
+    var o={id:id,chemin:chemin,designation:des,unite:txt(src.unite,20),qte:num(src.quantite),pu:num(src.prix_unitaire),montant:num(src.montant),aConfirmer:src.a_confirmer===true,note:''};
+    if(genres) o.genres=genres; if(legacy){ o.bat=legacy.bat; o.niv=legacy.niv; o.titre=legacy.titre; o.sous=legacy.sous; o.presta=legacy.presta; }
+    var q=o.qte, p=o.pu, m=o.montant;
+    if(q!=null&&p!=null&&m!=null&&Math.abs(r2(q*p)-m)>0.02){ o.aConfirmer=true; o.note='Le montant écrit ne correspond pas à la quantité multipliée par le prix.'; }
+    else if(q==null&&p==null&&m==null){ o.aConfirmer=true; o.note='Aucun chiffre n’a été lu sur cette ligne.'; }
+    else if(q!=null&&p==null&&m==null){ o.aConfirmer=true; o.note='Le prix n’a pas été lu.'; }
+    return o; }
+  /* arbre écrit par l'agent : chaque pièce garde son parent ; une pièce sans enfant est une ligne ; une pièce sans titre est sautée (ses enfants remontent d'un cran) */
+  function lireArbre(pieces,chemin,L,avert,prof){
+    (Array.isArray(pieces)?pieces:[]).forEach(function(p){
+      if(!p||typeof p!=='object'||L.length>=3000||prof>40) return;
+      var titre=txt(p.titre!=null?p.titre:p.designation,400), enf=Array.isArray(p.enfants)?p.enfants.filter(function(e){ return e&&typeof e==='object'; }):[];
+      if(enf.length){ if(num(p.quantite)!=null||num(p.prix_unitaire)!=null||num(p.montant)!=null) avert.push('Une pièce qui contient d’autres pièces porte aussi un chiffre : il n’est pas repris, à confirmer.'); lireArbre(enf,titre?chemin.concat([txt(titre,160)]):chemin,L,avert,prof+1); return; }
+      if(!titre) return;
+      L.push(ligne('L'+(L.length+1),chemin.slice(),null,titre,p,null)); }); }
+  /* nettoyage de la réponse de l'agent : tout est une proposition, une valeur illisible reste absente. Deux formes lues : l'arbre des pièces (nouveau) et la liste à plat (ancien, convertie en arbre). */
   function normaliser(raw){
     raw=raw&&typeof raw==='object'?raw:{};
     var est=raw.est_devis; if(est!=='oui'&&est!=='non'&&est!=='incertain') est=null;
     var D=raw.devis&&typeof raw.devis==='object'?raw.devis:null, avert=[];
-    if(!est) est=(D&&Array.isArray(D.lignes)&&D.lignes.length)?'incertain':'non';
+    var aArbre=!!(D&&Array.isArray(D.pieces)&&D.pieces.length), aPlat=!!(D&&Array.isArray(D.lignes)&&D.lignes.length);
+    if(!est) est=(aArbre||aPlat)?'incertain':'non';
     var res={ok:true,estDevis:est,raison:txt(raw.raison,300),message:txt(raw.message,400),devis:null,avertissements:avert};
     if(est==='non'||!D) { if(est!=='non') { res.ok=false; res.erreur='Aucune ligne de devis n’a été lue.'; } return res; }
     var titre=txt(D.lot_ou_systeme,120), L=[];
-    (Array.isArray(D.lignes)?D.lignes:[]).slice(0,3000).forEach(function(l,i){
+    if(aArbre){ lireArbre(D.pieces,[],L,avert,0);
+      /* le devis cite ses bâtiments et ses niveaux : les pièces qui portent ces noms sont reconnues comme telles (liaison aux plans) */
+      var nb=(Array.isArray(D.batiments)?D.batiments:[]).map(function(x){ return txt(x,80).toLowerCase(); }).filter(Boolean), nn=(Array.isArray(D.niveaux)?D.niveaux:[]).map(function(x){ return txt(x,80).toLowerCase(); }).filter(Boolean);
+      if(nb.length||nn.length) L.forEach(function(l){ l.genres=l.chemin.map(function(c){ var k=String(c).toLowerCase(); return nn.indexOf(k)>=0?'niv':(nb.indexOf(k)>=0?'bat':'piece'); }); }); }
+    else (Array.isArray(D.lignes)?D.lignes:[]).slice(0,3000).forEach(function(l){
       if(!l||typeof l!=='object') return; var des=txt(l.designation,400); if(!des) return;
-      var o={id:'L'+(L.length+1),bat:txt(l.batiment,80),niv:txt(l.niveau,80),titre:txt(l.titre,160)||titre,sous:txt(l.sous_titre,160),presta:txt(l.prestation,160),designation:des,unite:txt(l.unite,20),qte:num(l.quantite),pu:num(l.prix_unitaire),montant:num(l.montant),aConfirmer:l.a_confirmer===true,note:''};
-      var q=o.qte, p=o.pu, m=o.montant;
-      if(q!=null&&p!=null&&m!=null&&Math.abs(r2(q*p)-m)>0.02){ o.aConfirmer=true; o.note='Le montant écrit ne correspond pas à la quantité multipliée par le prix.'; }
-      else if(q==null&&p==null&&m==null){ o.aConfirmer=true; o.note='Aucun chiffre n’a été lu sur cette ligne.'; }
-      else if(q!=null&&p==null&&m==null){ o.aConfirmer=true; o.note='Le prix n’a pas été lu.'; }
-      L.push(o);
-    });
+      var lg={bat:txt(l.batiment,80),niv:txt(l.niveau,80),titre:txt(l.titre,160)||titre,sous:txt(l.sous_titre,160),presta:txt(l.prestation,160)}, ch=[], ge=[];
+      ['bat','niv','titre','sous','presta'].forEach(function(f){ if(lg[f]){ ch.push(lg[f]); ge.push(f); } });
+      L.push(ligne('L'+(L.length+1),ch,ge,des,l,lg)); });
     if(!L.length){ res.ok=false; res.erreur='Aucune ligne de devis n’a été lue.'; return res; }
+    avert=res.avertissements=avert.filter(function(x,i,a){ return a.indexOf(x)===i; });
     var T=D.totaux&&typeof D.totaux==='object'?D.totaux:{}, tot={ht:num(T.total_ht),tva:num(T.tva),ttc:num(T.total_ttc)};
     var somme=r2(L.reduce(function(s,l){ var v=montant(l); return s+(v||0); },0));
     if(tot.ht!=null&&Math.abs(somme-tot.ht)>1) avert.push('La somme des lignes ne correspond pas au total écrit dans le devis : à confirmer.');
@@ -18931,21 +18973,16 @@ const PG_FEATS=[
     res.devis={entreprise:txt(D.entreprise,120),titre:titre,reference:txt(D.reference,60),date:dt,batiments:(Array.isArray(D.batiments)?D.batiments:[]).map(function(x){ return txt(x,80); }).filter(Boolean).slice(0,60),niveaux:(Array.isArray(D.niveaux)?D.niveaux:[]).map(function(x){ return txt(x,80); }).filter(Boolean).slice(0,100),lignes:L,totaux:tot,sommeLignes:somme};
     return res;
   }
-  /* parcours : du plus gros au plus petit, une seule chose à la fois. Un niveau absent du devis est simplement sauté. */
-  function pas(lignes){
-    var out=[], prev=[null,null,null,null,null], cur=null;
-    (lignes||[]).forEach(function(l){
-      var vals=[l.bat,l.niv,l.titre,l.sous,l.presta], path=[];
-      for(var k=0;k<5;k++){
-        path.push(vals[k]||''); var p=path.join('\u0001');
-        if(p===prev[k]) continue;
-        prev[k]=p;
-        if(k<4){ if(vals[k]) out.push({id:'s'+out.length,k:ORDRE[k],nom:vals[k],chemin:path.slice(),lignes:[]}); }
-        else { cur={id:'s'+out.length,k:'presta',nom:vals[k]||'',chemin:path.slice(),lignes:[]}; out.push(cur); }
-      }
-      if(cur) cur.lignes.push(l.id);
-    });
-    return out;
+  /* parcours en profondeur : une pièce à la fois. Une pièce qui contient des pièces = une étape « Suivant », puis ses enfants ; une pièce qui ne contient que des lignes = une étape avec ses lignes regroupées. Les lignes posées à côté de sous-pièces forment une étape à part, dans l'ordre du devis. */
+  function pas(x){
+    var lignes=Array.isArray(x)?x:((x&&x.lignes)||[]), R=PE().arbre(lignes), out=[];
+    function suite(n,vide){ var run=[]; function vider(){ if(run.length){ out.push({id:'s'+out.length,type:'feuilles',k:'presta',nom:'',chemin:n.chemin.concat(['']),lignes:run.map(function(l){ return l.id; })}); run=[]; } }
+      n.items.forEach(function(it){ if(it.l) run.push(it.l); else { vider(); visite(it.n); } }); vider(); }
+    function visite(n){
+      var seules=n.items.every(function(i){ return !!i.l; });
+      if(seules&&(n.k==='presta'||n.k==='piece')){ out.push({id:'s'+out.length,type:'feuilles',k:n.k,nom:n.nom,chemin:n.chemin.slice(),lignes:n.items.map(function(i){ return i.l.id; })}); return; }
+      out.push({id:'s'+out.length,type:'noeud',k:n.k,nom:n.nom,chemin:n.chemin.slice(),lignes:[]}); suite(n); }
+    suite(R); return out;
   }
   function etatVide(){ return {i:0,dec:{},lg:{},fold:{}}; }
   function valeur(l,etat){
@@ -18956,7 +18993,7 @@ const PG_FEATS=[
     if(num(v.qte)!==l.qte||num(v.pu)!==l.pu||num(v.montant)!==l.montant) modif=true;
     return {designation:v.designation,unite:v.unite,qte:v.qte,pu:v.pu,montant:v.montant,total:montant(v),ok:e.ok!==false,modifie:modif,aConfirmer:l.aConfirmer};
   }
-  function leafDe(steps){ var m={}; steps.forEach(function(s){ if(s.k==='presta') s.lignes.forEach(function(id){ m[id]=s; }); }); return m; }
+  function leafDe(steps){ var m={}; steps.forEach(function(s){ (s.lignes||[]).forEach(function(id){ m[id]=s; }); }); return m; }
   function statut(l,etat,leaf){
     var v=valeur(l,etat), s=leaf[l.id], d=s&&etat.dec[s.id];
     if(!v.ok) return 'conteste';
@@ -18968,34 +19005,39 @@ const PG_FEATS=[
     devis.lignes.forEach(function(l){ var s=statut(l,etat,leaf); r[s]++; var v=valeur(l,etat); if(v.aConfirmer&&s!=='valide') r.aConfirmer++; r.montant+=(v.total||0); });
     r.montant=r2(r.montant); return r;
   }
+  /* lignes situées sous une pièce (toute profondeur) */
+  function lignesSous(devis,step){
+    if(!step||!step.chemin) return []; var ch=step.chemin.slice(); if(ch.length&&ch[ch.length-1]==='') ch.pop();
+    return devis.lignes.filter(function(l){ var c=PE().cheminDe(l); if(c.length<ch.length) return false; for(var j=0;j<ch.length;j++){ if(c[j].nom!==ch[j]) return false; } return true; }); }
   function renommer(devis,step,nouveau){
-    nouveau=txt(nouveau,160); if(!nouveau||!step) return false;
-    var k=ORDRE.indexOf(step.k), f=['bat','niv','titre','sous','presta'][k], n=0;
-    devis.lignes.forEach(function(l){ var vals=[l.bat,l.niv,l.titre,l.sous,l.presta], ok=true; for(var j=0;j<=k;j++){ if((vals[j]||'')!==(step.chemin[j]||'')){ ok=false; break; } } if(ok){ l[f]=nouveau; n++; } });
+    nouveau=txt(nouveau,160); if(!nouveau||!step||!step.nom) return false;
+    var d=step.chemin.length-1, n=0;
+    devis.lignes.forEach(function(l){ var c=PE().cheminDe(l); if(c.length<=d) return; for(var j=0;j<=d;j++){ if(c[j].nom!==step.chemin[j]) return; }
+      l.chemin=c.map(function(x){ return x.nom; }); l.genres=c.map(function(x){ return x.k; }); l.chemin[d]=nouveau; var f=CHAMP[l.genres[d]]; if(f&&Object.prototype.hasOwnProperty.call(l,f)) l[f]=nouveau; n++; });
     return n>0;
   }
+  /* arbre du devis : pièces (noms, enfants, ids des lignes directes), dans l'ordre du devis */
   function arbre(devis){
-    var A=[]; function nd(a,nom){ var x=a.filter(function(q){ return q.nom===nom; })[0]; if(!x){ x={nom:nom,enfants:[],lignes:[]}; a.push(x); } return x; }
-    devis.lignes.forEach(function(l){ var a=A, x; ['bat','niv','titre','sous','presta'].forEach(function(f){ var nom=l[f]||''; if(!nom&&f!=='presta') return; x=nd(a,nom); a=x.enfants; }); if(x) x.lignes.push(l.id); });
-    return A;
+    function conv(n){ var o={nom:n.nom,k:n.k,cle:n.cle,enfants:[],lignes:[]}; n.items.forEach(function(it){ if(it.l) o.lignes.push(it.l.id); else o.enfants.push(conv(it.n)); }); return o; }
+    return conv(PE().arbre(devis.lignes)).enfants;
   }
-  /* le devis du module Finance : mêmes lignes, mêmes champs que les devis existants (liens, situations), plus la structure et l'état de chaque ligne */
+  /* le devis du module Finance : mêmes lignes, mêmes champs que les devis existants (liens, situations), plus l'arbre des pièces et l'état de chaque ligne */
   function construire(br,ctx){
     ctx=ctx||{}; var D=br.devis, etat=br.etat, steps=pas(D.lignes), leaf=leafDe(steps), uid=ctx.uid||function(p){ return p+'-'+Math.random().toString(36).slice(2,8); };
     var lots=ctx.lotsConnus||[], lot=''; lots.forEach(function(x){ if(!lot&&String(x).toLowerCase()===String(D.titre||'').toLowerCase()) lot=x; });
     var total=0, lignes=D.lignes.map(function(l){
-      var v=valeur(l,etat), st=statut(l,etat,leaf), q=num(v.qte), p=num(v.pu), m=montant(v); total+=(m||0);
-      var o={id:uid('LG'),code:'',libelle:String(v.designation||''),qte:sNum(q),unite:String(v.unite||''),pu:sNum(p),montant:(q!=null&&p!=null)?'':sNum(num(v.montant)),liens:[],bat:l.bat,niveau:l.niv,titre:l.titre,sousTitre:l.sous,prestation:l.presta,valid:st,conteste:st==='conteste',aConfirmer:!!(l.aConfirmer&&st!=='valide')};
+      var v=valeur(l,etat), st=statut(l,etat,leaf), q=num(v.qte), p=num(v.pu), m=montant(v), c=PE().cheminDe(l); total+=(m||0);
+      var o={id:uid('LG'),code:'',libelle:String(v.designation||''),qte:sNum(q),unite:String(v.unite||''),pu:sNum(p),montant:(q!=null&&p!=null)?'':sNum(num(v.montant)),liens:[],chemin:c.map(function(x){ return x.nom; }),genres:c.map(function(x){ return x.k; }),bat:l.bat||'',niveau:l.niv||'',titre:l.titre||'',sousTitre:l.sous||'',prestation:l.presta||'',valid:st,conteste:st==='conteste',aConfirmer:!!(l.aConfirmer&&st!=='valide')};
       if(v.modifie) o.origine={libelle:l.designation,unite:l.unite,qte:sNum(l.qte),pu:sNum(l.pu),montant:sNum(l.montant)};
       if(l.note) o.note=l.note;
       return o;
     });
     var r=recap(D,etat);
-    return {id:uid('FIN'),type:'devis',numero:ctx.numero,titre:D.titre||'',societe:D.entreprise||'',reference:D.reference||'',date:D.date||ctx.today||'',lot:lot,missionId:'',montant:r2(total),cond:{tva:null,retenue:null,avance:null},lignes:lignes,
-      structure:arbre({lignes:lignes.map(function(x){ return {id:x.id,bat:x.bat,niv:x.niveau,titre:x.titre,sous:x.sousTitre,presta:x.prestation}; })}),
+    return {id:uid('FIN'),type:'devis',numero:ctx.numero,titre:D.titre||'',societe:D.entreprise||'',reference:D.reference||'',date:D.date||ctx.today||'',lot:lot,missionId:'',montant:r2(total),cond:{tva:null,retenue:null,avance:null},lignes:lignes,liensPieces:{},
+      structure:arbre({lignes:lignes}),
       lecture:{par:'ia',docSourceId:(br.source&&br.source.docId)||'',valideLe:ctx.today||'',recap:r}};
   }
-  root.DevisLecture={normaliser:normaliser,pas:pas,etatVide:etatVide,valeur:valeur,statut:statut,leafDe:leafDe,recap:recap,renommer:renommer,construire:construire,arbre:arbre,montant:montant,num:num,r2:r2,txt:txt,NOMS:NOMS};
+  root.DevisLecture={normaliser:normaliser,pas:pas,etatVide:etatVide,valeur:valeur,statut:statut,leafDe:leafDe,recap:recap,renommer:renommer,construire:construire,arbre:arbre,lignesSous:lignesSous,montant:montant,num:num,r2:r2,txt:txt,NOMS:NOMS};
 })(typeof window!=='undefined'?window:globalThis);
 </script>
 <style id="devLecCss">
@@ -19106,7 +19148,7 @@ textarea.dvlIn{min-height:64px;resize:vertical}
   function supprimer(id){ state.devisLectures=ST().filter(function(b){ return b.id!==id; }); persist(); try{ if(typeof renderFinDocs==='function') renderFinDocs(); }catch(e){} }
   /* ---------- rendu ---------- */
   function lignesDe(step){ var m={}; R.devis.lignes.forEach(function(l){ m[l.id]=l; }); return step.lignes.map(function(id){ return m[id]; }).filter(Boolean); }
-  function sousLignes(step){ var k=['bat','niv','titre','sous','presta'].indexOf(step.k); return R.devis.lignes.filter(function(l){ var v=[l.bat,l.niv,l.titre,l.sous,l.presta]; for(var j=0;j<=k;j++){ if((v[j]||'')!==(step.chemin[j]||'')) return false; } return true; }); }
+  function sousLignes(step){ return DL.lignesSous(R.devis,step); }
   function totalDe(ls){ return DL.r2(ls.reduce(function(s,l){ return s+(DL.valeur(l,R.etat).total||0); },0)); }
   function badges(l){ var v=DL.valeur(l,R.etat), h=''; if(!v.ok) h+='<span class="dvlBd dvlBdK">'+E(T('Contestée'))+'</span>'; if(v.modifie) h+='<span class="dvlBd dvlBdM">'+E(T('Modifiée'))+'</span>'; if(l.aConfirmer) h+='<span class="dvlBd dvlBdC">'+E(T('À confirmer'))+'</span>'; return h; }
   function champ(l,f,lab,val,opt){ opt=opt||{}; return '<div class="dvlFl"><label for="dvl-'+l.id+'-'+f+'">'+E(T(lab))+'</label>'+(opt.area?'<textarea class="dvlIn" id="dvl-'+l.id+'-'+f+'" data-dvl="champ" data-f="'+f+'" data-l="'+l.id+'" rows="2">'+E(val)+'</textarea>':'<input class="dvlIn" id="dvl-'+l.id+'-'+f+'" data-dvl="champ" data-f="'+f+'" data-l="'+l.id+'" value="'+E(val)+'"'+(opt.num?' inputmode="decimal" autocomplete="off"':'')+(opt.ro?' readonly':'')+'>')+'</div>'; }
@@ -19124,10 +19166,11 @@ textarea.dvlIn{min-height:64px;resize:vertical}
   }
   function vuePresta(step){
     var ls=lignesDe(step), n=ls.length, k='lignes:'+step.id, h=foldKey(k), err=ls.some(function(l){ return !DL.valeur(l,R.etat).ok; });
-    return '<p class="dvlKind">'+E(T('Prestation'))+'</p>'+(step.nom?'<input class="dvlBig" data-dvl="nom" value="'+E(step.nom)+'" aria-label="'+E(T('Prestation'))+'">':'<p class="dvlBig" style="border:none;padding-inline:0">'+E(T('Lignes du devis'))+'</p>')
+    var gl=step.nom?T(DL.NOMS[step.k]||'Pièce'):T('Lignes');
+    return '<p class="dvlKind">'+E(gl)+'</p>'+(step.nom?'<input class="dvlBig" data-dvl="nom" value="'+E(step.nom)+'" aria-label="'+E(gl)+'">':'<p class="dvlBig" style="border:none;padding-inline:0">'+E(T('Lignes du devis'))+'</p>')
       +'<p class="dvlNote">'+E(T('Cochée : vous êtes d’accord. Décochée : pas d’accord, la ligne reste dans le devis, marquée contestée.'))+'</p>'
       +'<div class="dvlSec"><div class="dvlSecH"><h3>'+E(T('Lignes')+' ('+n+') · '+eur(totalDe(ls)))+'</h3>'+eye(k,T('Lignes'),err)+'</div><div class="dvlSecB" data-body="'+k+'"'+(h?' hidden':'')+'>'+ls.map(ligneHtml).join('')+'</div></div>'
-      +'<div id="dvlMsg" role="alert"></div>'+btns([bt('passer',T('Passer à la prestation suivante')),bt('valider',T('Valider tout'),true)]);
+      +'<div id="dvlMsg" role="alert"></div>'+btns([bt('passer',T('Passer à la suivante')),bt('valider',T('Valider tout'),true)]);
   }
   function listeRecap(cle,titre,ls){ if(!ls.length) return ''; var k='rc:'+cle, h=foldKey(k), err=cle==='conteste'; return '<div class="dvlSec"><div class="dvlSecH"><h3>'+E(T(titre)+' ('+ls.length+')')+'</h3>'+eye(k,T(titre),err)+'</div><div class="dvlSecB" data-body="'+k+'"'+(h?' hidden':'')+'>'+ls.map(function(l){ var v=DL.valeur(l,R.etat); return '<div class="dvlLi"><span>'+E(v.designation)+'</span><span>'+E(v.total==null?'—':eur(v.total))+'</span></div>'; }).join('')+'</div></div>'; }
   function vueRecap(){
@@ -19145,7 +19188,7 @@ textarea.dvlIn{min-height:64px;resize:vertical}
     if(!R||!root) return;
     var steps=DL.pas(R.devis.lignes), n=steps.length, i=Math.max(0,Math.min(R.etat.i||0,n)); R.etat.i=i;
     var fait=!!fin, pct=fait?100:Math.round(i/(n+1)*100), step=steps[i], corps;
-    if(fait) corps=vueFin(); else if(i>=n) corps=vueRecap(); else corps=(step.k==='presta'?vuePresta(step):vueNoeud(step));
+    if(fait) corps=vueFin(); else if(i>=n) corps=vueRecap(); else corps=(step.type==='feuilles'?vuePresta(step):vueNoeud(step));
     var tete=(!fait&&i<n)?crumb(step):'';
     root.innerHTML='<div class="dvlTop"><button type="button" class="dvlIc" data-dvl="retour"'+((i===0||fait)?' disabled':'')+' aria-label="'+E(T('Retour'))+'"><span aria-hidden="true">‹</span><span class="dvlIcT">'+E(T('Retour'))+'</span></button><h2 class="dvlTtl" id="dvlTtl" tabindex="-1">'+E(T('Validons le devis'))+'</h2><button type="button" class="dvlIc" data-dvl="close" aria-label="'+E(T('Fermer'))+'"><span aria-hidden="true">×</span></button></div>'
       +'<div class="dvlProg"><div class="dvlBar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+pct+'" aria-label="'+E(T('Avancement'))+'"><i style="width:'+pct+'%"></i></div><div class="dvlProgT"><span>'+E(fait?T('Terminé'):(i>=n?T('Dernière étape'):T('Étape')+' '+(i+1)+' '+T('sur')+' '+(n+1)))+'</span><span>'+pct+' %</span></div></div>'
@@ -19288,44 +19331,62 @@ textarea.dvlIn{min-height:64px;resize:vertical}
 })();
 </script>
 <script id="assocJs">
-/* Association devis ↔ plans : moteur (liens ligne ↔ ouvrage, niveaux, pièces, propositions par les noms, avancement qui remonte) puis écran « Associer devis et plans ». Le devis et le plan restent indépendants : rien n’est lié sans l’accord de l’utilisateur ; les liens existants ne bougent jamais ; un document remplacé laisse des liens « à revoir », jamais supprimés. Le calcul des lignes reste dans sitEng. */
+/* Association devis ↔ plans : moteur (liens ligne ou pièce du devis ↔ ouvrage, niveaux, pièces du projet, propositions par les noms, avancement qui remonte dans l'arbre des pièces) puis écran « Associer devis et plans ». Le devis est un arbre libre de pièces : on peut associer n'importe quelle pièce, pas seulement une ligne ; le lien d'une pièce parente s'applique à ses enfants sauf si un enfant a son propre lien (le plus précis gagne). Le devis et le plan restent indépendants : rien n’est lié sans l’accord de l’utilisateur ; les liens existants ne bougent jamais ; un document remplacé laisse des liens « à revoir », jamais supprimés. Le calcul des lignes reste dans sitEng. */
 (function(root){
   var STOP={les:1,des:1,aux:1,une:1,pour:1,avec:1,sur:1,sous:1,dans:1,par:1,qui:1,que:1,est:1,ens:1,ensemble:1,fourniture:1,pose:1,mise:1,place:1,type:1};
   function r2(x){ return Math.round((Number(x)||0)*100)/100; }
   function SE(){ return root.sitEng; }
+  function PE(){ return root.pieceEng; }
   function norm(s){ return String(s==null?'':s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,' ').trim(); }
   function jetons(s){ var o={},L=[]; norm(s).split(' ').forEach(function(w){ if(w.length<3||STOP[w]||/^\d+$/.test(w)) return; w=w.replace(/(s|x)$/,''); if(w.length<3||o[w]) return; o[w]=1; L.push(w); }); return L; }
   function conteste(l){ return !!(l&&(l.conteste||l.valid==='conteste')); }
-  function groupe(l){ return String((l&&(l.sousTitre||l.titre))||''); }
-  function niveauL(l){ return String((l&&l.niveau)||''); }
-  function cleG(niv,g){ return niv+'|'+g; }
-  function cleL(l){ return norm(niveauL(l)+'|'+groupe(l)+'|'+(l.libelle||'')); }
-  /* arbre du devis : niveaux → groupes (pièce ou local du devis) → lignes, dans l’ordre du devis */
-  function arbre(d){ var N=[],mp={}; (d.lignes||[]).forEach(function(l){ var nn=niveauL(l), g=groupe(l), n=mp[nn]; if(!n){ n={nom:nn,groupes:[],_g:{}}; mp[nn]=n; N.push(n); } var gg=n._g[g]; if(!gg){ gg={nom:g,niveau:nn,cle:cleG(nn,g),lignes:[]}; n._g[g]=gg; n.groupes.push(gg); } gg.lignes.push(l); }); N.forEach(function(n){ delete n._g; }); return N; }
+  function cheminL(l){ return PE().cheminDe(l); }
+  function noms(l){ return cheminL(l).map(function(c){ return c.nom; }); }
+  /* pièce parente directe de la ligne (nom), et niveau = pièce ancêtre de genre niveau quand le devis le dit */
+  function parentNom(l){ var c=cheminL(l); return c.length?c[c.length-1].nom:''; }
+  function groupe(l){ return noms(l).join(' › '); }
+  function niveauL(l){ var c=cheminL(l); for(var i=c.length-1;i>=0;i--){ if(c[i].k==='niv') return c[i].nom; } return ''; }
+  function cleL(l){ return norm(noms(l).join('|')+'|'+(l.libelle||'')); }
+  /* arbre du devis : racine > pièces > pièces… > lignes, dans l’ordre du devis */
+  function arbre(d){ return PE().arbre((d&&d.lignes)||[]); }
   function ens(l){ if(!Array.isArray(l.liens)) l.liens=[]; return l.liens; }
   function lienDe(l,tid){ return ens(l).filter(function(k){ return k.tid===tid; })[0]||null; }
   function lier(l,tid,par){ if(conteste(l)||!tid||lienDe(l,tid)) return false; ens(l).push({tid:tid,poids:1,assoc:{le:new Date().toISOString(),par:par||''}}); return true; }
   function delier(l,tid){ var n=ens(l).length; l.liens=l.liens.filter(function(k){ return k.tid!==tid; }); return l.liens.length<n; }
   function aRevoir(k,existe){ return !!(k&&(k.revoir||(existe&&!existe(k.tid)))); }
   function confirmer(l,tid){ var k=lienDe(l,tid); if(!k||!k.revoir) return false; delete k.revoir; return true; }
-  function marquerRevoir(d,tids){ var n=0; (d.lignes||[]).forEach(function(l){ ens(l).forEach(function(k){ if((!tids||tids.indexOf(k.tid)>=0)&&!k.revoir){ k.revoir=true; n++; } }); }); return n; }
-  /* devis remplacé par une nouvelle lecture : les liens passent sur les lignes équivalentes, tous marqués « à revoir », l’ancien devis n’est pas touché */
-  function remplacerDevis(ancien,nouveau){ var idx={},n=0; (ancien.lignes||[]).forEach(function(l){ idx[cleL(l)]=l; }); (nouveau.lignes||[]).forEach(function(l){ var o=idx[cleL(l)]; if(!o||conteste(l)||!ens(o).length) return; ens(l); o.liens.forEach(function(k){ if(!lienDe(l,k.tid)){ var c=JSON.parse(JSON.stringify(k)); c.revoir=true; l.liens.push(c); n++; } }); }); return n; }
+  /* liens posés sur une pièce du devis (parente de plusieurs lignes) : stockés dans le devis, par clé de pièce */
+  function liensN(d,cle){ return PE().liensNoeud(d,cle); }
+  function lienN(d,cle,tid){ return liensN(d,cle).filter(function(k){ return k.tid===tid; })[0]||null; }
+  function lierNoeud(d,cle,tid,par){ if(!d||!cle||!tid||lienN(d,cle,tid)) return false; var m=d.liensPieces||(d.liensPieces={}); (m[cle]=m[cle]||[]).push({tid:tid,poids:1,assoc:{le:new Date().toISOString(),par:par||''}}); PE().recalcHerites(d); return true; }
+  function delierNoeud(d,cle,tid){ var m=d&&d.liensPieces; if(!m||!Array.isArray(m[cle])) return false; var n=m[cle].length; m[cle]=m[cle].filter(function(k){ return k.tid!==tid; }); if(!m[cle].length) delete m[cle]; PE().recalcHerites(d); return !m[cle]||m[cle].length<n; }
+  function confirmerNoeud(d,cle,tid){ var k=lienN(d,cle,tid); if(!k||!k.revoir) return false; delete k.revoir; return true; }
+  function marquerRevoir(d,tids){ var n=0; (d.lignes||[]).forEach(function(l){ ens(l).forEach(function(k){ if((!tids||tids.indexOf(k.tid)>=0)&&!k.revoir){ k.revoir=true; n++; } }); }); var m=d.liensPieces||{}; Object.keys(m).forEach(function(c){ m[c].forEach(function(k){ if((!tids||tids.indexOf(k.tid)>=0)&&!k.revoir){ k.revoir=true; n++; } }); }); return n; }
+  /* devis remplacé par une nouvelle lecture : les liens passent sur les lignes et pièces équivalentes, tous marqués « à revoir », l’ancien devis n’est pas touché */
+  function remplacerDevis(ancien,nouveau){ var idx={},n=0; (ancien.lignes||[]).forEach(function(l){ idx[cleL(l)]=l; }); (nouveau.lignes||[]).forEach(function(l){ var o=idx[cleL(l)]; if(!o||conteste(l)||!ens(o).length) return; ens(l); o.liens.forEach(function(k){ if(!lienDe(l,k.tid)){ var c=JSON.parse(JSON.stringify(k)); c.revoir=true; l.liens.push(c); n++; } }); });
+    var mo=ancien.liensPieces||{}, R=arbre(nouveau), mn=nouveau.liensPieces||(nouveau.liensPieces={}); Object.keys(mo).forEach(function(c){ if(!PE().noeudDeCle(R,c)) return; mo[c].forEach(function(k){ if(lienN(nouveau,c,k.tid)) return; var cp=JSON.parse(JSON.stringify(k)); cp.revoir=true; (mn[c]=mn[c]||[]).push(cp); n++; }); });
+    PE().recalcHerites(nouveau); return n; }
   function lignesDeOuvrage(devis,tid){ var out=[]; devis.forEach(function(d){ (d.lignes||[]).forEach(function(l){ if(lienDe(l,tid)) out.push({d:d,l:l}); }); }); return out; }
-  /* avancement qui remonte : ligne (ouvrages liés, moteur sitEng) → groupe → niveau → devis ; pondéré par le montant ou moyenne simple ; lignes contestées exclues */
+  function noeudsDeOuvrage(devis,tid){ var out=[]; devis.forEach(function(d){ Object.keys(d.liensPieces||{}).forEach(function(c){ if(lienN(d,c,tid)) out.push({d:d,cle:c}); }); }); return out; }
+  /* avancement qui remonte : ligne (ouvrages liés, ou ceux de sa pièce parente, moteur sitEng) → pièce → pièce parente… → devis ; pondéré par le montant ou moyenne simple ; lignes contestées exclues */
   function moy(items,pond){ if(!items.length) return 0; var w=0,s=0,t=0; if(pond){ items.forEach(function(x){ w+=x.montant; s+=x.montant*x.pct; }); if(w>0) return r2(s/w); } items.forEach(function(x){ t+=x.pct; }); return r2(t/items.length); }
-  function avancement(d,pctOf,mode){ var pond=(mode||d.moyenne||'pondere')!=='simple', E=SE();
-    var N=arbre(d).map(function(n){ var G=n.groupes.map(function(g){ var L=g.lignes.filter(function(l){ return !conteste(l); }).map(function(l){ return {pct:E.lignePct(l,pctOf).pct,montant:E.montantLigne(l)}; }); var m=0; L.forEach(function(x){ m+=x.montant; }); return {nom:g.nom,cle:g.cle,n:L.length,montant:r2(m),pct:moy(L,pond)}; }); var V=G.filter(function(g){ return g.n>0; }), m2=0; V.forEach(function(g){ m2+=g.montant; });
-      return {nom:n.nom,montant:r2(m2),n:V.length,pct:moy(V,pond),groupes:G}; });
-    var V2=N.filter(function(n){ return n.n>0; }); return {pct:moy(V2,pond),pondere:pond,niveaux:N}; }
-  /* avancement d’une pièce du projet : lignes des groupes de devis rattachés à cette pièce */
-  function avancementPiece(devis,assoc,zid,pctOf){ var E=SE(), L=[]; devis.forEach(function(d){ var pm=(assoc&&assoc.pieces&&assoc.pieces[d.id])||{}, pond=(d.moyenne||'pondere')!=='simple'; arbre(d).forEach(function(n){ n.groupes.forEach(function(g){ if(pm[g.cle]!==zid) return; g.lignes.forEach(function(l){ if(!conteste(l)) L.push({pct:E.lignePct(l,pctOf).pct,montant:E.montantLigne(l),pond:pond}); }); }); }); });
+  function avancement(d,pctOf,mode){ var pond=(mode||d.moyenne||'pondere')!=='simple', E=SE(); PE().recalcHerites(d);
+    function sur(n){ var items=[], enf=[], nb=0, m=0;
+      n.items.forEach(function(it){ if(it.n){ var x=sur(it.n); enf.push(x); if(x.n>0){ items.push({pct:x.pct,montant:x.montant}); nb+=x.n; m+=x.montant; } } else if(!conteste(it.l)){ var mm=E.montantLigne(it.l); items.push({pct:E.lignePct(it.l,pctOf).pct,montant:mm}); nb++; m+=mm; } });
+      return {nom:n.nom,k:n.k,cle:n.cle,n:nb,montant:r2(m),pct:moy(items,pond),enfants:enf}; }
+    var top=sur(arbre(d)); return {pct:top.pct,pondere:pond,n:top.n,noeuds:top.enfants}; }
+  /* pièce du projet associée à chaque ligne : la pièce du devis la plus précise qui a un lien (la ligne hérite de ses parents) */
+  function zonesLignes(d,assoc){ PE().migrerCles(d,assoc); var pm=(assoc&&assoc.pieces&&assoc.pieces[d.id])||{}, out={};
+    (function w(n,h){ n.items.forEach(function(it){ if(it.n){ w(it.n,pm[it.n.cle]||h); return; } out[it.l.id]=h||null; }); })(arbre(d),null); return out; }
+  function zoneDeNoeud(d,assoc,node){ PE().migrerCles(d,assoc); var pm=(assoc&&assoc.pieces&&assoc.pieces[d.id])||{}, n=node; while(n&&n.cle){ if(pm[n.cle]) return {zid:pm[n.cle],herite:n!==node}; n=n.parent; } return null; }
+  /* avancement d’une pièce du projet : lignes des pièces de devis rattachées à cette pièce (directement ou par un parent) */
+  function avancementPiece(devis,assoc,zid,pctOf){ var E=SE(), L=[]; devis.forEach(function(d){ var zl=zonesLignes(d,assoc), pond=(d.moyenne||'pondere')!=='simple'; PE().recalcHerites(d); (d.lignes||[]).forEach(function(l){ if(zl[l.id]!==zid||conteste(l)) return; L.push({pct:E.lignePct(l,pctOf).pct,montant:E.montantLigne(l),pond:pond}); }); });
     if(!L.length) return null; return moy(L,L[0].pond); }
   /* propositions par les noms, sans IA : niveau compatible, noms proches, pièce rattachée ; une ligne déjà liée ne reçoit que des ouvrages encore libres et très proches */
   function proposer(devis,taches,o){ o=o||{}; var out=[], liesPartout={};
     devis.forEach(function(d){ (d.lignes||[]).forEach(function(l){ ens(l).forEach(function(k){ liesPartout[k.tid]=1; }); }); });
     var TT=taches.map(function(t){ return {t:t,B:jetons(t.nom),P:jetons(t.piece||''),N:norm(t.niveau||'')}; });
-    devis.forEach(function(d){ (d.lignes||[]).forEach(function(l){ if(conteste(l)) return; var deja=ens(l).length>0, A=jetons((l.libelle||'')+' '+(l.prestation||'')), G=jetons(groupe(l)); if(!A.length) return;
+    devis.forEach(function(d){ (d.lignes||[]).forEach(function(l){ if(conteste(l)) return; var deja=ens(l).length>0, nn=noms(l), A=jetons((l.libelle||'')+' '+(nn.length?nn[nn.length-1]:'')), G=jetons(nn.slice(0,-1).join(' ')+' '+(nn.length?nn[nn.length-1]:'')); if(!A.length) return;
       var nl=norm((o.niveauDe&&o.niveauDe(d,l))||niveauL(l)), zl=o.pieceDe?o.pieceDe(d,l):null, sc=[];
       TT.forEach(function(x){ if(lienDe(l,x.t.id)) return; if(deja&&liesPartout[x.t.id]) return; if(nl&&x.N&&nl!==x.N) return; if(!x.B.length) return;
         var inter=0; x.B.forEach(function(w){ if(A.indexOf(w)>=0) inter++; }); if(!inter) return;
@@ -19340,7 +19401,7 @@ textarea.dvlIn{min-height:64px;resize:vertical}
     return {mode:'association_devis',lignes:L.slice(0,400),ouvrages:taches.filter(function(t){ return !libres[t.id]; }).slice(0,600).map(function(t){ return {id:t.id,nom:t.nom,niveau:t.niveau||'',piece:t.piece||''}; })}; }
   function lireIA(devis,rep){ var ids={},tids={}; devis.forEach(function(d){ (d.lignes||[]).forEach(function(l){ ids[l.id]=d.id; }); }); var out=[];
     ((rep&&rep.associations)||[]).forEach(function(a,i){ if(!a||!ids[a.ligne_id]) return; var T2=(a.ouvrage_ids||[]).filter(function(x){ return typeof x==='string'; }); if(!T2.length) return; out.push({id:'I'+i+'-'+a.ligne_id,devisId:ids[a.ligne_id],ligneId:a.ligne_id,tids:T2,confiance:a.confiance||'faible',raison:String(a.raison||''),source:'ia'}); }); return out; }
-  root.assocEng={norm:norm,jetons:jetons,arbre:arbre,conteste:conteste,groupe:groupe,lienDe:lienDe,lier:lier,delier:delier,aRevoir:aRevoir,confirmer:confirmer,marquerRevoir:marquerRevoir,remplacerDevis:remplacerDevis,lignesDeOuvrage:lignesDeOuvrage,avancement:avancement,avancementPiece:avancementPiece,proposer:proposer,corpsIA:corpsIA,lireIA:lireIA,moy:moy};
+  root.assocEng={norm:norm,jetons:jetons,arbre:arbre,conteste:conteste,groupe:groupe,parentNom:parentNom,niveauL:niveauL,lienDe:lienDe,lier:lier,delier:delier,aRevoir:aRevoir,confirmer:confirmer,liensN:liensN,lienN:lienN,lierNoeud:lierNoeud,delierNoeud:delierNoeud,confirmerNoeud:confirmerNoeud,marquerRevoir:marquerRevoir,remplacerDevis:remplacerDevis,lignesDeOuvrage:lignesDeOuvrage,noeudsDeOuvrage:noeudsDeOuvrage,avancement:avancement,avancementPiece:avancementPiece,zonesLignes:zonesLignes,zoneDeNoeud:zoneDeNoeud,proposer:proposer,corpsIA:corpsIA,lireIA:lireIA,moy:moy};
 })(typeof window!=='undefined'?window:globalThis);
 </script>
 <style id="assocCss">
@@ -19382,7 +19443,7 @@ textarea.dvlIn{min-height:64px;resize:vertical}
 .ascNode{margin:4px 0}
 .ascNodeH{display:flex;align-items:center;gap:6px;min-height:48px}
 .ascNodeB[hidden]{display:none!important}
-.ascNodeB{padding-inline-start:12px}
+.ascNodeB{padding-inline-start:8px}
 .ascRow{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:8px;text-align:start;min-height:44px;padding:6px 10px;border:1.5px solid var(--ds-line,#DAD8D1);border-radius:12px;background:transparent;color:var(--ds-ink,#16232B);font-size:15px;cursor:pointer;width:100%}
 .ascRow .ascT{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
 .ascRow .ascS{display:block;font-size:13px;color:var(--ds-ink-soft,#5f6a66)}
@@ -19408,11 +19469,13 @@ textarea.dvlIn{min-height:64px;resize:vertical}
 /* Écran « Associer devis et plans » : à gauche les devis (niveaux, pièces du devis, lignes), à droite les plans (pièces, ouvrages). Un clic crée le lien, un clic le défait, dans les deux sens. */
 (function(){
   var Eng=window.assocEng; if(!Eng) return;
+  var PE=function(){ return window.pieceEng; };
   var T=function(s){ try{ return window.dimT?window.dimT(s):s; }catch(e){ return s; } };
   var E=function(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
   var EYE_O='<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
   var EYE_C='<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 10c2.2 3.2 5.6 5 9 5s6.8-1.8 9-5"/><path d="M5.5 13.6l-1.9 2.3M12 15.2v3M18.5 13.6l1.9 2.3"/></svg>';
-  var PAIR={ligne:'ouvrage',ouvrage:'ligne',groupe:'piece',piece:'groupe',niveau:'plan',plan:'niveau'};
+  var PAIRS={ligne:['ouvrage'],groupe:['piece','ouvrage'],niveau:['plan','piece','ouvrage'],ouvrage:['ligne','groupe','niveau'],piece:['groupe','niveau'],plan:['niveau']};
+  function relie(a,b){ return (PAIRS[a]||[]).indexOf(b)>=0; }
   var COTE={niveau:'g',groupe:'g',ligne:'g',plan:'d',piece:'d',ouvrage:'d'};
   var root=null, DEV='', SEL=null, TAB='d', FLT={g:false,d:false,rev:false}, Q={g:'',d:''}, PROP=[], MSG='', busy=false;
   function PS(){ return (typeof state!=='undefined'&&state)?state:{}; }
@@ -19444,20 +19507,27 @@ textarea.dvlIn{min-height:64px;resize:vertical}
   function bt(a,txt,pri,dis,extra){ return '<button type="button" class="ascBt'+(pri?' ascPri':'')+'" data-a="'+a+'"'+(dis?' disabled':'')+(extra||'')+'>'+E(txt)+'</button>'; }
   function row(kind,id,did,lab,sub,val,o){ o=o||{}; return '<button type="button" class="ascRow" data-a="pick" data-k="'+kind+'" data-id="'+E(id)+'" data-d="'+E(did||'')+'" aria-pressed="'+(estSel(kind,id,did)?'true':'false')+'"'+(o.lie?' data-lie="1"':'')+(o.ko?' data-ko="1"':'')+(o.cible?' data-cible="1"':'')+'><span class="ascT">'+E(lab)+(sub?'<span class="ascS">'+E(sub)+'</span>':'')+'</span>'+(o.bd||'')+(val?'<span class="ascV">'+E(val)+'</span>':'')+'</button>'; }
   function estSel(k,id,did){ return !!(SEL&&SEL.k===k&&SEL.id===id&&(did===undefined||did===''||SEL.d===did)); }
-  function cible(k){ return !!(SEL&&PAIR[SEL.k]===k&&COTE[SEL.k]!==COTE[k]); }
+  function cible(k){ return !!(SEL&&relie(SEL.k,k)&&COTE[SEL.k]!==COTE[k]); }
   /* lien courant entre la sélection et un élément du côté opposé */
-  function estLie(k,id,did){ if(!SEL) return false; var a=AS(), d;
-    if(k==='ouvrage'&&SEL.k==='ligne'){ d=devisAll().filter(function(x){ return x.id===SEL.d; })[0]; var l=d&&(d.lignes||[]).filter(function(z){ return z.id===SEL.id; })[0]; return !!(l&&Eng.lienDe(l,id)); }
-    if(k==='ligne'&&SEL.k==='ouvrage'){ d=devisAll().filter(function(x){ return x.id===did; })[0]; var l2=d&&(d.lignes||[]).filter(function(z){ return z.id===id; })[0]; return !!(l2&&Eng.lienDe(l2,SEL.id)); }
+  function devisDe(id){ return devisAll().filter(function(x){ return x.id===id; })[0]||null; }
+  function ligneDe(d,id){ return d&&(d.lignes||[]).filter(function(z){ return z.id===id; })[0]||null; }
+  /* pièce du devis (n'importe quelle profondeur) : trouvée par sa clé ; un niveau du devis par son nom */
+  function noeudDe(d,k,id){ if(!d) return null; var R=Eng.arbre(d); if(k==='groupe') return PE().noeudDeCle(R,id); var r=null; (function w(n){ n.items.forEach(function(it){ if(r||!it.n) return; if(it.n.k==='niv'&&it.n.nom===id){ r=it.n; return; } w(it.n); }); })(R); return r; }
+  function cleDe(d,k,id){ if(k==='groupe') return id; var n=noeudDe(d,k,id); return n?n.cle:''; }
+  function estLie(k,id,did){ if(!SEL) return false; var a=AS(), d, l;
+    if(k==='ouvrage'&&SEL.k==='ligne'){ d=devisDe(SEL.d); l=ligneDe(d,SEL.id); return !!(l&&Eng.lienDe(l,id)); }
+    if(k==='ligne'&&SEL.k==='ouvrage'){ d=devisDe(did); l=ligneDe(d,id); return !!(l&&Eng.lienDe(l,SEL.id)); }
+    if(k==='ouvrage'&&(SEL.k==='groupe'||SEL.k==='niveau')){ d=devisDe(SEL.d); return !!(d&&Eng.lienN(d,cleDe(d,SEL.k,SEL.id),id)); }
+    if((k==='groupe'||k==='niveau')&&SEL.k==='ouvrage'){ d=devisDe(did); return !!(d&&Eng.lienN(d,cleDe(d,k,id),SEL.id)); }
     if(k==='plan'&&SEL.k==='niveau'){ var pl=planById(id); return !!(pl&&(a.niveaux[SEL.d]||{})[SEL.id]===pl.niveau); }
     if(k==='niveau'&&SEL.k==='plan'){ var pl2=planById(SEL.id); return !!(pl2&&(a.niveaux[did]||{})[id]===pl2.niveau); }
-    if(k==='piece'&&SEL.k==='groupe') return (a.pieces[SEL.d]||{})[SEL.id]===id;
-    if(k==='groupe'&&SEL.k==='piece') return (a.pieces[did]||{})[id]===SEL.id;
+    if(k==='piece'&&(SEL.k==='groupe'||SEL.k==='niveau')){ d=devisDe(SEL.d); return !!d&&(a.pieces[SEL.d]||{})[cleDe(d,SEL.k,SEL.id)]===id; }
+    if((k==='groupe'||k==='niveau')&&SEL.k==='piece'){ d=devisDe(did); return !!d&&(a.pieces[did]||{})[cleDe(d,k,id)]===SEL.id; }
     return false; }
   /* liens d’un élément (pour afficher « lié » et « à revoir » sans sélection) */
-  function nbLignes(tid){ return lieAilleurs(tid).length; }
+  function nbLignes(tid){ return lieAilleurs(tid).length+Eng.noeudsDeOuvrage(devisAll(),tid).length; }
   function revoirLigne(l){ return (l.liens||[]).some(function(k){ return Eng.aRevoir(k,existe); }); }
-  function revoirOuvrage(tid){ return lieAilleurs(tid).some(function(x){ var k=Eng.lienDe(x.l,tid); return Eng.aRevoir(k,existe); }); }
+  function revoirOuvrage(tid){ return lieAilleurs(tid).some(function(x){ var k=Eng.lienDe(x.l,tid); return Eng.aRevoir(k,existe); })||Eng.noeudsDeOuvrage(devisAll(),tid).some(function(x){ return Eng.aRevoir(Eng.lienN(x.d,x.cle,tid),existe); }); }
   function bdRev(){ return '<span class="ascBd ascRev">'+E(T('À revoir'))+'</span>'; }
   function match(q,txt){ return !q||Eng.norm(txt).indexOf(Eng.norm(q))>=0; }
   /* ---------- colonne devis ---------- */
@@ -19468,16 +19538,22 @@ textarea.dvlIn{min-height:64px;resize:vertical}
     var ck='r|g', chg=plie(ck,LARGE()), hd='<div class="ascHead"><div class="ascHeadH"><h3>'+E(T('Devis'))+' · '+E(pc(av.pct))+'</h3>'+eye(ck,T('Réglages et filtres du devis'),LARGE(),(FLT.g||FLT.rev))+'</div><div class="ascBar2" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(av.pct)+'"><i style="width:'+Math.min(100,av.pct)+'%"></i></div><div'+(chg?' hidden':'')+' class="ascCtlBox"><div class="ascCtl">'+sel+mo+'</div><div class="ascCtl"><label>'+E(T('Chercher'))+'<input type="search" data-q="g" value="'+E(q)+'" autocomplete="off"></label>'+'</div>'+btns([bt('fg',T('Pas encore associé'),false,false,' aria-pressed="'+(FLT.g?'true':'false')+'"'),bt('frev',T('À revoir'),false,false,' aria-pressed="'+(FLT.rev?'true':'false')+'"')])+'</div></div>';
     arbreRender(d,av,nm,pm,q,function(x){ h+=x; });
     return '<section class="ascCol" data-c="d">'+hd+'<div class="ascList" data-list="g">'+(h||'<p class="ascNote">'+E(T('Rien à afficher avec ce filtre.'))+'</p>')+'</div></section>'; }
-  function arbreRender(d,av,nm,pm,q,out){ var A=Eng.arbre(d);
-    A.forEach(function(n,ni){ var avn=av.niveaux[ni], nomN=n.nom||T('Sans niveau'), out2='', cont=0, err=false;
-      n.groupes.forEach(function(g,gi){ var avg=avn.groupes[gi], L2=g.lignes.filter(function(l){ if(FLT.g&&(Eng.conteste(l)||(l.liens||[]).length)) return false; if(FLT.rev&&!revoirLigne(l)) return false; return match(q,(l.libelle||'')+' '+(l.prestation||'')+' '+g.nom+' '+nomN); });
-        if(!L2.length) return; cont+=L2.length; var gk='g|'+d.id+'|'+g.cle, gErr=L2.some(revoirLigne); if(gErr) err=true;
-        var lg=L2.map(function(l){ var k=Eng.conteste(l), nl=(l.liens||[]).length, lie=estLie('ligne',l.id,d.id), lp=SE_pct(l);
-          return '<div class="ascLeaf">'+row('ligne',l.id,d.id,(l.libelle||T('Ligne sans nom')),(l.prestation?l.prestation+' · ':'')+eur(SE_montant(l)),k?'':pc(lp)+(nl?' · '+nl:''),{lie:lie,ko:k,cible:cible('ligne'),bd:(k?'<span class="ascBd">'+E(T('Contestée'))+'</span>':'')+(revoirLigne(l)?bdRev():'')})+'</div>'; }).join('');
-        var gl=g.nom||T('Sans pièce'), lieG=estLie('groupe',g.cle,d.id), zid=pm[g.cle], zn=zid&&zoneById(zid);
-        out2+='<div class="ascNode"><div class="ascNodeH">'+eye(gk,gl,!(L2.length>40),gErr)+row('groupe',g.cle,d.id,gl,(zn?T('Pièce')+' : '+zn.nom:T('Pièce non associée')),avg&&avg.n?pc(avg.pct):'',{lie:lieG,cible:cible('groupe')})+'</div><div class="ascNodeB"'+(plie(gk,!(L2.length>40))?' hidden':'')+'>'+lg+'</div></div>'; });
-      if(!cont) return; var nk='n|'+d.id+'|'+n.nom, lieN=estLie('niveau',n.nom,d.id), nv=nm[n.nom];
-      out('<div class="ascNode"><div class="ascNodeH">'+eye(nk,nomN,true,err)+row('niveau',n.nom,d.id,nomN,(nv?T('Niveau du projet')+' : '+nv:T('Niveau non associé')),avn.n?pc(avn.pct):'',{lie:lieN,cible:cible('niveau')})+'</div><div class="ascNodeB"'+(plie(nk,true)?' hidden':'')+'>'+out2+'</div></div>'); }); }
+  /* arbre libre des pièces du devis : chaque pièce se plie (petit œil), s'associe, et passe son lien à ses enfants */
+  function arbreRender(d,av,nm,pm,q,out){ var R=Eng.arbre(d), avm={};
+    (function m(L){ L.forEach(function(x){ avm[x.cle]=x; m(x.enfants); }); })(av.noeuds);
+    function feuille(l,anc,n){ var k=Eng.conteste(l), nl=(l.liens||[]).length, he=!nl&&(l.liensHerites||[]).length;
+      if(FLT.g&&(k||nl||he)) return ''; if(FLT.rev&&!revoirLigne(l)) return ''; if(!match(q,(l.libelle||'')+' '+anc.join(' ')+' '+(n?n.nom:''))) return '';
+      var lie=estLie('ligne',l.id,d.id), lp=SE_pct(l);
+      return '<div class="ascLeaf">'+row('ligne',l.id,d.id,(l.libelle||T('Ligne sans nom')),eur(SE_montant(l)),k?'':pc(lp)+(nl?' · '+nl:''),{lie:lie,ko:k,cible:cible('ligne'),bd:(k?'<span class="ascBd">'+E(T('Contestée'))+'</span>':'')+(he?'<span class="ascBd">'+E(T('Hérité'))+'</span>':'')+(revoirLigne(l)?bdRev():'')})+'</div>'; }
+    function noeud(n,anc){ var h='', cont=0, err=false;
+      n.items.forEach(function(it){ if(it.n){ var r=noeud(it.n,anc.concat([n.nom])); if(r){ h+=r.h; cont+=r.cont; err=err||r.err; } } else { var x=feuille(it.l,anc,n); if(x){ h+=x; cont++; if(revoirLigne(it.l)) err=true; } } });
+      if(!cont) return null; var A=avm[n.cle], niv=n.k==='niv', kind=niv?'niveau':'groupe', rid=niv?n.nom:n.cle, nk=(niv?'n|':'g|')+d.id+'|'+n.cle, lg=T(niv?'Niveau':'Pièce'), nErr=err||revoirNoeud(d,n), ow=Eng.liensN(d,n.cle).length, sub;
+      if(niv){ var nv=nm[n.nom]; sub=(nv?T('Niveau du projet')+' : '+nv:T('Niveau non associé')); } else { var zz=Eng.zoneDeNoeud(d,AS(),n), zn=zz&&zoneById(zz.zid); sub=(zn?T('Pièce')+' : '+zn.nom+(zz.herite?' ('+T('héritée')+')':''):T('Pièce non associée')); }
+      if(ow) sub+=' · '+ow+' '+T('ouvrage(s)');
+      var def=!(cont>40);
+      return {cont:cont,err:err,h:'<div class="ascNode"><div class="ascNodeH">'+eye(nk,n.nom,def,nErr)+row(kind,rid,d.id,n.nom,sub,A&&A.n?pc(A.pct):'',{lie:estLie(kind,rid,d.id),cible:cible(kind),bd:revoirNoeud(d,n)?bdRev():''})+'</div><div class="ascNodeB"'+(plie(nk,def)?' hidden':'')+'>'+h+'</div></div>'}; }
+    R.items.forEach(function(it){ if(it.n){ var r=noeud(it.n,[]); if(r) out(r.h); } else { var x=feuille(it.l,[],null); if(x) out(x); } }); }
+  function revoirNoeud(d,n){ return Eng.liensN(d,n.cle).some(function(k){ return Eng.aRevoir(k,existe); }); }
   function SE_pct(l){ try{ return window.sitEng.lignePct(l,pctOf).pct; }catch(e){ return 0; } }
   function SE_montant(l){ try{ return window.sitEng.montantLigne(l); }catch(e){ return 0; } }
   /* ---------- colonne plans ---------- */
@@ -19499,39 +19575,42 @@ textarea.dvlIn{min-height:64px;resize:vertical}
   /* ---------- sélection, liens ---------- */
   function libSel(){ if(!SEL) return ''; var d=devisAll().filter(function(x){ return x.id===SEL.d; })[0]||devisCur(), nom='';
     if(SEL.k==='ligne'){ var l=d&&(d.lignes||[]).filter(function(z){ return z.id===SEL.id; })[0]; nom=l?l.libelle:''; }
-    else if(SEL.k==='ouvrage'){ nom=ouvEtat(taskById(SEL.id)); } else if(SEL.k==='groupe'){ nom=(SEL.id.split('|')[1])||T('Sans pièce'); } else if(SEL.k==='niveau'){ nom=SEL.id||T('Sans niveau'); } else if(SEL.k==='piece'){ var z=zoneById(SEL.id); nom=z?z.nom:''; } else if(SEL.k==='plan'){ var p=planById(SEL.id); nom=p?p.nom:''; }
+    else if(SEL.k==='ouvrage'){ nom=ouvEtat(taskById(SEL.id)); } else if(SEL.k==='groupe'){ var nd=noeudDe(d,'groupe',SEL.id); nom=nd?nd.nom:T('Sans pièce'); } else if(SEL.k==='niveau'){ nom=SEL.id||T('Sans niveau'); } else if(SEL.k==='piece'){ var z=zoneById(SEL.id); nom=z?z.nom:''; } else if(SEL.k==='plan'){ var p=planById(SEL.id); nom=p?p.nom:''; }
     return nom; }
   var NOMK={ligne:'Ligne choisie',ouvrage:'Ouvrage choisi',groupe:'Pièce du devis choisie',piece:'Pièce choisie',niveau:'Niveau du devis choisi',plan:'Plan choisi'};
-  var ACT={ligne:'Touchez à droite les ouvrages à lier ou à délier.',ouvrage:'Touchez à gauche les lignes à lier ou à délier.',groupe:'Touchez à droite la pièce qui correspond.',piece:'Touchez à gauche la pièce du devis qui correspond.',niveau:'Touchez à droite le plan du même niveau.',plan:'Touchez à gauche le niveau du devis qui correspond.'};
+  var ACT={ligne:'Touchez à droite les ouvrages à lier ou à délier.',ouvrage:'Touchez à gauche les lignes ou les pièces du devis à lier ou à délier.',groupe:'Touchez à droite la pièce du projet ou les ouvrages qui correspondent. Les lignes de cette pièce en héritent, sauf celles qui ont leur propre lien.',piece:'Touchez à gauche la pièce du devis qui correspond.',niveau:'Touchez à droite le plan du même niveau, une pièce ou des ouvrages.',plan:'Touchez à gauche le niveau du devis qui correspond.'};
   function hintHtml(){ var h;
     if(!SEL) h='<b>'+E(T('Comment faire'))+'</b> : '+E(T('touchez une ligne du devis, puis les ouvrages qui vont avec. Ou l’inverse. Un clic lie, un clic délie.'));
     else h='<b>'+E(T(NOMK[SEL.k]))+'</b> : '+E(libSel())+'. '+E(T(ACT[SEL.k]))+' '+E(T('Pour partir de l’autre côté, touchez « Tout désélectionner ».'));
-    var b=[]; if(SEL&&(SEL.k==='ligne'||SEL.k==='ouvrage')&&selRevoir()) b.push(bt('conf',T('Confirmer les liens à revoir')));
+    var b=[]; if(SEL&&(SEL.k==='ligne'||SEL.k==='ouvrage'||SEL.k==='groupe'||SEL.k==='niveau')&&selRevoir()) b.push(bt('conf',T('Confirmer les liens à revoir')));
     if(SEL&&SEL.k==='groupe'&&!(AS().pieces[SEL.d]||{})[SEL.id]) b.push(bt('creer',T('Créer la pièce')));
     if(SEL) b.push(bt('desel',T('Tout désélectionner')));
     if(MSG) h+='<br>'+E(MSG);
     return '<p class="ascHint" role="status" aria-live="polite">'+h+'</p>'+(b.length?'<div class="ascBar">'+btns(b)+'</div>':''); }
-  function selRevoir(){ if(!SEL) return false; if(SEL.k==='ouvrage') return revoirOuvrage(SEL.id); var d=devisAll().filter(function(x){ return x.id===SEL.d; })[0], l=d&&(d.lignes||[]).filter(function(z){ return z.id===SEL.id; })[0]; return !!(l&&revoirLigne(l)); }
+  function selRevoir(){ if(!SEL) return false; if(SEL.k==='ouvrage') return revoirOuvrage(SEL.id); var d=devisDe(SEL.d); if(!d) return false; if(SEL.k==='ligne'){ var l=ligneDe(d,SEL.id); return !!(l&&revoirLigne(l)); } var n=noeudDe(d,SEL.k,SEL.id); return !!(n&&revoirNoeud(d,n)); }
   function clic(k,id,did){
     if(SEL&&SEL.k===k&&SEL.id===id&&(SEL.d||'')===(did||'')){ SEL=null; MSG=''; rendre(); return; }
-    if(SEL&&PAIR[SEL.k]===k&&COTE[SEL.k]!==COTE[k]){ basculer(k,id,did); return; }
+    if(SEL&&relie(SEL.k,k)&&COTE[SEL.k]!==COTE[k]){ basculer(k,id,did); return; }
     if(k==='ligne'){ var d0=devisAll().filter(function(x){ return x.id===did; })[0], l0=d0&&(d0.lignes||[]).filter(function(z){ return z.id===id; })[0]; if(l0&&Eng.conteste(l0)){ MSG=T('Ligne contestée : elle n’est liée à aucun ouvrage.'); rendre(); return; } }
     SEL={k:k,id:id,d:did||''}; MSG=''; rendre(); }
-  function basculer(k,id,did){ var a=AS(), A=SEL, msg='';
-    if((A.k==='ligne'&&k==='ouvrage')||(A.k==='ouvrage'&&k==='ligne')){ var lid=A.k==='ligne'?A.id:id, tid=A.k==='ouvrage'?A.id:id, dd=A.k==='ligne'?A.d:did, d=devisAll().filter(function(x){ return x.id===dd; })[0], l=d&&(d.lignes||[]).filter(function(z){ return z.id===lid; })[0]; if(!l) return;
+  function basculer(k,id,did){ var a=AS(), A=SEL, msg='', G=(A.k==='ligne'||A.k==='groupe'||A.k==='niveau'), gk=G?A.k:k, gid=G?A.id:id, gd=G?A.d:did, dp=A.k==='ouvrage'||A.k==='piece'||A.k==='plan'?{k:A.k,id:A.id}:{k:k,id:id}, d=devisDe(gd);
+    if(!d) return;
+    if(dp.k==='ouvrage'&&gk==='ligne'){ var l=ligneDe(d,gid); if(!l) return;
       if(Eng.conteste(l)){ MSG=T('Ligne contestée : elle n’est liée à aucun ouvrage.'); rendre(); return; }
-      if(Eng.lienDe(l,tid)){ Eng.delier(l,tid); msg=T('Lien défait.'); } else { Eng.lier(l,tid,who()); msg=T('Lien créé.'); } }
-    else if((A.k==='niveau'&&k==='plan')||(A.k==='plan'&&k==='niveau')){ var dv=A.k==='niveau'?A.d:did, nn=A.k==='niveau'?A.id:id, pl=planById(A.k==='plan'?A.id:id); if(!pl) return; var m=a.niveaux[dv]||(a.niveaux[dv]={}); if(m[nn]===pl.niveau){ delete m[nn]; msg=T('Lien défait.'); } else { m[nn]=pl.niveau; msg=T('Niveau associé.'); } }
-    else if((A.k==='groupe'&&k==='piece')||(A.k==='piece'&&k==='groupe')){ var dv2=A.k==='groupe'?A.d:did, gk=A.k==='groupe'?A.id:id, zid=A.k==='piece'?A.id:id, m2=a.pieces[dv2]||(a.pieces[dv2]={}); if(m2[gk]===zid){ delete m2[gk]; msg=T('Lien défait.'); } else { m2[gk]=zid; msg=T('Pièce associée.'); } }
+      if(Eng.lienDe(l,dp.id)){ Eng.delier(l,dp.id); msg=T('Lien défait.'); } else { Eng.lier(l,dp.id,who()); msg=T('Lien créé.'); } }
+    else if(dp.k==='ouvrage'&&(gk==='groupe'||gk==='niveau')){ var cle=cleDe(d,gk,gid); if(!cle) return; if(Eng.lienN(d,cle,dp.id)){ Eng.delierNoeud(d,cle,dp.id); msg=T('Lien défait.'); } else { Eng.lierNoeud(d,cle,dp.id,who()); msg=T('Lien créé sur la pièce : ses lignes en héritent, sauf celles qui ont leur propre lien.'); } }
+    else if(dp.k==='plan'&&gk==='niveau'){ var pl=planById(dp.id); if(!pl) return; var m=a.niveaux[gd]||(a.niveaux[gd]={}); if(m[gid]===pl.niveau){ delete m[gid]; msg=T('Lien défait.'); } else { m[gid]=pl.niveau; msg=T('Niveau associé.'); } }
+    else if(dp.k==='piece'&&(gk==='groupe'||gk==='niveau')){ var c2=cleDe(d,gk,gid); if(!c2) return; var m2=a.pieces[gd]||(a.pieces[gd]={}); if(m2[c2]===dp.id){ delete m2[c2]; msg=T('Lien défait.'); } else { m2[c2]=dp.id; msg=T('Pièce associée : ses lignes en héritent, sauf celles qui ont leur propre pièce.'); } }
     MSG=msg; sauver(); rendre(); }
-  function creerPiece(){ if(!SEL||SEL.k!=='groupe') return; var d=devisAll().filter(function(x){ return x.id===SEL.d; })[0], nom=SEL.id.split('|').slice(1).join('|'), niv=SEL.id.split('|')[0]; if(!nom) return;
-    var nv=(AS().niveaux[SEL.d]||{})[niv]||''; if(!nv&&niv&&((PS().niveaux||[]).indexOf(niv)>=0)) nv=niv;
-    miniConfirm(T('Créer la pièce « ')+nom+T(' » dans le projet')+(nv?T(' (niveau ')+nv+')':'')+T(' ? Elle sera sans tracé sur le plan, vous pourrez la dessiner plus tard.'),function(){ var z={id:uid('Z'),nom:nom,niveau:nv,parentId:null,assoc:{devisId:d?d.id:'',le:new Date().toISOString()}}; (PS().zonesChantier=PS().zonesChantier||[]).push(z); var m=AS().pieces[SEL.d]||(AS().pieces[SEL.d]={}); m[SEL.id]=z.id; MSG=T('Pièce créée et associée.'); sauver(); rendre(); },T('Créer'),T('Annuler')); }
-  function confirmerRevoir(){ if(!SEL) return; if(SEL.k==='ouvrage'){ lieAilleurs(SEL.id).forEach(function(x){ Eng.confirmer(x.l,SEL.id); }); } else { var d=devisAll().filter(function(x){ return x.id===SEL.d; })[0], l=d&&(d.lignes||[]).filter(function(z){ return z.id===SEL.id; })[0]; if(l) (l.liens||[]).slice().forEach(function(k){ if(existe(k.tid)) Eng.confirmer(l,k.tid); }); } MSG=T('Liens confirmés. Ceux dont l’ouvrage n’existe plus restent à revoir.'); sauver(); rendre(); }
+  function creerPiece(){ if(!SEL||SEL.k!=='groupe') return; var d=devisDe(SEL.d), nd=noeudDe(d,'groupe',SEL.id); if(!nd||!nd.nom) return; var nom=nd.nom, niv=''; var q=nd; while(q&&q.cle){ if(q.k==='niv'){ niv=q.nom; break; } q=q.parent; }
+    var nv=(AS().niveaux[SEL.d]||{})[niv]||''; if(!nv&&niv&&((PS().niveaux||[]).indexOf(niv)>=0)) nv=niv; var cle=nd.cle;
+    miniConfirm(T('Créer la pièce « ')+nom+T(' » dans le projet')+(nv?T(' (niveau ')+nv+')':'')+T(' ? Elle sera sans tracé sur le plan, vous pourrez la dessiner plus tard.'),function(){ var z={id:uid('Z'),nom:nom,niveau:nv,parentId:null,assoc:{devisId:d?d.id:'',le:new Date().toISOString()}}; (PS().zonesChantier=PS().zonesChantier||[]).push(z); var m=AS().pieces[SEL.d]||(AS().pieces[SEL.d]={}); m[cle]=z.id; MSG=T('Pièce créée et associée.'); sauver(); rendre(); },T('Créer'),T('Annuler')); }
+  function confirmerRevoir(){ if(!SEL) return; if(SEL.k==='ouvrage'){ lieAilleurs(SEL.id).forEach(function(x){ Eng.confirmer(x.l,SEL.id); }); Eng.noeudsDeOuvrage(devisAll(),SEL.id).forEach(function(x){ Eng.confirmerNoeud(x.d,x.cle,SEL.id); }); } else { var d=devisDe(SEL.d); if(SEL.k==='ligne'){ var l=ligneDe(d,SEL.id); if(l) (l.liens||[]).slice().forEach(function(k){ if(existe(k.tid)) Eng.confirmer(l,k.tid); }); } else { var n=noeudDe(d,SEL.k,SEL.id); if(n) Eng.liensN(d,n.cle).slice().forEach(function(k){ if(existe(k.tid)) Eng.confirmerNoeud(d,n.cle,k.tid); }); } } MSG=T('Liens confirmés. Ceux dont l’ouvrage n’existe plus restent à revoir.'); sauver(); rendre(); }
   /* ---------- propositions ---------- */
-  function niveauDe(d,l){ return (AS().niveaux[d.id]||{})[(l.niveau||'')]||''; }
-  function pieceDe(d,l){ return (AS().pieces[d.id]||{})[Eng.groupe(l)?((l.niveau||'')+'|'+Eng.groupe(l)):'']||null; }
-  function proposerLocal(){ var L=devisAll(); return Eng.proposer(L,tachesList(),{niveauDe:niveauDe,pieceDe:pieceDe,zoneDe:function(t){ return zoneDeTache(t); }}); }
+  function niveauDe(d,l){ return (AS().niveaux[d.id]||{})[Eng.niveauL(l)]||''; }
+  var ZC=null;
+  function pieceDe(d,l){ return (ZC&&ZC[d.id]&&ZC[d.id][l.id])||null; }
+  function proposerLocal(){ var L=devisAll(); ZC={}; L.forEach(function(d){ ZC[d.id]=Eng.zonesLignes(d,AS()); }); var r=Eng.proposer(L,tachesList(),{niveauDe:niveauDe,pieceDe:pieceDe,zoneDe:function(t){ return zoneDeTache(t); }}); ZC=null; return r; }
   function proposerIA(){ if(busy) return; var L=devisAll(), tl=tachesList(); if(!L.length){ MSG=T('Aucun devis détaillé à rapprocher.'); rendre(); return; }
     var corps=Eng.corpsIA(L,tl,AS()), local=function(why){ PROP=proposerLocal(); MSG=(why?why+' ':'')+T('Rapprochement par les noms, sans IA :')+' '+PROP.length+' '+T('proposition(s) à valider.'); busy=false; rendre(); };
     if(!corps.lignes.length||!corps.ouvrages.length){ PROP=[]; MSG=T('Rien de nouveau à associer : toutes les lignes ou tous les ouvrages sont déjà liés.'); rendre(); return; }
