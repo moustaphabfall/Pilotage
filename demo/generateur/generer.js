@@ -60,7 +60,7 @@ const rotGo = (o) => (o.type === 'poutre' || o.type === 'voile') ? Math.round(Ma
     });
     items.forEach((o) => { const pct = M.pctOuvrage(ch, o.corps, o.nom, o.nvIdx, b.niveaux.length), d = M.datesOuvrage(ch, o.corps, o.nom); o.pct = pct; avancement[o.nom] = { pct, etat: pct >= 100 ? 'fait' : pct > 0 ? 'encours' : 'afaire', quand: d.quand, dateFin: d.dateFin, corps: o.corps }; });
     const fin = M.finance(ch, items), dem = M.demandes(ch, ci);
-    jeu.chantiers.push({ id: ch.id, code: ch.code, nom: ch.nom, type: ch.type, adresse: ch.adresse, maitre_ouvrage: ch.moa, phase: ch.phase, surface_m2: ch.surface_m2, debut: ch.debut, fin: ch.fin, nord_deg: ch.nord_deg, origine: 'Angle sud-ouest du bâtiment', profil: ch.profil, echange: doc, plans: planDesc, extras, avancement });
+    jeu.chantiers.push({ id: ch.id, code: ch.code, nom: ch.nom, type: ch.type, adresse: ch.adresse, maitre_ouvrage: ch.moa, phase: ch.phase, surface_m2: ch.surface_m2, debut: ch.debut, fin: ch.fin, nord_deg: ch.nord_deg, origine: 'Angle sud-ouest du bâtiment', profil: ch.profil, echange: doc, plans: planDesc, extras, avancement, finance: { devis: fin.devis, situations: fin.situations } });
     fs.writeFileSync(path.join(RACINE, 'echange', `${ch.id}-${M.slug(ch.nom)}.json`), JSON.stringify(doc, null, 1) + '\n');
     neutreFin.push({ chantier: ch.code, nom: ch.nom, devis: fin.devis, situations: fin.situations }); neutreDem.push({ chantier: ch.code, nom: ch.nom, demandes: dem });
   });

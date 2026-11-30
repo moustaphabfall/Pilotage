@@ -53314,6 +53314,45 @@ td .dimIBl,th .dimIBl{overflow-wrap:normal;max-width:none}
  window.dcV2.state=DS; window.dcV2.rendre=rendre; window.dcV2.ui={sec:sec,btn:btn,row:row,esc:esc};
 })();
 </script>
+<script id="dcDemoFinJs">
+(function(root){
+ 'use strict';
+ /* Conversion des devis et situations neutres du jeu de démonstration vers le modèle de l'application (devis détaillés liés aux ouvrages, situations et factures du moteur sitEng).
+    Les pointages viennent des ouvrages de démonstration : chaque situation est créée avec le pointage de son étape (40 %, 75 %, 100 % de l'avancement actuel). Tout porte demo:true et un identifiant DEMO-. */
+ var FRACTIONS_PRET=true;
+ function addJours(iso,n){ var d=new Date(iso+'T00:00:00Z'); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); }
+ function avanceDevis(E,d,pctOf){ var tot=E.totalDevis(d); if(!(tot>0)) return 0; return d.lignes.reduce(function(s,l){ return s+E.montantLigne(l)*E.lignePct(l,pctOf).pct/100; },0)/tot*100; }
+ /* ch : chantier du jeu (avec ch.finance) ; o : { eng, docs, pctTache(tid), existe(id), projNom } ; renvoie les compteurs */
+ function convertir(ch,o){
+  var E=o.eng, F=ch.finance, res={devis:0,situations:0,factures:0,prets:0};
+  if(!E||!F||!Array.isArray(F.devis)) return res;
+  var pctBrut=function(id){ var p=o.pctTache(id); return p==null?null:Number(p); };
+  var neufs=[];
+  F.devis.forEach(function(nd){
+   var id='DEMO-FIN-D-'+nd.code; if(o.existe(id)) return;
+   var d={id:id,type:'devis',numero:E.numeroSuivant(o.docs,'devis'),titre:nd.lot+' · '+ch.nom,societe:nd.entreprise,lot:nd.lot,missionId:'',date:nd.date,cond:{tva:20,retenue:5,avance:null},demo:true,
+    lignes:nd.lignes.map(function(l){ return {id:'DEMO-LG-'+l.code,code:l.code,libelle:l.libelle,qte:String(l.quantite),unite:l.unite,pu:String(l.prix_unitaire_eur),montant:'',liens:l.ouvrages.map(function(n){ return {tid:'DEMO-T-'+n,poids:1}; })}; })};
+   d.montant=E.totalDevis(d); o.docs.push(d); neufs.push(d); res.devis++;
+  });
+  /* les deux devis les plus avancés (en montant) reçoivent des situations : de quoi montrer l'historique, la facture et la situation à valider */
+  var vitrine=neufs.map(function(d){ return {d:d,v:avanceDevis(E,d,pctBrut)*E.totalDevis(d)/100}; }).filter(function(x){ return x.v>0; }).sort(function(a,b){ return b.v-a.v; }).slice(0,2).map(function(x){ return x.d; });
+  vitrine.forEach(function(d){
+   var sits=[], prevCum=0, prevAu=ch.debut;
+   (F.situations||[]).forEach(function(st){
+    var frac=Number(st.fraction)||1, pctOf=function(id){ var p=pctBrut(id); return p==null?null:p*frac; };
+    var s=E.creer(d,sits,pctOf,{date:st.date,du:prevAu,au:st.date,par:'Démo',chantier:o.projNom});
+    if(!(s.totaux.cumulHT>prevCum)) return;
+    s.id='DEMO-FIN-S-'+d.id.slice('DEMO-FIN-D-'.length)+'-'+st.numero; s.numero=E.numeroSuivant(o.docs,'situation'); s.demo=true;
+    if(st.statut==='prete_a_valider'){ E.envoyer(s,'Démo'); res.prets++; }
+    else{ E.valider(s,'Démo'); var f=E.facturer(s,o.docs,{id:'DEMO-FIN-F-'+d.id.slice('DEMO-FIN-D-'.length)+'-'+st.numero,date:addJours(st.date,5),echeance:addJours(st.date,35),par:'Démo'}); f.demo=true; res.factures++; }
+    o.docs.push(s); sits.push(s); res.situations++; prevCum=s.totaux.cumulHT; prevAu=st.date;
+   });
+  });
+  return res;
+ }
+ root.DcDemoFin={convertir:convertir};
+})(typeof window!=='undefined'?window:this);
+</script>
 <script id="dcDemoUiJs">
 (function(){
  'use strict';
@@ -53322,7 +53361,7 @@ td .dimIBl,th .dimIBl{overflow-wrap:normal;max-width:none}
  var URL_JEU='demo/jeu-demonstration.json', occupe=false, msg='', msgKo=false;
  function appState(){ try{ return (typeof state!=='undefined')?state:window.state; }catch(_){ return window.state; } }
  function superAdmin(){ var p=window.PILOTAGE_PROJET; return !!(p&&p.global===true); }
- function compte(){ var S=appState()||{}, t=(S.tasks||[]).filter(function(x){ return x.demo; }).length, p=(S.projetsMission||[]).filter(function(x){ return x.demo; }).length, pl=(S.plans||[]).filter(function(x){ return x.demo; }).length; return {taches:t,chantiers:p,plans:pl}; }
+ function compte(){ var S=appState()||{}, t=(S.tasks||[]).filter(function(x){ return x.demo; }).length, p=(S.projetsMission||[]).filter(function(x){ return x.demo; }).length, pl=(S.plans||[]).filter(function(x){ return x.demo; }).length, f=(S.finDocs||[]).filter(function(x){ return x.demo; }).length; return {taches:t,chantiers:p,plans:pl,finance:f}; }
  function normNom(s){ return String(s||'').toLowerCase().replace(/œ/g,'oe').normalize('NFD').replace(/[̀-ͯ]/g,''); }
  function metierPour(S,corps){
   var R={go:/gros oeuvre/,archi:/architect/,cc:/clos/,cvc:/cvc|chauffage|ventilation/,plomberie:/plomb/,electricite:/electric/,courants_faibles:/courants faibles/,securite_incendie:/incendie/}, NOM={go:'Gros œuvre / Structure',archi:'Architecture',cc:'Clos et couvert',cvc:'CVC',plomberie:'Plomberie',electricite:'Électricité',courants_faibles:'Courants faibles',securite_incendie:'Sécurité incendie'};
@@ -53384,8 +53423,15 @@ td .dimIBl,th .dimIBl{overflow-wrap:normal;max-width:none}
     });
    });
   });
+  /* devis liés aux ouvrages, situations émises avec leur facture, situation prête à valider */
+  n.devis=0; n.situations=0; n.factures=0; n.prets=0;
+  if(window.DcDemoFin&&window.sitEng&&typeof finAll==='function'){
+   var docs=finAll(), ex={}; docs.forEach(function(x){ ex[x.id]=1; });
+   jeu.chantiers.forEach(function(c){ var r=window.DcDemoFin.convertir(c,{eng:window.sitEng,docs:docs,projNom:'Démo · '+c.nom,existe:function(id){ return !!ex[id]; },pctTache:function(tid){ var t=S.tasks.filter(function(x){ return x.id===tid; })[0]; if(!t) return null; try{ return (typeof tPct==='function')?tPct(t):(+t.pct||0); }catch(_){ return +t.pct||0; } }});
+    n.devis+=r.devis; n.situations+=r.situations; n.factures+=r.factures; n.prets+=r.prets; });
+  }
   try{ if(typeof nbApplyOrder==='function') nbApplyOrder(); }catch(_){ }
-  try{ persist(); }catch(_){ } try{ if(typeof renderAll==='function') renderAll(); }catch(_){ }
+  try{ persist(); }catch(_){ } try{ if(typeof renderAll==='function') renderAll(); }catch(_){ } try{ if(typeof renderFinDocs==='function') renderFinDocs(); }catch(_){ } try{ if(typeof sitRender==='function') sitRender(); }catch(_){ }
   return n;
  }
  function retirer(){
@@ -53394,6 +53440,7 @@ td .dimIBl,th .dimIBl{overflow-wrap:normal;max-width:none}
   /* lignes que l'application crée elle-même pour une pièce de démonstration (sol, plafond, murs) : retirées avec la pièce */
   S.tasks=(S.tasks||[]).filter(function(t){ return !(t.demo||(zd[t.zoneChantierId]&&/^(Sol|Plafond|Murs?)\b/.test(t.quoi||''))); });
   if(Array.isArray(S.zoneFamilles)) S.zoneFamilles=S.zoneFamilles.filter(function(f){ return !zd[f.zoneChantierId]; });
+  if(Array.isArray(S.finDocs)) S.finDocs=S.finDocs.filter(function(x){ return !x.demo; });
   var md={}; (S.metiers||[]).forEach(function(m){ if(m.demo) md[m.id]=1; });
   /* systèmes et familles que l'application génère elle-même pour un métier de démonstration */
   var sd={}; (S.systemes||[]).forEach(function(x){ if(md[x.metierId]) sd[x.id]=1; });
@@ -53403,21 +53450,21 @@ td .dimIBl,th .dimIBl{overflow-wrap:normal;max-width:none}
   var utilises={}; (S.tasks||[]).concat(S.plans||[],S.zonesChantier||[]).forEach(function(x){ if(x.niveau) utilises[x.niveau]=1; });
   S.niveaux=(S.niveaux||[]).filter(function(x){ return !(nivDemo[x]&&!utilises[x]); }); Object.keys(S.nivBat||{}).forEach(function(k){ if(nivDemo[k]&&!utilises[k]) delete S.nivBat[k]; });
   if(S.perimetre&&Array.isArray(S.perimetre.niveaux)) S.perimetre.niveaux=S.perimetre.niveaux.filter(function(x){ return !(nivDemo[x]&&!utilises[x]); });
-  try{ persist(); }catch(_){ } try{ if(typeof renderAll==='function') renderAll(); }catch(_){ }
+  try{ persist(); }catch(_){ } try{ if(typeof renderAll==='function') renderAll(); }catch(_){ } try{ if(typeof renderFinDocs==='function') renderFinDocs(); }catch(_){ } try{ if(typeof sitRender==='function') sitRender(); }catch(_){ }
   return av;
  }
  window.dcDemo={charger:charger,retirer:retirer,compte:compte,superAdmin:superAdmin};
  function T(s){ try{ return window.dimT?window.dimT(s):s; }catch(_){ return s; } }
  window.dcDemoHtml=function(){
   var U=window.dcV2&&window.dcV2.ui; if(!U||!superAdmin()) return '';
-  var c=compte(), etat=c.chantiers?'<p class="dcNote dcInfo">'+c.chantiers+' '+T('chantier(s) de démonstration présent(s) dans ce projet')+' · '+c.taches+' '+T('ouvrage(s)')+' · '+c.plans+' '+T('plan(s)')+'.</p>':'<p class="dcNote">'+T('Aucun chantier de démonstration dans ce projet.')+'</p>';
-  return U.sec('accueil.demo','Jeu de démonstration (super administrateur)','<p class="dcNote">'+T('Ajoute 7 chantiers fictifs à ce projet, marqués « Démo », sans toucher à vos données. Recharger ne crée pas de doublon. « Retirer » enlève seulement ce qui est marqué « Démo ». Les plans sont lus à la demande (aucun poids ajouté aux données du projet).')+'</p>'+etat+(msg?'<p class="'+(msgKo?'dcErr':'dcNote dcInfo')+'" role="status">'+U.esc(msg)+'</p>':'')+U.row([U.btn('download','Charger le jeu de démonstration','demo_charger',{disabled:occupe}),U.btn('trash','Retirer le jeu de démonstration','demo_retirer',{disabled:occupe||!c.chantiers})]));
+  var c=compte(), etat=c.chantiers?'<p class="dcNote dcInfo">'+c.chantiers+' '+T('chantier(s) de démonstration présent(s) dans ce projet')+' · '+c.taches+' '+T('ouvrage(s)')+' · '+c.plans+' '+T('plan(s)')+' · '+c.finance+' '+T('document(s) de finance')+'.</p>':'<p class="dcNote">'+T('Aucun chantier de démonstration dans ce projet.')+'</p>';
+  return U.sec('accueil.demo','Jeu de démonstration (super administrateur)','<p class="dcNote">'+T('Ajoute 7 chantiers fictifs à ce projet, avec leurs devis, situations et factures, marqués « Démo », sans toucher à vos données. Recharger ne crée pas de doublon. « Retirer » enlève seulement ce qui est marqué « Démo ». Les plans sont lus à la demande (aucun poids ajouté aux données du projet).')+'</p>'+etat+(msg?'<p class="'+(msgKo?'dcErr':'dcNote dcInfo')+'" role="status">'+U.esc(msg)+'</p>':'')+U.row([U.btn('download','Charger le jeu de démonstration','demo_charger',{disabled:occupe}),U.btn('trash','Retirer le jeu de démonstration','demo_retirer',{disabled:occupe||!c.chantiers})]));
  };
  function rend(){ try{ window.dcV2.rendre(); }catch(_){ } }
  document.addEventListener('click',function(e){
   var b=e.target.closest&&e.target.closest('[data-dc="demo_charger"],[data-dc="demo_retirer"]'); if(!b||b.disabled) return; e.stopPropagation(); e.preventDefault();
   var act=b.getAttribute('data-dc'); if(!superAdmin()) return;
-  if(act==='demo_charger') miniConfirm('Ajouter les 7 chantiers de démonstration à ce projet ? Vos données ne sont pas modifiées ; tout est marqué « Démo » et retirable.',async function(){ occupe=true; msg=T('Chargement…'); msgKo=false; rend(); try{ var n=await charger(); msg=n.chantiers||n.taches?(n.chantiers+' '+T('chantier(s),')+' '+n.taches+' '+T('ouvrage(s),')+' '+n.pieces+' '+T('pièce(s),')+' '+n.plans+' '+T('plan(s) ajoutés.')):T('Le jeu de démonstration était déjà présent : rien n’a été ajouté.'); }catch(er){ msg=er.message||String(er); msgKo=true; } occupe=false; rend(); },'Charger','Annuler');
+  if(act==='demo_charger') miniConfirm('Ajouter les 7 chantiers de démonstration à ce projet ? Vos données ne sont pas modifiées ; tout est marqué « Démo » et retirable.',async function(){ occupe=true; msg=T('Chargement…'); msgKo=false; rend(); try{ var n=await charger(); msg=n.chantiers||n.taches?(n.chantiers+' '+T('chantier(s),')+' '+n.taches+' '+T('ouvrage(s),')+' '+n.pieces+' '+T('pièce(s),')+' '+n.plans+' '+T('plan(s),')+' '+n.devis+' '+T('devis,')+' '+n.situations+' '+T('situation(s),')+' '+n.factures+' '+T('facture(s) ajoutés.')):T('Le jeu de démonstration était déjà présent : rien n’a été ajouté.'); }catch(er){ msg=er.message||String(er); msgKo=true; } occupe=false; rend(); },'Charger','Annuler');
   else miniConfirm('Retirer tout ce qui est marqué « Démo » de ce projet ? Vos données ne sont pas touchées.',function(){ var a=retirer(); msg=a?(a.chantiers+' '+T('chantier(s) et')+' '+a.taches+' '+T('ouvrage(s) retirés.')):''; msgKo=false; rend(); },'Retirer','Annuler');
  },true);
 })();

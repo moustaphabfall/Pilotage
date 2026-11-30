@@ -9,7 +9,8 @@
 - [ ] « Charger le jeu de démonstration » fait : le message dit combien de chantiers, d'ouvrages, de pièces et de plans ont été ajoutés.
 - [ ] Les 7 chantiers « Démo · … » apparaissent. Un plan s'ouvre avec ses pièces.
 - [ ] L'agent IA répond (fonction serveur déployée). Sinon, préparer l'exemple et le dire d'avance.
-- [ ] Le flux devis, pointage, situation, facture est disponible dans la version montrée. Sinon, ne pas promettre : montrer les données neutres et dire ce qui est en construction.
+- [ ] Onglet Finance > « Situations de travaux » : les devis « Démo » sont là, avec des situations « À vérifier » prêtes. Si la démonstration a déjà validé une situation, « Retirer » puis « Charger » remet l'état de départ.
+- [ ] Profil autorisé à valider les situations et à émettre les factures.
 
 **Les appareils**
 - [ ] Téléphone et tablette connectés, même compte, batterie pleine.
@@ -19,7 +20,7 @@
 **Les fichiers à portée de main**
 - [ ] `demo/pdf/c1-residence-les-tilleuls.pdf` (lecture de plans par l'agent).
 - [ ] `demo/echange/c1-residence-les-tilleuls.json` (import plugin).
-- [ ] `demo/neutre/devis-situations-neutres.json` (montrer la logique des devis si le flux n'est pas prêt).
+- [ ] `demo/neutre/devis-situations-neutres.json` (les données d'origine des devis, si on veut les montrer).
 
 **Le client**
 - [ ] Savoir combien de chantiers il suit, ses corps d'état, et s'il émet les situations lui-même.
