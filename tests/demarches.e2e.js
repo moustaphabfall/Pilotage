@@ -4,7 +4,7 @@ const FILE=require('path').resolve(process.argv[2]||'index.html'); const OUT=pro
 (async()=>{
  const b=await chromium.launch({args:['--no-sandbox']}); let tot=0; const ok=(c,m)=>{ if(!c){ tot++; console.log('ECHEC',m); } };
  for(const W of [390,820,1100]){
-  const ctx=await b.newContext({viewport:{width:W,height:900},acceptDownloads:true,hasTouch:W<900}); const p=await ctx.newPage(); const errs=[]; p.on('pageerror',e=>errs.push(String(e).slice(0,300)));
+  const ctx=await b.newContext({viewport:{width:W,height:900},acceptDownloads:true,hasTouch:W<900}); await require('./_drapeau').drapeau(ctx,true); const p=await ctx.newPage(); const errs=[]; p.on('pageerror',e=>errs.push(String(e).slice(0,300)));
   await p.goto('file://'+FILE,{waitUntil:'domcontentloaded'}); await p.waitForTimeout(2800);
   ok(await p.evaluate(()=>!!document.querySelector('.tab[data-page="demarches"]')&&!!document.getElementById('page-demarches')),W+' onglet et page installés');
   await p.evaluate(()=>{ state.batiments=state.batiments||[]; showPage('demarches'); }); await p.waitForTimeout(300);
@@ -66,7 +66,7 @@ const FILE=require('path').resolve(process.argv[2]||'index.html'); const OUT=pro
   ok(errs.length===0,W+' aucune erreur de page '+errs.join('|')); await ctx.close();
  }
  /* anglais */
- { const ctx=await b.newContext({viewport:{width:820,height:900}}); const p=await ctx.newPage(); await p.addInitScript(()=>{ try{ localStorage.setItem('dim_lang','en'); }catch(_){ } }); await p.goto('file://'+FILE,{waitUntil:'domcontentloaded'}); await p.waitForTimeout(2800);
+ { const ctx=await b.newContext({viewport:{width:820,height:900}}); await require('./_drapeau').drapeau(ctx,true); const p=await ctx.newPage(); await p.addInitScript(()=>{ try{ localStorage.setItem('dim_lang','en'); }catch(_){ } }); await p.goto('file://'+FILE,{waitUntil:'domcontentloaded'}); await p.waitForTimeout(2800);
   await p.evaluate(()=>{ state.demarches=[DemAdm.normaliser({id:'q',titre:'T',statut:'complement',echeance:'2020-01-01',type:'Avenant'})]; showPage('demarches'); }); await p.waitForTimeout(300);
   const t=await p.evaluate(()=>document.getElementById('demWrap').innerText); ok(/Administrative procedures/.test(t)&&/Overdue/.test(t)&&/Variation order/.test(t)&&!/Démarches administratives|En retard/.test(t),'anglais : libellés traduits '+t.slice(0,200).replace(/\n/g,'|'));
   await p.click('[data-dm-top=modeles]'); await p.waitForTimeout(300); const t2=await p.evaluate(()=>document.getElementById('modalBody').innerText); ok(/please review before sending/i.test(t2)&&/Letter text/.test(t2),'anglais : courrier traduit'); await ctx.close(); }

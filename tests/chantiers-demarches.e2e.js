@@ -7,7 +7,7 @@ const jeu=JSON.parse(fs.readFileSync(path.join(__dirname,'..','demo','jeu-demons
 (async()=>{
  const b=await chromium.launch({args:['--no-sandbox']});
  async function neuf(w,glob){
-  const p=await b.newPage({viewport:{width:w,height:900}}); const errs=[]; p.on('pageerror',e=>errs.push(e.message)); await p.goto(URL_); await p.waitForTimeout(1500);
+  const p=await b.newPage({viewport:{width:w,height:900}}); await require('./_drapeau').drapeau(p,true); const errs=[]; p.on('pageerror',e=>errs.push(e.message)); await p.goto(URL_); await p.waitForTimeout(1500);
   await p.evaluate(g=>{
    const jour=d=>{ const x=new Date(); x.setDate(x.getDate()+d); return x.toISOString().slice(0,10); };
    window.PILOTAGE_PROJET={id:'P1',nom:'Résidence A',role:'admin',global:!!g,projets:[{id:'P1',nom:'Résidence A'},{id:'P2',nom:'Bureaux B'},{id:'P4',nom:'Hôtel D sans résumé'}]};

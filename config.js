@@ -10,3 +10,5 @@ window.PILOTAGE_CONFIG.msClientId = '8c2f5e1a-445b-41dd-800c-60957f3d4add';     
 window.PILOTAGE_CONFIG.inactiviteMin = 30;   // déconnexion automatique après N minutes sans activité (5 minimum)
 /* Notifications push : clé PUBLIQUE VAPID (celle qui accompagne la clé privée enregistrée dans les secrets du serveur). Vide = notifications push non proposées. */
 window.PILOTAGE_CONFIG.vapidPublic = '';
+/* Fonctionnalités : le module Démarches administratives est masqué par défaut (mettre true pour le réactiver ; les données déjà saisies sont conservées). */
+window.PILOTAGE_CONFIG.fonctions = { demarches: false };
