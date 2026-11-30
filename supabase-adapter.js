@@ -449,6 +449,7 @@
     if(m.querySelector('[data-pg]')) return;
     const mk = (txt, fn)=>{ const b = document.createElement('button'); b.type = 'button'; b.dataset.pg = '1'; b.textContent = txt; b.onclick = ()=>{ try{ dataMenuClose(); }catch(e){} fn(); }; m.appendChild(b); };
     if(PJ.role==='admin') mk('🔑 Gérer les accès', ()=>{ try{ showPage('projet'); }catch(e){} });
+    if(PJ.global===true) mk('🤝 Accueillir un client', ()=>{ try{ window.pgAccueilOpen&&window.pgAccueilOpen(); }catch(e){} });
     mk('🚪 Se déconnecter ('+me.nom+')', ()=>window.pilotageLogout());
   }
   async function adm(body){
