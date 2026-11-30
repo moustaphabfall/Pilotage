@@ -36,7 +36,7 @@ const jeu=JSON.parse(fs.readFileSync(path.join(__dirname,'..','demo','jeu-demons
  ok(await p.evaluate(()=>{ const t=document.querySelector('.chxCard[data-chid="P2"] .chxB'); return !t.hidden&&/Gros œuvre/.test(t.innerText)&&/Plomberie/.test(t.innerText)&&/RDC/.test(t.innerText); }),'détail par corps d’état et par niveau');
  /* recherche, tri, archivés */
  await p.fill('[data-chx-q]','bureaux'); await p.waitForTimeout(150); ok(await p.evaluate(()=>document.querySelectorAll('.chxCard').length===1),'recherche'); await p.fill('[data-chx-q]',''); await p.waitForTimeout(150);
- await p.selectOption('[data-chx-tri]','avancement_desc'); await p.waitForTimeout(150); ok(await p.evaluate(()=>document.querySelector('.chxCard b').innerText==='Bureaux B'),'tri par avancement décroissant');
+ ok(await p.evaluate(()=>!document.querySelector('[data-chx-tri]')&&!/Trier par/.test(document.querySelector('.chxRoot').innerText)),'plus aucun tri'); ok(await p.evaluate(()=>[...document.querySelectorAll('.chxCard > .chxH b')].map(b=>b.innerText).join('|'))==='Bureaux B|Hôtel D sans résumé|Résidence A','ordre alphabétique des cartes');
  await p.check('[data-chx-arch]'); await p.waitForTimeout(150); ok(await p.evaluate(()=>document.querySelectorAll('.chxCard').length===4),'chantiers archivés affichables');
  /* ouvrir un autre chantier : bascule demandée, page d'arrivée mémorisée */
  await p.evaluate(()=>{ document.querySelector('.chxCard[data-chid="P2"] [data-chx="ouvrir"]').click(); }); await p.waitForTimeout(500);
