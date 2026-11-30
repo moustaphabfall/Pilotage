@@ -25,4 +25,11 @@ eq(w.appels, 1, 'un seul appel à l’IA'); eq(w.dernier.tools[0].name, 'propose
 eq(w.dernier.messages[0].content.filter((c) => c.type === 'image').length, 1, 'un seul plan lu à la fois');
 eq(/Séjour/.test(JSON.stringify(w.dernier.messages)), true, 'pièces connues transmises');
 eq(/^Tu es l'assistant de lecture de plans/.test(w.dernier.system), true, 'consigne du mode plan');
+const props = w.dernier.tools[0].input_schema.properties.lecture.properties;
+eq(!!props.circulations && props.circulations.items.properties.type_circulation.enum.includes('escalier'), true, 'circulations dans le schéma');
+eq(!!props.legende && !!props.legende_lisible, true, 'légende dans le schéma');
+eq(!!props.pastilles.items.properties.legende, true, 'pastille reliée à sa ligne de légende');
+eq(/légende du plan \(symbole = type d'ouvrage\) AVANT de placer/.test(w.dernier.system), true, 'consigne : légende lue avant les ouvrages');
+eq(/circulations/.test(w.dernier.system) && /jamais dans « pieces »/.test(w.dernier.system), true, 'consigne : circulations distinctes des pièces');
+eq(/n'invente jamais une ligne de légende/i.test(w.dernier.system), true, 'consigne : rien d\'inventé');
 console.log(n + ' tests, ' + ko + ' echec(s)'); process.exit(ko ? 1 : 0);
