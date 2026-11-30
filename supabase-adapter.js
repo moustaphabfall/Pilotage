@@ -250,6 +250,12 @@
     };
     /* jeton de session : l'assistant IA (fonction fiche-ia) l'exige pour compter l'usage par utilisateur et par projet */
     window.PILOTAGE_TOKEN = async ()=>{ try{ const {data:{session}} = await sb.auth.getSession(); return (session&&session.access_token)||''; }catch(e){ return ''; } };
+    /* notifications push : abonnement de CET appareil (fonctions SQL push_abonner / push_desabonner, qui ne touchent que les lignes de l'utilisateur connecté) */
+    window.PILOTAGE_PUSH_API = {
+      abonner: async o=>{ const {error} = await sb.rpc('push_abonner',{p_projet:o.projet||'', p_endpoint:o.endpoint, p_p256dh:o.p256dh, p_auth:o.auth, p_appareil:o.appareil||'', p_types:o.types||['echeance','retard'], p_actif:true}); if(error) throw error; },
+      retirer: async endpoint=>{ const {error} = await sb.rpc('push_desabonner',{p_endpoint:endpoint}); if(error) throw error; },
+      retirerTout: async ()=>{ const {error} = await sb.rpc('push_desabonner_tout'); if(error) throw error; }
+    };
     window.PILOTAGE_EVAL = async (row)=>{ const {data:{session}} = await sb.auth.getSession(); const {error} = await sb.from('evaluations').insert(Object.assign({user_id:me.id, email:(session&&session.user&&session.user.email)||null, projet_id:(window.PILOTAGE_PROJET&&window.PILOTAGE_PROJET.id)||null}, row)); if(error) throw error; };
     if(window.PILOTAGE_ESSAI && !window.__pjEssaiT){ window.__pjEssaiT = setInterval(async ()=>{ try{ const r = await sb.rpc('pj_essai_statut'); if(!r.error && r.data && r.data.expire) location.reload(); }catch(e){} }, 300000); }
     /* suivi d'usage (anonyme quant au contenu) : clics, durée active, sessions, par utilisateur et par projet */

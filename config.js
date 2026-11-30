@@ -8,3 +8,5 @@ window.PILOTAGE_CONFIG = {
 window.PILOTAGE_CONFIG.msClientId = '8c2f5e1a-445b-41dd-800c-60957f3d4add';      // ex. 00000000-0000-0000-0000-000000000000
 // window.PILOTAGE_CONFIG.backend = 'supabase';
 window.PILOTAGE_CONFIG.inactiviteMin = 30;   // déconnexion automatique après N minutes sans activité (5 minimum)
+/* Notifications push : clé PUBLIQUE VAPID (celle qui accompagne la clé privée enregistrée dans les secrets du serveur). Vide = notifications push non proposées. */
+window.PILOTAGE_CONFIG.vapidPublic = '';
