@@ -34,7 +34,7 @@ Les ouvrages de gros œuvre (poteaux, poutres, dalles, semelles) portent des **d
 | `echange/` | Un fichier d'échange 1.1 par chantier (voir `docs/plugin-echange.md`). Importables seuls par « Descente de charge » > « Depuis un plugin » ou « Lire le plan ». |
 | `plans/` | Les plans en images JPEG réduites (chargés à la demande par l'application). |
 | `pdf/` | Un PDF A3 par chantier avec tous ses plans en vectoriel : pour montrer la lecture de plans par l'agent IA. |
-| `neutre/devis-situations-neutres.json` | Devis fictifs (lots, lignes, quantités, prix inventés) liés aux ouvrages par code, avancements, deux situations émises et une prête à valider. Format neutre, à convertir vers le modèle de l'application. |
+| `neutre/devis-situations-neutres.json` | Devis fictifs (lots, lignes, quantités, prix inventés) liés aux ouvrages par code, avancements, deux situations émises et une prête à valider. Format neutre : le générateur en fait la source des devis et situations chargés dans l'application (ils sont aussi dans `jeu-demonstration.json`). |
 | `neutre/demandes-administratives.json` | Cinq demandes fictives par chantier, statuts variés. |
 | `captures/` | Captures téléphone (390 px) et tablette (820 px). |
 | `generateur/` | Le script qui produit tout. |
@@ -45,11 +45,11 @@ Les ouvrages de gros œuvre (poteaux, poutres, dalles, semelles) portent des **d
 
 Dans l'application : page Travaux, vue « Bibliothèque du projet », bouton « Descente de charge ». Un bloc « Jeu de démonstration (super administrateur) » apparaît (il n'apparaît que pour le super administrateur).
 
-- **Charger le jeu de démonstration** : ajoute les 7 chantiers **dans le projet ouvert** (par exemple TEST), avec une confirmation. C'est un ajout : rien d'existant n'est modifié. Tout est marqué « Démo » (identifiants commençant par `DEMO-`, projets nommés « Démo · … »). Recharger ne crée aucun doublon.
+- **Charger le jeu de démonstration** : ajoute les 7 chantiers **dans le projet ouvert** (par exemple TEST), avec une confirmation. Il ajoute aussi, dans l'onglet Finance, les devis liés aux ouvrages, les situations émises avec leur facture et une situation prête à valider par chantier. C'est un ajout : rien d'existant n'est modifié. Tout est marqué « Démo » (identifiants commençant par `DEMO-`, projets nommés « Démo · … »). Recharger ne crée aucun doublon.
 - **Retirer le jeu de démonstration** : supprime seulement ce qui porte la marque « Démo », y compris les lignes sol, plafond et murs que l'application crée d'elle-même pour les pièces de démonstration.
 - La sauvegarde passe par le chemin normal de l'application : rien n'est écrit en dehors.
 
-Poids ajouté au projet : environ 1,5 Mo de données pour les ouvrages, pièces et plans, plus environ 0,2 Mo de lignes créées par l'application pour les pièces. Les images des plans (environ 3,8 Mo) ne sont **pas** dans les données du projet : l'application les lit à la demande dans les fichiers du dossier `demo/plans`. Il faut donc que le dossier `demo/` soit publié avec l'application.
+Poids ajouté au projet : environ 1,5 Mo de données pour les ouvrages, pièces et plans, environ 0,2 Mo pour les devis, situations et factures, plus environ 0,2 Mo de lignes créées par l'application pour les pièces. Les images des plans (environ 3,8 Mo) ne sont **pas** dans les données du projet : l'application les lit à la demande dans les fichiers du dossier `demo/plans`. Il faut donc que le dossier `demo/` soit publié avec l'application.
 
 ## Régénérer
 
@@ -73,4 +73,4 @@ Constaté en lisant le code de l'application.
 - **Avancement de tous les chantiers** : pas d'écran dédié trouvé. Le tableau de bord présente bâtiments et niveaux. À construire ou à confirmer.
 - **Exports** : « Exporter (données ou reporting) », export CSV du suivi, export .mbf. Pas trouvé : un export par corps d'état et par niveau pour tous les chantiers d'un coup.
 - **Demandes administratives** : aucun module trouvé. Les données sont fournies à part, en format neutre, pour quand il existera.
-- **Devis, situations, factures** : le module Finance range des documents (type, lot, date, société, montant). Les lignes de devis liées aux ouvrages, le pointage qui fait avancer le pourcentage, la situation vérifiée puis la facture sont en construction par ailleurs. Le jeu fournit les données neutres pour les y brancher.
+- **Devis, situations, factures** : le flux est dans l'application (onglet Finance, « Situations de travaux ») : devis liés aux ouvrages, pointage qui fait avancer les lignes, situation vérifiée et validée, facture émise, vue des situations par chantier. Le jeu charge pour chaque chantier huit devis liés aux ouvrages, des situations émises avec leur facture sur les deux devis les plus avancés et une situation à valider. Le retrait enlève aussi ces documents.

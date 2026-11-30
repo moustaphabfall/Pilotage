@@ -213,7 +213,7 @@ function finance(ch, items) {
   [[0.4, 'emise', 'validee'], [0.75, 'emise', 'validee'], [1, 'prete_a_valider', 'a_verifier']].forEach((f, k) => {
     const lignes = []; devis.forEach((d) => d.lignes.forEach((l) => { const p = f[0] === 1 ? l.avancement_pct : Math.floor(l.avancement_pct * f[0] / 5) * 5; if (p > 0) lignes.push({ ligne: l.code, avancement_cumule_pct: p }); }));
     if (!lignes.length) return;
-    sit.push({ numero: k + 1, date: addJours(ch.debut, Math.round(dur * (0.35 + 0.3 * k))), statut: f[1], etat_verification: f[2], lignes, facture: f[1] === 'emise' ? { numero: `${ch.code}-F${String(k + 1).padStart(2, '0')}`, statut: 'emise' } : null });
+    sit.push({ numero: k + 1, fraction: f[0], date: addJours(ch.debut, Math.round(dur * (0.35 + 0.3 * k))), statut: f[1], etat_verification: f[2], lignes, facture: f[1] === 'emise' ? { numero: `${ch.code}-F${String(k + 1).padStart(2, '0')}`, statut: 'emise' } : null });
   });
   return { devis, situations: sit };
 }

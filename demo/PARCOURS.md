@@ -13,7 +13,7 @@ Légende : ce qu'on dit, ce qu'on montre, résultat attendu, piège.
 ## 2. Passer d'un chantier à l'autre, voir l'avancement de tous (2 min)
 - On montre : le choix du projet, puis la vue d'ensemble des ouvrages avec le filtre par projet. On passe de la résidence au parking en quelques touches.
 - Résultat attendu : le client voit que le gros œuvre est fini à l'hôtel et à peine commencé au parking, sans ouvrir de dossier.
-- Piège : l'application n'a pas encore un écran unique « tous les chantiers côte à côte » (voir `README.md`). Le dire simplement : « c'est le prochain pas » ; ne pas improviser.
+- Pour la finance, l'écran « Toutes les situations » de l'onglet Finance filtre par chantier : c'est la vue des sept chantiers. Piège : il n'y a pas encore d'écran unique « tous les chantiers côte à côte » pour l'avancement des travaux (voir `README.md`). Le dire simplement : « c'est le prochain pas » ; ne pas improviser.
 
 ## 3. Lecture des plans par l'agent IA (3 min)
 - On montre : « Lire le plan avec l'agent IA ». On dépose `pdf/c1-residence-les-tilleuls.pdf` (plusieurs pages). La barre d'avancement montre les lots de pages lus.
@@ -32,15 +32,15 @@ Légende : ce qu'on dit, ce qu'on montre, résultat attendu, piège.
 - Piège : les charges et le sol sont des exemples fictifs. Le dire avant qu'on le demande.
 
 ## 6. LA SITUATION : de « je pointe » à « la facture part » (5 min, le moment fort)
-Ce qu'on veut faire sentir : **une situation en quelques minutes**.
-1. On ouvre le chantier le plus avancé (C6 ou C5). On montre les travaux, tous ensemble, par lot.
-2. On pointe les ouvrages terminés. Le pourcentage de la ligne de devis liée avance tout seul.
-3. On ouvre la situation prête à valider : lignes, pourcentages cumulés, montants.
-4. On vérifie, on valide : la facture est émise directement.
-5. On montre les deux situations précédentes déjà émises : l'historique est là.
-- Résultat attendu : le client voit le lien devis, ouvrages, situation, facture, sans ressaisie.
-- Données prêtes : `neutre/devis-situations-neutres.json` (8 devis par chantier, lignes liées aux ouvrages par code, deux situations émises, une prête à valider).
-- Piège important : ce flux est en construction ailleurs. **Ne le présenter comme acquis que s'il est dans la version montrée.** Sinon : montrer le fichier neutre, dire clairement « voici ce que le flux fera » et ne pas cliquer sur des boutons qui n'existent pas encore.
+Ce qu'on veut faire sentir : **une situation en quelques minutes, sans ressaisie**. Chemin : onglet « Finance », ruban « Situations de travaux ».
+1. On choisit un chantier avancé (C5 ou C2). Dans « Devis à pointer », la carte du devis Gros œuvre montre sa barre d'avancement. On touche « Suivre et lier » : chaque ligne du devis est liée à ses ouvrages (par exemple « Poteaux en béton armé » aux poteaux du plan).
+2. On va dans Travaux et on pointe deux ou trois ouvrages terminés (état « Fait »). On revient : **le pourcentage de la ligne a avancé tout seul**.
+3. On touche « Reprendre la situation » (la situation « À vérifier » est déjà prête). « Actualiser depuis le pointage » reprend les derniers pointages. On montre les colonnes : pointage, pourcentage retenu, précédent, cumul, période, montants. On ajuste un pourcentage si le chef de chantier le décide (jamais en dessous du précédent).
+4. « Valider la situation » : elle se verrouille. « Émettre la facture » : la facture part directement, avec ses montants.
+5. En bas de l'écran « Toutes les situations » : on filtre par chantier ou par statut. On voit les situations déjà émises de chaque chantier avec leur facture : l'historique est là, pour les sept chantiers.
+- Résultat attendu : le client voit le lien devis, ouvrages, situation, facture, et le gain : plus de ressaisie.
+- Données prêtes : par chantier, huit devis liés aux ouvrages (lignes et prix fictifs), des pointages à des niveaux variés, pour les deux devis les plus avancés une ou deux situations émises avec leur facture et une situation « À vérifier » prête à valider. Les chantiers peu avancés (C4, C7) n'ont des situations que sur le gros œuvre.
+- Pièges : (a) valider une situation est définitif (elle se verrouille) : pour la montrer plusieurs fois, « Retirer » puis « Charger » le jeu de démonstration remet tout à l'état de départ ; (b) la TVA et la retenue de garantie du jeu sont des valeurs d'exemple ; dire que dans l'application elles restent vides tant qu'on ne les saisit pas ; (c) seuls les responsables autorisés émettent la facture : se connecter avec le bon profil.
 
 ## 7. Sur place, avec le téléphone ou la tablette (2 min)
 - On montre, sur le téléphone : ouvrir un plan, toucher un ouvrage (porte, fenêtre, machine), le pointer, prendre une photo, faire une demande.
@@ -60,4 +60,4 @@ Ce qu'on veut faire sentir : **une situation en quelques minutes**.
 - Chacun valide ce que l'IA propose : rien n'est pris pour vrai sans accord.
 
 ## Si on manque de temps
-Couper dans cet ordre : 8, puis 4, puis 5. Ne jamais couper le 6.
+Couper dans cet ordre : 8, puis 4, puis 5. Ne jamais couper le 6. Si la situation est montrée en direct, prévoir de recharger le jeu avant la démonstration suivante.
