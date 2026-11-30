@@ -23600,7 +23600,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
   function planFlow(file,gid,planId){ window._gedLink=planId?null:gid; planUpdateTarget=planId||null; closeModal(); planFileChosen({files:[file],value:''}); }
   {const s=document.createElement('style'); s.textContent='#pjDb .pjd-lk{display:inline-block;margin:1px 4px 1px 0;padding:1px 8px;border:1px solid #CFCDC5;border-radius:999px;font-size:11.5px;white-space:nowrap;max-width:200px;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}#pjDb .pjd-lk.ko{border-color:#E5484D;color:#B4432D}#pjDb tr.pjd-sub2 td{color:#787774;background:rgba(55,53,47,.035);font-size:12.5px}#pjDb .pjd-chev{margin-left:6px;color:#787774;font-size:11px;cursor:pointer}#pjDb .pjd-chev:hover{color:#37352F}.pjd-lrow{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(55,53,47,.1)}.pjd-lrow span{flex:1;min-width:0}.pjd-lrow button{border:0;background:transparent;cursor:pointer;font-size:15px;color:inherit}.pjd-llist{display:flex;flex-direction:column;max-height:320px;overflow:auto}.pjd-lpick{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:7px 8px;border:0;border-bottom:1px solid rgba(55,53,47,.08);background:transparent;cursor:pointer;text-align:left;color:inherit;font:inherit}.pjd-lpick:hover{background:rgba(255,196,0,.14)}.pjd-lpick span{font-size:12px;opacity:.65}'; document.head.appendChild(s);}
 
-  async function storeFile(f){ if(f.size>15*1024*1024) throw new Error('Fichier trop volumineux (15 Mo maximum).'); if(window.PILOTAGE_BLOBS){ const u=await window.PILOTAGE_BLOBS.upload(f); return {id:u.id,name:f.name,type:f.type||'',size:f.size}; } if(f.size>2*1024*1024) throw new Error('Sans stockage en ligne, 2 Mo maximum.'); return {data:await new Promise((res,rej)=>{ const fr=new FileReader(); fr.onload=()=>res(fr.result); fr.onerror=rej; fr.readAsDataURL(f); }),name:f.name,type:f.type||'',size:f.size}; }
+  async function storeFile(f,loc){ if(f.size>15*1024*1024) throw new Error('Fichier trop volumineux (15 Mo maximum).'); if(loc&&window.pgAccueilLocalPut) return window.pgAccueilLocalPut(f); if(window.PILOTAGE_BLOBS){ const u=await window.PILOTAGE_BLOBS.upload(f); return {id:u.id,name:f.name,type:f.type||'',size:f.size}; } if(f.size>2*1024*1024) throw new Error('Sans stockage en ligne, 2 Mo maximum.'); return {data:await new Promise((res,rej)=>{ const fr=new FileReader(); fr.onload=()=>res(fr.result); fr.onerror=rej; fr.readAsDataURL(f); }),name:f.name,type:f.type||'',size:f.size}; }
  /* ===== Sélection, déplacement des lignes (poignée ⋮⋮) et des colonnes (appui long), comme Notion ===== */
  const SEL=new Set(); let SELLAST=null;
  const selBar=()=>{ if(!SEL.size) return '';
@@ -23815,7 +23815,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
    const targetId=tgt0; const t=(typeof todayISO==='function'?todayISO():''); let n=0, planDone=false;
    for(const file of L){ try{
      if(!planDone){ const td=targetId?findRow(targetId):null, ty=td?(td.ged?td.g.type:td.docType):''; if(isPlanFile(file,ty)){ planDone=true; const mm=/^(.*?)(?:\.([A-Za-z0-9]+))?$/.exec(file.name); let gid=targetId; if(targetId){ if(td&&!td.ged) adoptAsGed(DOCS().find(x=>x.id===targetId)); } else { gid='G'+Date.now().toString(36)+Math.random().toString(36).slice(2,5); gedRows().push({id:gid,niveau:FL.niv[0]||'',corps:'',type:'Plan de repérage',nom:mm[1],phase:'',indice:'0',date:t,statut:'avis',lien:'',liens:[]}); } const g=gedRows().find(x=>x.id===gid), pl=g&&gedPlanOf(g); planFlow(file,gid,pl?pl.id:null); continue; } }
-     const ref=await storeFile(file); const m=/^(.*?)(?:\.([A-Za-z0-9]+))?$/.exec(file.name);
+     const ref=await storeFile(file,!!(targetId&&(DOCS().find(x=>x.id===targetId)||{}).sensible)); const m=/^(.*?)(?:\.([A-Za-z0-9]+))?$/.exec(file.name);
      if(targetId){ const g=gedRows().find(x=>x.id===targetId); if(g){ g.fichier=ref; g.date=g.date||t; } else { const dd=DOCS().find(x=>x.id===targetId); if(dd){ dd.fichier=file.name; dd.taille=file.size; dd.fichierRef=ref; dd.date=dd.date||t; dd.format=dd.format||(m[2]||'').toUpperCase(); } } }
      else { gedRows().push({id:'G'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),niveau:FL.niv[0]||'',corps:'',type:'',nom:m[1],phase:'',indice:'0',date:t,statut:'avis',lien:'',fichier:ref}); }
      n++; }catch(e){ console.error(e); toast(e.message||'Le fichier n’a pas pu être envoyé.'); } }
@@ -24193,10 +24193,12 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
    +'<section class="tf-box">'+'<div class="field"><label>Lot</label><input type="text" data-df="discipline" data-lotpick="1" placeholder="Choisir ou créer un lot" value="'+esc(doc.discipline||'')+'"></div>'+'<div class="field"><label>Émetteur</label><div class="pjdf-v">'+esc(lotSoc(doc.discipline)||'—')+'</div></div><div class="field"><label>Type (code)</label><div class="pjdf-v">'+esc(docCode(doc,(window.PILOTAGE_PROJET||{}).nom||(S.projet&&S.projet.nom)||''))+'</div></div></section>'
    +'<section class="tf-box"><button type="button" class="pjPlan" data-planif="1">'+(window.pjPlanLabel?window.pjPlanLabel('doc',doc.id):'<b>Planifier</b>')+'</button>'+'<div class="field"><label>Durée (jours)</label><input type="number" min="0" step="1" data-df="duree" value="'+esc(doc.duree==null?'':doc.duree)+'"></div><div class="field"><label>Fin prévue</label><div class="pjdf-v">'+esc((()=>{ const e=docFin(doc); return e?frDate(e):'—'; })())+'</div></div>'+f('indice','Indice')+sel('etat','État',Object.keys(DET).map(k=>[k,DET[k]]))+f('phase','Phase')+f('periode','Période')+(doc.planning?'<p class="tf-soon">Le planning est la somme des documents : '+DOCS().filter(q=>!q.planning).length+' ouvrage(s), '+(DOCS().filter(q=>!q.planning).length+1)+' étape(s) (E0 à En).</p>':'')+'</section>'
    +'<section class="tf-box">'+sel('typeStructureId','Type structural',(window.L_typesStructure?window.L_typesStructure():[]).map(t=>{ const dev=(typeof window.beTypeStructureDevNom==='function')?window.beTypeStructureDevNom(t.nom):true; return [t.id,(t.icone?t.icone+' ':'')+t.nom+(dev?'':' (bientôt disponible)'),!dev]; }))+sel('projetMission','Projet',(window.L_projetsMission?window.L_projetsMission():[]).map(p=>[p.nom,p.nom]))+'</section>'
+   +(window.pgAccueilSensHtml?window.pgAccueilSensHtml(doc):'')
    +'<section class="tf-box"><h4 class="tf-t">Pièce jointe · indices</h4>'+histHtml(doc,doc.fichier)+'<button type="button" class="pjd-chg" data-charger="1">⬆ Mettre à jour</button></section>'+linksSec(id)+'</div>');
   const mb=document.getElementById('modalBody'); const bd=mb.querySelector('.modal-date-etat'); if(bd) bd.remove();
   const md=mb.closest('.modal'); if(md) md.classList.add('fiche-wide');
   mb.querySelectorAll('[data-df]').forEach(i=>i.onchange=()=>{ const k=i.dataset.df; doc[k]=i.value.trim?i.value.trim():i.value; if(k==='duree'){ doc.dateFin=docFin(doc)||''; setTimeout(()=>openDocFiche(id),30); } if(k==='docType'){ const q=OUV.find(x=>x.d===doc.docType); doc.ouvrage=q?q.n:''; doc.spec=''; const a=mb.querySelector('#pjdfO'); if(a) a.textContent=doc.ouvrage||'—'; const s=mb.querySelector('#pjdfS'); if(s) s.textContent=''; } try{ persist(); }catch(_){} dbRender(); });
+  const sn0=mb.querySelector('[data-acu-sens]'); if(sn0) sn0.onchange=()=>{ if(window.pgAccueilSensible) window.pgAccueilSensible(doc,sn0.checked,()=>{ try{ dbRender(); }catch(_){} openDocFiche(id); }); };
   const nt=mb.querySelector('[data-nat]'); if(nt) nt.onchange=()=>{ doc.nature=nt.value; try{ persist(); }catch(_){} dbRender(); openDocFiche(id); };
   mb.querySelectorAll('[data-lotpick]').forEach(i=>{ if(window.lotsApi) window.lotsApi.picker(i); let v0=i.value; i.addEventListener('change',()=>{ setTimeout(()=>{ if(i.value!==v0){ doc.discipline=i.value.trim(); try{ persist(); }catch(_){} dbRender(); openDocFiche(doc.id); } },60); }); });
   const chg=mb.querySelector('[data-charger]'); if(chg) chg.onclick=()=>bumpFile(id); const lkb=mb.querySelector('[data-links]'); if(lkb) lkb.onclick=()=>openLinks(id);
@@ -53420,6 +53422,298 @@ td .dimIBl,th .dimIBl{overflow-wrap:normal;max-width:none}
   if(act==='demo_charger') miniConfirm('Ajouter les 7 chantiers de démonstration à ce projet ? Vos données ne sont pas modifiées ; tout est marqué « Démo » et retirable.',async function(){ occupe=true; msg=T('Chargement…'); msgKo=false; rend(); try{ var n=await charger(); msg=n.chantiers||n.taches?(n.chantiers+' '+T('chantier(s),')+' '+n.taches+' '+T('ouvrage(s),')+' '+n.pieces+' '+T('pièce(s),')+' '+n.plans+' '+T('plan(s) ajoutés.')):T('Le jeu de démonstration était déjà présent : rien n’a été ajouté.'); }catch(er){ msg=er.message||String(er); msgKo=true; } occupe=false; rend(); },'Charger','Annuler');
   else miniConfirm('Retirer tout ce qui est marqué « Démo » de ce projet ? Vos données ne sont pas touchées.',function(){ var a=retirer(); msg=a?(a.chantiers+' '+T('chantier(s) et')+' '+a.taches+' '+T('ouvrage(s) retirés.')):''; msgKo=false; rend(); },'Retirer','Annuler');
  },true);
+})();
+</script>
+<style id="acuCss">
+.acuRoot{color:var(--ds-ink,var(--ink,#16232B));font-size:15px;line-height:1.45;max-width:100%;overflow-wrap:anywhere}
+.acuRoot *{box-sizing:border-box}
+.acuRoot h3{margin:0 0 4px;padding-inline-end:46px}
+.acuRoot h4{margin:14px 0 6px;font-size:16px}
+.acuNote{margin:6px 0;color:var(--ds-ink-soft,var(--ink-soft,#5f6a66));font-size:14px}
+.acuProg{display:flex;gap:6px;margin:10px 0 4px}
+.acuProg i{flex:1 1 0;height:10px;border-radius:999px;background:var(--ds-line,#DAD8D1)}
+.acuProg i.on{background:var(--ds-accent,#FFC400)}
+.acuStepT{font-weight:700;margin:2px 0 8px}
+.acuFld{margin:10px 0}
+.acuFld label{display:block;font-weight:600;margin-bottom:4px}
+.acuRoot .acuIn{width:100%;font-size:16px;min-height:44px;padding:9px 10px;border:1.5px solid var(--ds-line,#9a9a9a);border-radius:10px;background:transparent;color:inherit}
+.acuRoot textarea.acuIn{min-height:120px;resize:vertical}
+.acuBox{margin:10px 0;padding:10px 12px;border:1.5px solid var(--ds-line,#DAD8D1);border-radius:14px}
+.acuInfo{margin:8px 0;padding:8px 12px;border:1.5px solid var(--ds-accent,#FFC400);border-radius:12px;font-size:14px}
+.acuWarn{margin:8px 0;padding:8px 12px;border:1.5px solid var(--ds-danger,#B4432D);border-radius:12px;color:var(--ds-danger,#B4432D);font-size:14px}
+.acuOk{margin:8px 0;padding:8px 12px;border:1.5px solid var(--ds-ok,#2f7d4f);border-radius:12px;color:var(--ds-ok,#2f7d4f);font-size:14px}
+.acuOpt{display:flex;gap:10px;align-items:flex-start;min-height:48px;margin:8px 0;padding:10px 12px;border:1.5px solid var(--ds-line,#DAD8D1);border-radius:14px;cursor:pointer}
+.acuOpt.on{border-color:var(--ds-accent,#FFC400);background:var(--ds-accent-soft,rgba(255,196,0,.12))}
+.acuOpt input{width:24px;height:24px;flex:none;margin-top:2px}
+.acuOpt b{display:block}
+.acuOpt small{display:block;color:var(--ds-ink-soft,#5f6a66);font-size:13.5px;margin-top:2px}
+.acuChk{display:flex;gap:10px;align-items:center;min-height:44px}
+.acuChk input{width:24px;height:24px;flex:none}
+.acuRow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 12px;margin:10px 0;align-items:start}
+.acuRow.acuOne{display:flex;justify-content:flex-end}
+@media (max-width:640px){.acuRow{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:360px){.acuRow{grid-template-columns:minmax(0,1fr)}}
+.acuBw{display:flex;align-items:center;gap:8px;min-height:48px;min-width:0}
+.acuBw .acuBl{font-weight:600;font-size:14.5px;line-height:1.2;min-width:0}
+.acuRoot button.acuIcB{display:inline-flex;align-items:center;justify-content:center;flex:none;width:48px;height:48px;min-width:48px;padding:0;border:2px solid var(--ds-accent,#FFC400);border-radius:14px;background:transparent;color:inherit;cursor:pointer}
+.acuRoot button.acuIcB:hover,.acuRoot button.acuIcB:focus-visible{background:var(--ds-accent-soft,#FFE9A3);color:#000}
+.acuRoot button.acuIcB:disabled{opacity:.4;cursor:not-allowed}
+.acuPri button.acuIcB{background:var(--ds-accent,#FFC400);color:#000}
+.acuRoot button:focus-visible,.acuRoot input:focus-visible,.acuRoot textarea:focus-visible,.acuRoot select:focus-visible{outline:3px solid var(--ds-focus,#16232B);outline-offset:2px}
+.acuDrop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:120px;margin:10px 0;padding:14px;border:2px dashed var(--ds-accent,#FFC400);border-radius:16px;text-align:center}
+.acuDrop.over{background:var(--ds-accent-soft,rgba(255,196,0,.15))}
+.acuList{display:flex;flex-direction:column;gap:8px;margin:8px 0}
+.acuIt{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:8px 10px;border:1.5px solid var(--ds-line,#DAD8D1);border-radius:12px}
+.acuIt b{flex:1 1 160px;min-width:0}
+.acuIt select{min-height:44px;font-size:15px;max-width:100%}
+.acuIt.sens{border-color:var(--ds-danger,#B4432D)}
+.acuChip{display:inline-block;padding:2px 10px;border:1.5px solid var(--ds-line,#9a9a9a);border-radius:999px;font-size:13px}
+.acuChip.sens{border-color:var(--ds-danger,#B4432D);color:var(--ds-danger,#B4432D);font-weight:600}
+.acuActions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}
+@media (max-width:640px){.acuActions{grid-template-columns:minmax(0,1fr)}}
+.acuAct{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;padding:10px}
+.acuSensBox{margin:6px 0}
+</style>
+<script id="accueilClientJs">
+(function(){
+ 'use strict';
+ var G=window;
+ var lang=function(){ try{ return (G.dimLang&&G.dimLang())||'fr'; }catch(_){ return 'fr'; } };
+ var L=function(fr,en){ return lang()==='en'?en:fr; };
+ var esc=function(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
+ var IC={upload:'<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v4h16v-4"/>',cam:'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',back:'<path d="M15 5l-7 7 7 7"/>',next:'<path d="M9 5l7 7-7 7"/>',close:'<path d="M6 6l12 12M18 6L6 18"/>',user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',doc:'<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',plus:'<path d="M12 5v14M5 12h14"/>',spark:'<path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>',euro:'<path d="M17 6a6 6 0 1 0 0 12M4 10h9M4 14h9"/>',help:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01"/>',lock:'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'};
+ var svg=function(k,s){ return '<svg viewBox="0 0 24 24" width="'+(s||26)+'" height="'+(s||26)+'" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+(IC[k]||IC.doc)+'</svg>'; };
+ function btn(ic,label,act,o){ o=o||{}; return '<span class="acuBw'+(o.primary?' acuPri':'')+'"><button type="button" class="acuIcB" aria-label="'+esc(label)+'" title="'+esc(label)+'" data-acu="'+esc(act)+'"'+(o.i!=null?' data-i="'+esc(o.i)+'"':'')+(o.disabled?' disabled':'')+'>'+svg(ic)+'</button><span class="acuBl">'+esc(label)+'</span></span>'; }
+ function row(items,one){ return '<div class="acuRow'+(one?' acuOne':'')+'">'+items.join('')+'</div>'; }
+ var S=function(){ try{ return (typeof state!=='undefined')?state:G.state; }catch(_){ return G.state; } };
+ var save=function(){ try{ persist(); }catch(_){ } };
+ var toast=function(m){ try{ clipToast(m); }catch(_){ } };
+ var superAdmin=function(){ var p=G.PILOTAGE_PROJET; return !!(p&&p.global===true); };
+ var today=function(){ try{ return todayISO(); }catch(_){ return new Date().toISOString().slice(0,10); } };
+ var rnd=function(){ return Math.random().toString(36).slice(2,7); };
+ function A(){ var s=S(); if(!s.accueil) s.accueil={client:{email:'',nom:'',societe:''},consent:null,gestion:null,gestionDate:null,ms:{etat:null,compte:'',creer:false,licence:false,droit:false,note:''},projetId:null,invitation:null,docs:[],termine:false,bienvenueVue:false,journal:[]}; return s.accueil; }
+ function jr(action,extra){ var a=A(); a.journal=a.journal||[]; a.journal.push({t:new Date().toISOString(),a:action,par:(G.PILOTAGE_USER&&G.PILOTAGE_USER.id)||'local',x:extra||''}); if(a.journal.length>200) a.journal=a.journal.slice(-200); }
+ /* ---------- brouillon de l'accueil (avant l'ouverture de l'espace : sur l'appareil de l'administrateur seulement) ---------- */
+ var DK='acu_draft';
+ function dGet(){ try{ return JSON.parse(localStorage.getItem(DK)||'null'); }catch(_){ return null; } }
+ function dSet(d){ try{ if(d) localStorage.setItem(DK,JSON.stringify(d)); else localStorage.removeItem(DK); }catch(_){ } }
+ function blank(){ return {step:1,client:{email:'',nom:'',societe:''},consent:false,gestion:null,ms:{etat:null,compte:'',creer:false,licence:false,droit:false,note:''},projetNom:'',message:'',projetId:null,done:false,existant:false,existantOk:false}; }
+ /* ---------- stockage local des documents sensibles : jamais envoyés ---------- */
+ var IDB='acu_local', IDBS='f';
+ function idb(){ return new Promise(function(res,rej){ try{ var r=indexedDB.open(IDB,1); r.onupgradeneeded=function(){ r.result.createObjectStore(IDBS); }; r.onsuccess=function(){ res(r.result); }; r.onerror=function(){ rej(r.error); }; }catch(e){ rej(e); } }); }
+ var MEM={};
+ async function localPut(file){ var id='loc-'+Date.now().toString(36)+rnd(); MEM[id]=file; try{ var db=await idb(); await new Promise(function(res,rej){ var tx=db.transaction(IDBS,'readwrite'); tx.objectStore(IDBS).put(file,id); tx.oncomplete=res; tx.onerror=function(){ rej(tx.error); }; }); }catch(_){ } return {id:id,local:true,name:file.name,type:file.type||'',size:file.size}; }
+ async function localGet(id){ if(MEM[id]) return MEM[id]; try{ var db=await idb(); return await new Promise(function(res){ var q=db.transaction(IDBS).objectStore(IDBS).get(id); q.onsuccess=function(){ res(q.result||null); }; q.onerror=function(){ res(null); }; }); }catch(_){ return null; } }
+ G.pgAccueilLocalPut=localPut;
+ function wrapBlobs(){ var B=G.PILOTAGE_BLOBS; if(!B||B.__acu) return; var f=B.fetch; B.fetch=async function(id){ if(String(id).indexOf('loc-')===0){ var b=await localGet(id); if(!b) return {ok:false}; return {ok:true,blob:async function(){ return b; }}; } return f.apply(B,arguments); }; var u=B.upload; B.upload=function(b){ return u.apply(B,arguments); }; B.__acu=true; }
+ (function tw(n){ wrapBlobs(); if(!(G.PILOTAGE_BLOBS&&G.PILOTAGE_BLOBS.__acu)&&n<40) setTimeout(function(){ tw(n+1); },1500); })(0);
+ /* ---------- classement automatique ---------- */
+ var TYPES=[['Plan','Plan'],['Devis','Devis'],['Planning','Planning'],['Document administratif','Document administratif'],['Autre','Autre']];
+ var TYPES_EN={'Plan':'Drawing','Devis':'Quote','Planning':'Schedule','Document administratif':'Administrative document','Autre':'Other'};
+ function typeAuto(name){ var n=String(name||'').toLowerCase(); if(/devis|bpu|dpgf|offre|quote|estimat/.test(n)) return 'Devis'; if(/planning|gantt|calendrier|\.mpp$|schedule/.test(n)) return 'Planning'; if(/kbis|attestation|assurance|urssaf|contrat|rib|statut|facture|cni|identit|admin/.test(n)) return 'Document administratif'; if(/plan|\.dwg$|\.dxf$|\.rvt$|\.ifc$|archi|coupe|facade|fa[cç]ade/.test(n)) return 'Plan'; return 'Autre'; }
+ function tLbl(t){ return lang()==='en'?(TYPES_EN[t]||t):t; }
+ function docs(){ var s=S(); s.documents=s.documents||[]; return s.documents; }
+ async function addFile(file,sensible,type){
+  var ref; if(sensible) ref=await localPut(file); else { if(G.pjStoreFile) ref=await G.pjStoreFile(file); else throw new Error(L('Stockage indisponible','Storage unavailable')); }
+  var m=/\.([A-Za-z0-9]+)$/.exec(file.name), ty=type||typeAuto(file.name), id=(typeof uid==='function')?uid('D'):('D'+Date.now().toString(36)+rnd());
+  var d={id:id,docType:ty,nature:ty==='Plan'?'graphique':(ty==='Document administratif'?'administratif':'technique'),ouvrageTaskId:null,discipline:'',niveau:'',numero:'',indice:'0',format:(m?m[1].toUpperCase():''),etat:'emis',fichier:file.name,taille:file.size,fichierRef:ref,nom:file.name.replace(/\.[A-Za-z0-9]+$/,''),date:today(),origine:'accueil',sensible:!!sensible};
+  docs().unshift(d); var a=A(); a.docs=a.docs||[]; a.docs.push(id); jr('document_recu',(sensible?'sensible':ty)); save(); try{ if(G.pjDbRefresh) G.pjDbRefresh(); }catch(_){ } return d;
+ }
+ /* case « Document sensible » de la fiche d'un document */
+ G.pgAccueilSensHtml=function(doc){ try{ return '<section class="tf-box acuSensBox"><label class="acuChk"><input type="checkbox" data-acu-sens="1"'+(doc.sensible?' checked':'')+'> <b>'+esc(L('Document sensible','Sensitive document'))+'</b></label><div class="'+(doc.sensible?'acuWarn':'acuNote')+'">'+esc(doc.sensible?L('Ce fichier reste sur cet appareil. Il n’est jamais envoyé ni conservé par Been11, ni sur l’hébergement géré.','This file stays on this device. It is never sent to or kept by Been11, nor on the managed hosting.'):L('Cochez pour que le fichier ne soit jamais envoyé ni conservé par Been11.','Tick so the file is never sent to or kept by Been11.'))+'</div></section>'; }catch(_){ return ''; } };
+ G.pgAccueilSensible=async function(doc,on,after){
+  try{
+   if(on){ var ref=doc.fichierRef;
+    if(ref&&!ref.local){ var blob=null; try{ if(ref.data) blob=await (await fetch(ref.data)).blob(); else if(ref.id&&G.PILOTAGE_BLOBS){ var r=await G.PILOTAGE_BLOBS.fetch(ref.id); if(r&&r.ok) blob=await r.blob(); } }catch(_){ blob=null; }
+     if(!blob){ toast(L('Fichier introuvable : il n’a pas pu être gardé sur l’appareil.','File not found: it could not be kept on the device.')); if(after) after(); return; }
+     var f=new File([blob],doc.fichier||'document',{type:blob.type||ref.type||''}); doc.fichierRef=await localPut(f);
+     toast(L('Fichier gardé sur cet appareil. Une copie déjà envoyée avant peut subsister sur le serveur : à faire retirer par l’administrateur.','File kept on this device. A copy sent earlier may remain on the server: ask the administrator to remove it.')); }
+    doc.sensible=true; jr('document_sensible','on'); }
+   else { doc.sensible=false; jr('document_sensible','off'); toast(L('Le fichier reste sur cet appareil. Pour le partager, touchez « Mettre à jour ».','The file stays on this device. To share it, tap “Update”.')); }
+   save();
+  }catch(e){ console.error(e); }
+  if(after) after();
+ };
+ /* ---------- écran principal ---------- */
+ var D=null, ST={busy:false,err:'',ok:'',existants:null,recus:[]};
+ function open(){
+  if(lang()==='ar'){ openModal('<button class="close-x" onclick="closeModal()" aria-label="Fermer" title="Fermer">×</button><div class="acuRoot"><h3>'+esc(L('Accueillir un client','Welcome a client'))+'</h3><p class="acuNote" style="font:700 22px/1.3 system-ui;text-align:center;margin:30px 0">Bientôt disponible — قريبًا</p></div>'); return; }
+  if(!superAdmin()){ toast(L('Réservé à l’administrateur.','Reserved for the administrator.')); return; }
+  var d0=dGet(); ST.err=''; ST.ok='';
+  if(d0&&!d0.done&&(d0.client&&d0.client.email||d0.projetId)){ D=d0; D.reprise=true; D.reprisOk=false; } else { D=blank(); D.reprise=false; }
+  draw();
+ }
+ function save2(){ dSet(D); }
+ function prog(n){ return '<div class="acuProg" role="progressbar" aria-valuemin="1" aria-valuemax="3" aria-valuenow="'+n+'" aria-label="'+esc(L('Étape '+n+' sur 3','Step '+n+' of 3'))+'">'+[1,2,3].map(function(i){ return '<i class="'+(i<=n?'on':'')+'"></i>'; }).join('')+'</div>'; }
+ function head(n,t){ return '<button class="close-x" onclick="closeModal()" aria-label="'+esc(L('Fermer','Close'))+'" title="'+esc(L('Fermer','Close'))+'">×</button><div class="acuRoot" data-acu-root="1"><h3>'+esc(L('Accueillir un client','Welcome a client'))+'</h3>'+prog(n)+'<div class="acuStepT">'+esc(L('Étape '+n+' sur 3','Step '+n+' of 3')+' · '+t)+'</div>'; }
+ function msgs(){ return (ST.err?'<div class="acuWarn" role="alert">'+esc(ST.err)+'</div>':'')+(ST.ok?'<div class="acuOk" role="status">'+esc(ST.ok)+'</div>':''); }
+ function draw(){
+  var h;
+  if(D.reprise&&!D.reprisOk){ h='<button class="close-x" onclick="closeModal()" aria-label="'+esc(L('Fermer','Close'))+'">×</button><div class="acuRoot" data-acu-root="1"><h3>'+esc(L('Accueillir un client','Welcome a client'))+'</h3><div class="acuInfo">'+esc(L('Un accueil est en cours pour ','A welcome is in progress for ')+(D.client.email||D.projetNom||'?')+L(' (étape '+D.step+' sur 3). Voulez-vous le reprendre ?',' (step '+D.step+' of 3). Do you want to resume it?'))+'</div>'+row([btn('next',L('Reprendre','Resume'),'reprendre',{primary:1}),btn('plus',L('Nouvel accueil','New welcome'),'nouveau')])+'</div>'; }
+  else if(D.done) h=hDone();
+  else if(D.step===1) h=h1(); else if(D.step===2) h=h2(); else h=h3();
+  openModal(h);
+ }
+ /* ÉTAPE 1 : e-mail du client et consentement */
+ function h1(){
+  var c=D.client;
+  return head(1,L('Le client','The client'))+msgs()
+   +'<div class="acuFld"><label for="acuE">'+esc(L('Adresse e-mail du client','Client e-mail address'))+' *</label><input id="acuE" class="acuIn" type="email" inputmode="email" autocomplete="off" data-acu-f="email" value="'+esc(c.email)+'"></div>'
+   +'<div class="acuFld"><label for="acuN">'+esc(L('Nom (facultatif)','Name (optional)'))+'</label><input id="acuN" class="acuIn" type="text" data-acu-f="nom" value="'+esc(c.nom)+'"></div>'
+   +'<div class="acuFld"><label for="acuS">'+esc(L('Société (facultatif)','Company (optional)'))+'</label><input id="acuS" class="acuIn" type="text" data-acu-f="societe" value="'+esc(c.societe)+'"></div>'
+   +'<div class="acuBox"><b>'+esc(L('Vos données personnelles','Personal data'))+'</b>'
+   +'<p class="acuNote">'+esc(L('Pourquoi : créer votre compte et votre espace de travail, vous envoyer l’invitation et recevoir vos documents.','Why: to create your account and workspace, send you the invitation and receive your documents.'))+'</p>'
+   +'<p class="acuNote">'+esc(L('Combien de temps : tant que votre espace existe. Vous pouvez demander l’effacement à tout moment.','How long: as long as your workspace exists. You can ask for erasure at any time.'))+'</p>'
+   +'<p class="acuNote">'+esc(L('Qui voit quoi : votre adresse et votre nom sont vus par l’administrateur qui vous accueille. Vos documents sont dans votre espace ; ce que Been11 peut voir dépend du choix de gestion de vos données (étape 2). Les documents sensibles ne sont jamais conservés par Been11. Rien n’est envoyé à d’autres services.','Who sees what: your address and name are seen by the administrator welcoming you. Your documents are in your workspace; what Been11 can see depends on the data management choice (step 2). Sensitive documents are never kept by Been11. Nothing is sent to other services.'))+'</p>'
+   +'<label class="acuChk"><input type="checkbox" data-acu-f="consent"'+(D.consent?' checked':'')+'> <span>'+esc(L('Le client a été informé et accepte ces conditions.','The client has been informed and accepts these conditions.'))+'</span></label></div>'
+   +row([btn('next',L('Suivant','Next'),'s1',{primary:1})],1)+'</div>';
+ }
+ /* ÉTAPE 2 : ouverture du compte et choix de gestion */
+ function ms(){ var m=D.ms;
+  return '<div class="acuBox"><b>'+esc(L('Compte Microsoft professionnel','Professional Microsoft account'))+'</b>'
+   +'<p class="acuNote">'+esc(L('Pour que le client garde lui-même ses données, un compte Microsoft professionnel sera utile plus tard. Aucune connexion n’est faite ici : c’est une liste de contrôle pour l’administrateur.','So the client keeps his own data, a professional Microsoft account will be useful later. No connection is made here: this is a checklist for the administrator.'))+'</p>'
+   +'<label class="acuOpt'+(m.etat==='existe'?' on':'')+'"><input type="radio" name="acuMs" data-acu-ms="existe"'+(m.etat==='existe'?' checked':'')+'><span><b>'+esc(L('Le client en a un','The client has one'))+'</b></span></label>'
+   +'<label class="acuOpt'+(m.etat==='a_creer'?' on':'')+'"><input type="radio" name="acuMs" data-acu-ms="a_creer"'+(m.etat==='a_creer'?' checked':'')+'><span><b>'+esc(L('Il faut lui en créer un','One must be created for him'))+'</b></span></label>'
+   +(m.etat==='a_creer'?'<label class="acuChk"><input type="checkbox" data-acu-mc="creer"'+(m.creer?' checked':'')+'> <span>'+esc(L('À créer par Been11 : compte créé','To be created by Been11: account created'))+'</span></label><label class="acuChk"><input type="checkbox" data-acu-mc="licence"'+(m.licence?' checked':'')+'> <span>'+esc(L('Licence attribuée','Licence assigned'))+'</span></label><label class="acuChk"><input type="checkbox" data-acu-mc="droit"'+(m.droit?' checked':'')+'> <span>'+esc(L('Le client est propriétaire de son compte','The client owns his account'))+'</span></label>':'')
+   +(m.etat?'<div class="acuFld"><label for="acuMc">'+esc(L('Adresse du compte (jamais de mot de passe)','Account address (never a password)'))+'</label><input id="acuMc" class="acuIn" type="text" autocomplete="off" data-acu-mt="compte" value="'+esc(m.compte)+'"><label for="acuMn" style="margin-top:8px">'+esc(L('Note','Note'))+'</label><input id="acuMn" class="acuIn" type="text" data-acu-mt="note" value="'+esc(m.note)+'"></div>':'')+'</div>';
+ }
+ function gestionBox(){
+  var g=D.gestion;
+  return '<div class="acuBox"><b>'+esc(L('Où sont gardées les données du client ?','Where is the client’s data kept?'))+'</b>'
+   +'<label class="acuOpt'+(g==='moi'?' on':'')+'"><input type="radio" name="acuG" data-acu-g="moi"'+(g==='moi'?' checked':'')+'><span><b>'+esc(L('Mes données restent chez moi (mon espace)','My data stays with me (my workspace)'))+'</b><small>'+esc(L('Le client garde la main sur ses données. Been11 n’y accède pas et ne les stocke pas pour lui : il ne voit que ce que le client lui montre.','The client keeps control of his data. Been11 does not access or store it for him: it only sees what the client shows.'))+'</small></span></label>'
+   +'<label class="acuOpt'+(g==='been11'?' on':'')+'"><input type="radio" name="acuG" data-acu-g="been11"'+(g==='been11'?' checked':'')+'><span><b>'+esc(L('Been11 héberge et gère mes données (je lui fais confiance)','Been11 hosts and manages my data (I trust it)'))+'</b><small>'+esc(L('Been11 garde, sauvegarde et peut consulter les données pour les gérer et aider. Les documents marqués « sensibles » ne sont jamais gérés ni stockés par Been11.','Been11 keeps, backs up and may view the data to manage it and help. Documents marked “sensitive” are never managed or stored by Been11.'))+'</small></span></label>'
+   +'<p class="acuNote">'+esc(L('Vous pourrez changer ce choix plus tard.','You can change this choice later.'))+'</p></div>';
+ }
+ function defMsg(){ var nm=D.client.nom||'', e=D.client.email; return L('Bonjour'+(nm?' '+nm:'')+',\n\nJe vous ouvre votre espace de travail Been11. Vous allez recevoir un e-mail d’invitation à l’adresse '+e+' : cliquez sur le lien, puis choisissez votre mot de passe.\n\nEnsuite, déposez vos documents (plans, devis, plannings, documents administratifs) : ce sera très simple, je vous guide.\n\nÀ très vite.','Hello'+(nm?' '+nm:'')+',\n\nI am opening your Been11 workspace. You will receive an invitation e-mail at '+e+': click the link, then choose your password.\n\nThen drop your documents (drawings, quotes, schedules, administrative documents): it is very simple, I will guide you.\n\nSee you soon.'); }
+ function h2(){
+  if(!D.projetNom) D.projetNom=(D.client.societe||D.client.nom||D.client.email.split('@')[0]||'Client');
+  if(!D.message) D.message=defMsg();
+  var ex=D.existant?'<div class="acuInfo" role="status">'+esc(L('Un compte existe déjà avec cette adresse. Aucune invitation ne sera envoyée : le client sera ajouté à son nouvel espace avec son compte actuel.','An account already exists with this address. No invitation will be sent: the client will be added to the new workspace with his current account.'))+'</div>':'';
+  return head(2,L('Ouverture du compte','Opening the account'))+msgs()+ex
+   +'<div class="acuFld"><label for="acuP">'+esc(L('Nom de l’espace de travail du client','Client workspace name'))+'</label><input id="acuP" class="acuIn" type="text" data-acu-f="projetNom" value="'+esc(D.projetNom)+'"></div>'
+   +'<p class="acuNote">'+esc(L('Le client sera administrateur de son espace. L’invitation part par le service d’invitation existant.','The client will be administrator of his workspace. The invitation is sent through the existing invitation service.'))+'</p>'
+   +gestionBox()+ms()
+   +'<div class="acuFld"><label for="acuM">'+esc(L('Message d’accueil (modifiable)','Welcome message (editable)'))+'</label><textarea id="acuM" class="acuIn" data-acu-f="message">'+esc(D.message)+'</textarea><p class="acuNote">'+esc(L('L’e-mail d’invitation officiel part automatiquement. Ce message personnel est à copier et à envoyer au client par votre messagerie.','The official invitation e-mail is sent automatically. This personal message is to be copied and sent to the client with your own mail.'))+'</p></div>'
+   +row([btn('back',L('Retour','Back'),'b2'),btn('copy',L('Copier le message','Copy message'),'copier'),btn('user',D.existant?L('Ajouter à l’espace','Add to workspace'):L('Ouvrir le compte','Open the account'),'s2',{primary:1,disabled:ST.busy||!!D.compteOuvert})])+'</div>';
+ }
+ /* ÉTAPE 3 : dépôt guidé */
+ function h3(){
+  var here=G.PILOTAGE_PROJET&&D.projetId&&G.PILOTAGE_PROJET.id===D.projetId, a=here?A():null;
+  var h=head(3,L('Dépôt des documents','Document drop'))+msgs();
+  if(!here){ return h+'<div class="acuInfo">'+esc(L('L’espace du client est ouvert. Pour y déposer ses documents, il faut d’abord l’ouvrir.','The client workspace is open. To drop his documents, open it first.'))+'</div>'+row([btn('back',L('Retour','Back'),'b3'),btn('next',L('Ouvrir l’espace du client','Open client workspace'),'ouvrir',{primary:1})])+'</div>'; }
+  if(!a.gestion&&D.gestion){ a.gestion=D.gestion; a.gestionDate=today(); a.ms=Object.assign({},D.ms); a.client=Object.assign({},D.client); a.consent={ok:true,date:today()}; a.projetId=D.projetId; a.invitation=a.invitation||{date:today(),email:D.client.email,existant:!!D.existantOk}; jr('consentement_recu'); jr('compte_ouvert',D.existantOk?'existant':'invitation'); jr('gestion_choisie',D.gestion); save(); }
+  var recus=ST.recus;
+  h+='<p class="acuNote">'+esc(L('Plans, devis, plannings, documents administratifs… Déposez ce que vous avez : le classement est automatique, rien ne bloque.','Drawings, quotes, schedules, administrative documents… Drop what you have: sorting is automatic, nothing blocks.'))+'</p>'
+   +'<label class="acuChk"><input type="checkbox" data-acu-sens-new="1"'+(ST.sensNew?' checked':'')+'> <b>'+esc(L('Ces documents sont sensibles','These documents are sensitive'))+'</b></label>'
+   +'<div class="'+(ST.sensNew?'acuWarn':'acuNote')+'" id="acuSensMsg">'+esc(ST.sensNew?L('Ils restent sur cet appareil. Ils ne sont jamais envoyés ni conservés par Been11, ni sur l’hébergement géré.','They stay on this device. They are never sent to or kept by Been11, nor on the managed hosting.'):L('Cochez cette case avant de déposer des documents confidentiels.','Tick this box before dropping confidential documents.'))+'</div>'
+   +'<div class="acuDrop" id="acuDrop" tabindex="0"><b>'+esc(L('Glissez vos fichiers ici','Drag your files here'))+'</b><span class="acuNote">'+esc(L('ou choisissez-les sur l’appareil, ou prenez une photo','or pick them on the device, or take a photo'))+'</span></div>'
+   +row([btn('upload',L('Depuis l’appareil','From this device'),'pick'),btn('cam',L('Prendre une photo','Take a photo'),'photo')])
+   +'<input type="file" id="acuF" multiple hidden accept=".pdf,.png,.jpg,.jpeg,.webp,.heic,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.dwg,.dxf,.ifc,.zip,.txt,.csv,application/pdf,image/*"><input type="file" id="acuC" hidden accept="image/*" capture="environment">'
+   +'<h4>'+esc(L('Documents reçus','Documents received'))+' ('+recus.length+')</h4>';
+  if(!recus.length) h+='<p class="acuNote">'+esc(L('Aucun document pour l’instant. Vous pouvez aussi terminer sans document : tout reste possible plus tard.','No document yet. You can also finish without documents: everything stays possible later.'))+'</p>';
+  else { h+='<div class="acuList">'+recus.map(function(r,i){ var d=docs().find(function(x){ return x.id===r.id; }); return '<div class="acuIt'+(r.sensible?' sens':'')+'"><b>'+esc(r.nom)+'</b>'+(r.err?'<span class="acuChip sens">'+esc(L('non reçu : réessayer','not received: retry'))+'</span>':'<select data-acu-ty="'+esc(r.id)+'" aria-label="'+esc(L('Type','Type'))+'">'+TYPES.map(function(t){ return '<option value="'+esc(t[0])+'"'+(d&&d.docType===t[0]?' selected':'')+'>'+esc(tLbl(t[0]))+'</option>'; }).join('')+'</select>')+(r.sensible?'<span class="acuChip sens">'+esc(L('Sensible · reste sur cet appareil','Sensitive · stays on this device'))+'</span>':'')+'</div>'; }).join('')+'</div>';
+   var by={}; recus.forEach(function(r){ if(r.err) return; var d=docs().find(function(x){ return x.id===r.id; }); var k=r.sensible?'sensible':(d?d.docType:'Autre'); by[k]=(by[k]||0)+1; });
+   h+='<div class="acuInfo">'+esc(L('Résumé : ','Summary: ')+Object.keys(by).map(function(k){ return by[k]+' '+(k==='sensible'?L('sensible(s)','sensitive'):tLbl(k)); }).join(' · '))+'</div>'; }
+  return h+row([btn('back',L('Retour','Back'),'b3'),btn('check',L('Terminer','Finish'),'fin',{primary:1})])+'</div>';
+ }
+ function hDone(){
+  return '<button class="close-x" onclick="closeModal()" aria-label="'+esc(L('Fermer','Close'))+'">×</button><div class="acuRoot" data-acu-root="1"><h3>'+esc(L('Accueil terminé','Welcome completed'))+'</h3>'+prog(3)+'<div class="acuOk">'+esc(L('L’espace du client est prêt. Documents reçus : ','The client workspace is ready. Documents received: ')+ST.recus.filter(function(r){ return !r.err; }).length)+'</div>'
+   +'<p class="acuNote">'+esc(L('À l’arrivée du client, un écran de bienvenue lui proposera ses premières actions.','When the client arrives, a welcome screen will offer him his first actions.'))+'</p>'+row([btn('check',L('Fermer','Close'),'fermer',{primary:1})],1)+'</div>';
+ }
+ /* ---------- accès au serveur existant ---------- */
+ async function adm(b){ if(!G.PILOTAGE_ADM) throw new Error(L('Service d’administration indisponible.','Administration service unavailable.')); return G.PILOTAGE_ADM(b); }
+ async function checkExistant(){ ST.existants=null; try{ var r=await adm({action:'list'}); var em=String(D.client.email).toLowerCase(); D.existant=!!(r&&r.users&&r.users.some(function(u){ return String(u.email||'').toLowerCase()===em; })); }catch(_){ D.existant=false; } }
+ function idFrom(nom){ return (String(nom).toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^A-Z0-9]/g,'').slice(0,12)||'CLIENT')+rnd().toUpperCase().slice(0,3); }
+ async function ouvrirCompte(){
+  ST.busy=true; ST.err=''; ST.ok=''; draw();
+  try{
+   var id=D.projetId;
+   if(!id){ id=idFrom(D.projetNom); await adm({action:'p_projet_create',id:id,nom:D.projetNom}); D.projetId=id; save2(); }
+   var r=await adm({action:'p_create',projet:id,nom:D.client.nom||'',email:D.client.email,invite:true,redirectTo:location.origin+location.pathname,role:'admin',fonctions:{}});
+   D.existantOk=!!r.existant; D.invite=!!r.invitation; D.compteOuvert=true; D.step=3; save2();
+   ST.ok=r.existant?L('Compte existant ajouté à l’espace. Aucun e-mail envoyé.','Existing account added to the workspace. No e-mail sent.'):L('Compte ouvert : l’invitation est partie par e-mail.','Account opened: the invitation was sent by e-mail.');
+  }catch(e){ ST.err=L('Échec : ','Failed: ')+(e&&e.message||e); }
+  ST.busy=false; draw();
+ }
+ function lire(){ var root=document.querySelector('[data-acu-root]'); if(!root) return; root.querySelectorAll('[data-acu-f]').forEach(function(el){ var k=el.dataset.acuF; if(k==='consent') D.consent=el.checked; else if(k==='email'||k==='nom'||k==='societe') D.client[k]=el.value.trim(); else D[k]=el.value; }); root.querySelectorAll('[data-acu-mt]').forEach(function(el){ D.ms[el.dataset.acuMt]=el.value.trim(); }); }
+ var okMail=function(e){ return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e); };
+ async function recevoir(files){
+  var sens=!!ST.sensNew; var list=Array.prototype.slice.call(files||[]);
+  for(var i=0;i<list.length;i++){ var f=list[i]; try{ var d=await addFile(f,sens); ST.recus.push({id:d.id,nom:f.name,sensible:sens}); }catch(e){ console.error(e); ST.recus.push({id:'x'+rnd(),nom:f.name,sensible:sens,err:true}); } }
+  if(list.length) draw();
+ }
+ /* ---------- événements ---------- */
+ document.addEventListener('click',function(e){
+  var b=e.target.closest&&e.target.closest('[data-acu]'); if(!b||!b.closest('.acuRoot')) return; var act=b.dataset.acu; if(b.disabled) return;
+  if(act==='reprendre'){ D.reprisOk=true; draw(); return; }
+  if(act==='nouveau'){ dSet(null); D=blank(); D.reprisOk=true; draw(); return; }
+  if(act==='fermer'){ closeModal(); return; }
+  lire();
+  if(act==='s1'){ if(!okMail(D.client.email)){ ST.err=L('Saisissez une adresse e-mail valide.','Enter a valid e-mail address.'); draw(); return; } if(!D.consent){ ST.err=L('Le consentement du client est nécessaire pour continuer.','The client’s consent is required to continue.'); draw(); return; } ST.err=''; D.step=2; D.reprisOk=true; save2(); checkExistant().then(function(){ save2(); draw(); }); return; }
+  if(act==='b2'){ D.step=1; save2(); draw(); return; }
+  if(act==='copier'){ try{ navigator.clipboard.writeText(D.message); toast(L('Message copié.','Message copied.')); }catch(_){ toast(L('Copie impossible : sélectionnez le texte.','Copy failed: select the text.')); } return; }
+  if(act==='s2'){ if(!D.gestion){ ST.err=L('Choisissez où sont gardées les données du client.','Choose where the client’s data is kept.'); draw(); return; } if(!D.projetNom.trim()){ ST.err=L('Donnez un nom à l’espace.','Name the workspace.'); draw(); return; } save2(); ouvrirCompte(); return; }
+  if(act==='b3'){ D.step=2; save2(); draw(); return; }
+  if(act==='ouvrir'){ save2(); try{ localStorage.setItem('acu_reprise',JSON.stringify({pid:D.projetId})); }catch(_){ } if(G.pilotageSwitchProjet) G.pilotageSwitchProjet(D.projetId); return; }
+  if(act==='pick'){ var f=document.getElementById('acuF'); if(f) f.click(); return; }
+  if(act==='photo'){ var c=document.getElementById('acuC'); if(c) c.click(); return; }
+  if(act==='fin'){ var a=A(); a.termine=true; a.gestion=a.gestion||D.gestion; jr('accueil_termine'); save(); D.done=true; dSet(null); try{ localStorage.removeItem('acu_reprise'); }catch(_){ } draw(); return; }
+ });
+ document.addEventListener('change',function(e){
+  var t=e.target; if(!t||!t.closest||!t.closest('.acuRoot')) return;
+  if(t.dataset.acuG){ lire(); D.gestion=t.dataset.acuG; save2(); if(G.PILOTAGE_PROJET&&D.projetId&&G.PILOTAGE_PROJET.id===D.projetId){ var a=A(); a.gestion=D.gestion; a.gestionDate=today(); jr('gestion_choisie',D.gestion); save(); } draw(); return; }
+  if(t.dataset.acuMs){ lire(); D.ms.etat=t.dataset.acuMs; save2(); draw(); return; }
+  if(t.dataset.acuMc){ D.ms[t.dataset.acuMc]=t.checked; save2(); return; }
+  if(t.dataset.acuMt){ D.ms[t.dataset.acuMt]=t.value.trim(); save2(); return; }
+  if(t.dataset.acuF){ lire(); save2(); return; }
+  if(t.dataset.acuSensNew){ ST.sensNew=t.checked; draw(); return; }
+  if(t.dataset.acuTy){ var d=docs().find(function(x){ return x.id===t.dataset.acuTy; }); if(d){ d.docType=t.value; d.nature=t.value==='Plan'?'graphique':(t.value==='Document administratif'?'administratif':'technique'); save(); } return; }
+  if(t.id==='acuF'||t.id==='acuC'){ recevoir(t.files); t.value=''; return; }
+ });
+ document.addEventListener('dragover',function(e){ var z=e.target.closest&&e.target.closest('#acuDrop'); if(!z) return; e.preventDefault(); z.classList.add('over'); });
+ document.addEventListener('dragleave',function(e){ var z=e.target.closest&&e.target.closest('#acuDrop'); if(z) z.classList.remove('over'); });
+ document.addEventListener('drop',function(e){ var z=e.target.closest&&e.target.closest('#acuDrop'); if(!z) return; e.preventDefault(); z.classList.remove('over'); recevoir(e.dataTransfer&&e.dataTransfer.files); });
+ /* ---------- écran de bienvenue du client ---------- */
+ function bienvenue(){
+  var a=A(); if(a.bienvenueVue) return;
+  var nm=(G.PILOTAGE_USER&&G.PILOTAGE_USER.nom)||'';
+  openModal('<button class="close-x" onclick="closeModal()" aria-label="'+esc(L('Fermer','Close'))+'">×</button><div class="acuRoot"><h3>'+esc(L('Bienvenue','Welcome'))+(nm?' '+esc(nm):'')+'</h3><p class="acuNote">'+esc(L('Votre espace est prêt. Par quoi voulez-vous commencer ?','Your workspace is ready. Where do you want to start?'))+'</p>'
+   +'<div class="acuActions"><div class="acuAct">'+btn('plus',L('Ajouter un chantier','Add a site'),'w_chantier')+'</div><div class="acuAct">'+btn('spark',L('Déposer un plan pour lecture par l’agent IA','Drop a drawing for the AI agent to read'),'w_plan')+'</div><div class="acuAct">'+btn('euro',L('Créer un devis','Create a quote'),'w_devis')+'</div></div>'
+   +'<p class="acuNote">'+esc(gestionTxt(a))+'</p>'
+   +row([btn('help',L('Besoin d’aide ?','Need help?'),'w_aide'),btn('lock',L('Gestion de mes données','My data management'),'w_gestion'),btn('check',L('Plus tard','Later'),'w_plus')])+'</div>');
+  a.bienvenueVue=true; jr('bienvenue_vue'); save();
+ }
+ function gestionTxt(a){ return a.gestion==='been11'?L('Vos données sont hébergées et gérées par Been11 (les documents sensibles restent chez vous).','Your data is hosted and managed by Been11 (sensitive documents stay with you).'):(a.gestion==='moi'?L('Vos données restent chez vous, dans votre espace.','Your data stays with you, in your workspace.'):L('Choisissez qui garde vos données (bouton ci-dessous).','Choose who keeps your data (button below).')); }
+ function gestionEcran(){
+  var a=A(); var g=a.gestion;
+  openModal('<button class="close-x" onclick="closeModal()" aria-label="'+esc(L('Fermer','Close'))+'">×</button><div class="acuRoot"><h3>'+esc(L('Gestion de mes données','My data management'))+'</h3>'
+   +'<label class="acuOpt'+(g==='moi'?' on':'')+'"><input type="radio" name="acuG2" data-acu-g2="moi"'+(g==='moi'?' checked':'')+'><span><b>'+esc(L('Mes données restent chez moi (mon espace)','My data stays with me (my workspace)'))+'</b><small>'+esc(L('Been11 n’y accède pas et ne les stocke pas pour moi.','Been11 does not access or store it for me.'))+'</small></span></label>'
+   +'<label class="acuOpt'+(g==='been11'?' on':'')+'"><input type="radio" name="acuG2" data-acu-g2="been11"'+(g==='been11'?' checked':'')+'><span><b>'+esc(L('Been11 héberge et gère mes données (je lui fais confiance)','Been11 hosts and manages my data (I trust it)'))+'</b><small>'+esc(L('Been11 les garde, les sauvegarde et peut les consulter pour m’aider, sauf les documents sensibles.','Been11 keeps them, backs them up and may view them to help me, except sensitive documents.'))+'</small></span></label>'
+   +'<div class="acuWarn">'+esc(L('Un document « sensible » n’est jamais géré ni stocké par Been11 : il reste sur votre appareil (case « Document sensible » dans la fiche du document).','A “sensitive” document is never managed or stored by Been11: it stays on your device (“Sensitive document” box in the document sheet).'))+'</div>'+row([btn('check',L('Fermer','Close'),'fermer',{primary:1})],1)+'</div>');
+ }
+ document.addEventListener('change',function(e){ var t=e.target; if(!t||!t.dataset||!t.dataset.acuG2) return; var a=A(); a.gestion=t.dataset.acuG2; a.gestionDate=today(); jr('gestion_choisie',a.gestion); save(); gestionEcran(); });
+ document.addEventListener('click',function(e){
+  var b=e.target.closest&&e.target.closest('[data-acu^="w_"]'); if(!b) return; var act=b.dataset.acu;
+  if(act==='w_plus'){ closeModal(); return; }
+  if(act==='w_gestion'){ gestionEcran(); return; }
+  if(act==='w_aide'){ openModal('<button class="close-x" onclick="closeModal()" aria-label="'+esc(L('Fermer','Close'))+'">×</button><div class="acuRoot"><h3>'+esc(L('Besoin d’aide ?','Need help?'))+'</h3><p class="acuNote">'+esc(L('Ajoutez d’abord un chantier, puis déposez vos plans : l’agent IA les lit pour vous. Votre administrateur Been11 reste joignable pour vous guider.','First add a site, then drop your drawings: the AI agent reads them for you. Your Been11 administrator can guide you.'))+'</p><p><a href="mailto:?subject=Aide%20Been11">'+esc(L('Écrire à mon contact Been11','Write to my Been11 contact'))+'</a></p></div>'); return; }
+  closeModal();
+  if(act==='w_chantier'){ try{ showPage('chantier'); }catch(_){ } }
+  if(act==='w_plan'){ try{ if(G.plpOpen) G.plpOpen({}); else showPage('plans'); }catch(_){ } }
+  if(act==='w_devis'){ try{ showPage('travaux'); setTimeout(function(){ var n=document.querySelector('[data-sa="nouveau"]'); if(n) n.click(); },700); }catch(_){ } }
+ });
+ /* ---------- démarrage : reprise après changement d'espace, bienvenue du client ---------- */
+ function boot(n){
+  var P=G.PILOTAGE_PROJET; if(!P||!S()){ if(n<30) setTimeout(function(){ boot(n+1); },1000); return; }
+  try{
+   var rp=null; try{ rp=JSON.parse(localStorage.getItem('acu_reprise')||'null'); }catch(_){ }
+   if(rp&&superAdmin()&&P.id===rp.pid){ var d=dGet(); if(d&&d.projetId===rp.pid){ D=d; D.reprise=false; D.step=3; ST.err=''; ST.ok=''; try{ localStorage.removeItem('acu_reprise'); }catch(_){ } draw(); return; } }
+   var a=S().accueil; if(a&&a.projetId&&!a.bienvenueVue&&!superAdmin()) bienvenue();
+  }catch(e){ console.error(e); }
+ }
+ setTimeout(function(){ boot(0); },2500);
+ G.pgAccueilOpen=open; G.pgAccueilBienvenue=bienvenue;
+ G.__acu={open:open,state:function(){ return {D:D,ST:ST}; },typeAuto:typeAuto,addFile:addFile,localGet:localGet,wrapBlobs:wrapBlobs,A:A,boot:boot,draw:draw};
 })();
 </script>
 </body></html>
