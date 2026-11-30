@@ -97,7 +97,7 @@ const jeu=JSON.parse(fs.readFileSync(path.join(__dirname,'..','demo','jeu-demons
  ({p,errs}=await neuf(1100));
  await p.evaluate(async j=>{ const f=window.fetch; window.fetch=async(u,o)=>/jeu-demonstration/.test(String(u))?{ok:true,json:async()=>j}:f(u,o); window.PILOTAGE_PROJET.global=true; await dcDemo.charger(); },jeu);
  await aller(p); ok(await p.evaluate(()=>document.querySelectorAll('.chxCard').length===3),'sans mode démo : cartes habituelles');
- ok(await p.evaluate(()=>/Mode démonstration/.test(document.querySelector('.chxRoot').innerText)),'bouton du mode démonstration (jeu présent)');
+ ok(await p.evaluate(()=>/Mode démonstration/.test(document.getElementById('chxWrap').innerText)),'bouton du mode démonstration (jeu présent)');
  await p.evaluate(()=>{ document.querySelector('[data-chx="demo"]').click(); }); await p.waitForTimeout(700);
  const demo=await p.evaluate(()=>[...document.querySelectorAll('.chxCard')].filter(c=>/Démo/.test(c.querySelector('.chxChipDemo')?c.querySelector('.chxChipDemo').innerText:'')).map(c=>({nom:c.querySelector('b').innerText,txt:c.innerText})));
  ok(demo.length===7,'sept cartes de démonstration : '+demo.length); ok(demo.every(d=>/\d+(,\d)? %/.test(d.txt)),'chaque carte de démo a un avancement');

@@ -25177,7 +25177,7 @@ body.sb-off.pj-back-on:not(.plan-fs-on) #pjFiltBtn,body.sb-off.pj-back-on:not(.p
 
 /* ===== Mode test : étiquette TEST, bouton Évaluation, demandes d'accès et comptes d'essai (administrateur général) ===== */
 (function(){
-  const VER='v551';
+  const VER='v552';
   window.PILOTAGE_VER=VER;
   const E=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const P=()=>window.PILOTAGE_PROJET||{}, glob=()=>!!P().global, ACC=b=>window.PILOTAGE_ACC?window.PILOTAGE_ACC(b):Promise.reject(new Error('Hors connexion'));
@@ -51516,17 +51516,19 @@ td .dimIBl,th .dimIBl{overflow-wrap:normal;max-width:none}
   var ouvDem=dem.filter(function(d){ return !/^(clos|close|termine|refusee|annulee|archivee)/i.test(String(d.statut||'')); }).length;
   return {v:VERSION,calculeLe:ctx.maintenant||new Date().toISOString(),nom:txt(ctx.nom||(S.projet&&S.projet.nom)),phase:txt(ctx.phase),
    total:{n:tot.n,pct:tot.sw?r1(tot.sp/tot.sw):0,fait:tot.fait,encours:tot.encours,afaire:tot.afaire},corps:corps,lots:lots,niveaux:niveaux,croise:croise,
-   reserves:{ouvertes:act.filter(function(a){ return a.statut==='ouverte'; }).length,total:act.length},demandes:{ouvertes:ouvDem,total:dem.length},dernierPointage:dernier};
+   reserves:{ouvertes:act.filter(function(a){ return a.statut==='ouverte'; }).length,total:act.length},demandes:{ouvertes:ouvDem,total:dem.length},dernierPointage:dernier,dem:compteursDem(ctx.dem)};
  }
+ /* démarches administratives : seulement des compteurs (jamais de contenu), fournis par le module des démarches ; absent si le module ne répond pas */
+ function compteursDem(c){ if(!c||typeof c!=='object') return undefined; var n=function(v){ v=Number(v); return isFinite(v)&&v>0?Math.round(v):0; }; var pr=typeof c.prochaine==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(c.prochaine)?c.prochaine:null; return {total:n(c.total),ouvertes:n(c.ouvertes),afaire:n(c.afaire),attente:n(c.attente),retard:n(c.retard),bientot:n(c.bientot),clotures:n(c.clotures),prochaine:pr}; }
  function signature(r){ if(!r) return ''; var c=JSON.parse(JSON.stringify(r)); delete c.calculeLe; return JSON.stringify(c); }
  /* résumé valide ? (lecture prudente d'un document venu de la base) */
  function valide(r){ return !!(r&&typeof r==='object'&&r.v>=1&&r.total&&typeof r.total.n==='number'&&Array.isArray(r.corps)&&Array.isArray(r.niveaux)); }
  /* jeu de démonstration : plusieurs chantiers dans un seul projet, reconnus par la marque demoChantier des ouvrages */
- function parChantierDemo(S){
+ function parChantierDemo(S,ctx){
   var codes=[], parCode={}; ouvrages(S).forEach(function(t){ if(!t.demo||!t.demoChantier) return; if(!parCode[t.demoChantier]){ parCode[t.demoChantier]=[]; codes.push(t.demoChantier); } parCode[t.demoChantier].push(t); });
   codes.sort();
   return codes.map(function(c){ var pj=arr(S.projetsMission).filter(function(p){ return p.id==='DEMO-PJM-'+c||p.id==='DEMO-PJM-'+c.toLowerCase(); })[0], nomBat=arr(S.batiments).filter(function(b){ return b.id==='DEMO-B-'+c; })[0], nom=txt(pj&&pj.nom)||txt(nomBat&&nomBat.nom)||c;
-   var sub=Object.assign({},S,{tasks:parCode[c]}); return {id:'DEMO-'+c,nom:nom,demo:true,code:c,resume:calculer(sub,{nom:nom,phase:'Démonstration'})}; });
+   var sub=Object.assign({},S,{tasks:parCode[c],demarches:arr(S.demarches).filter(function(d){ return d.demo&&d.demoChantier===c; })}); return {id:'DEMO-'+c,nom:nom,demo:true,code:c,resume:calculer(sub,{nom:nom,phase:'Démonstration',dem:ctx&&typeof ctx.demFn==='function'?ctx.demFn(sub):null})}; });
  }
  function agreger(list){
   var t=cumul(); var res={chantiers:0,n:0,pct:0,fait:0,encours:0,afaire:0,reserves:0,demandes:0}; var sp=0,sw=0;
@@ -51561,14 +51563,14 @@ td .dimIBl,th .dimIBl{overflow-wrap:normal;max-width:none}
   else if(mode==='lot'){ H=['Chantier','Lot','Ouvrages','Avancement (%)','Faits','En cours','À faire']; L.forEach(function(c){ arr(c.resume.lots).forEach(function(g){ R.push(ligneGroupe(c,g.nom,g)); }); }); }
   else if(mode==='croise'){ H=['Chantier','Corps d’état','Niveau','Ouvrages','Avancement (%)']; L.forEach(function(c){ arr(c.resume.croise).forEach(function(x){ if(okC(x.corps)&&okN(x.niveau)) R.push([c.nom,x.corps,x.niveau,x.n,fmtPct(x.pct)]); }); }); }
   else if(mode==='corps_global'){ H=['Corps d’état','Chantiers','Ouvrages','Avancement (%)','Faits','En cours','À faire']; var m={}, ordre=[]; L.forEach(function(c){ c.resume.corps.forEach(function(g){ if(!okC(g.nom)) return; if(!m[g.nom]){ m[g.nom]={ch:0,n:0,sp:0,fait:0,encours:0,afaire:0}; ordre.push(g.nom); } var x=m[g.nom]; x.ch++; x.n+=g.n; x.sp+=g.pct*g.n; x.fait+=g.fait; x.encours+=g.encours; x.afaire+=g.afaire; }); }); ordre.sort(function(a,b){ return a.localeCompare(b,'fr',{numeric:true}); }).forEach(function(k){ var x=m[k]; R.push([k,x.ch,x.n,fmtPct(x.n?x.sp/x.n:0),x.fait,x.encours,x.afaire]); }); }
-  else{ mode='chantier'; H=['Chantier','Phase','Ouvrages','Avancement (%)','Faits','En cours','À faire','Réserves ouvertes','Demandes ouvertes','Dernier pointage']; L.forEach(function(c){ var r=c.resume; R.push([c.nom,r.phase||'',r.total.n,fmtPct(r.total.pct),r.total.fait,r.total.encours,r.total.afaire,(r.reserves&&r.reserves.ouvertes)||0,(r.demandes&&r.demandes.ouvertes)||0,r.dernierPointage||'']); }); }
+  else{ mode='chantier'; H=['Chantier','Phase','Ouvrages','Avancement (%)','Faits','En cours','À faire','Réserves ouvertes','Demandes ouvertes','Dernier pointage']; if(filtre.dem) H=H.concat(['Démarches en retard','Démarches en attente']); L.forEach(function(c){ var r=c.resume, l=[c.nom,r.phase||'',r.total.n,fmtPct(r.total.pct),r.total.fait,r.total.encours,r.total.afaire,(r.reserves&&r.reserves.ouvertes)||0,(r.demandes&&r.demandes.ouvertes)||0,r.dernierPointage||'']; if(filtre.dem) l=l.concat([r.dem?r.dem.retard:'',r.dem?r.dem.attente:'']); R.push(l); }); }
   return {mode:mode,entetes:H,lignes:R};
  }
  /* CSV : UTF-8 avec BOM, séparateur « ; », virgule décimale ; une cellule qui commence par = + - @ est neutralisée (tableur) */
  function cellule(v){ var s=v==null?'':String(v); if(/^[=+@]/.test(s)||(/^-/.test(s)&&!/^-?\d+([.,]\d+)?$/.test(s))) s="'"+s; return /[;"\n\r]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s; }
  function csv(t){ var L=[t.entetes].concat(t.lignes); return '﻿'+L.map(function(l){ return l.map(cellule).join(';'); }).join('\r\n'); }
  function nomFichier(mode,ext,date){ return 'chantiers-'+mode+'-'+(date||new Date().toISOString().slice(0,10))+'.'+ext; }
- G.ChResume={VERSION:VERSION,MODES:MODES,calculer:calculer,signature:signature,valide:valide,parChantierDemo:parChantierDemo,agreger:agreger,filtrer:filtrer,trier:trier,lignes:lignes,csv:csv,nomFichier:nomFichier,fmtPct:fmtPct,sansAccent:sansAccent};
+ G.ChResume={compteursDem:compteursDem,VERSION:VERSION,MODES:MODES,calculer:calculer,signature:signature,valide:valide,parChantierDemo:parChantierDemo,agreger:agreger,filtrer:filtrer,trier:trier,lignes:lignes,csv:csv,nomFichier:nomFichier,fmtPct:fmtPct,sansAccent:sansAccent};
  if(typeof module!=='undefined'&&module.exports) module.exports=G.ChResume;
 })(typeof window!=='undefined'?window:this);
 </script>
@@ -51609,6 +51611,16 @@ td .dimIBl,th .dimIBl{overflow-wrap:normal;max-width:none}
 .chxChip{display:inline-block;white-space:nowrap;padding:2px 10px;border:1.5px solid var(--ds-line,#9a9a9a);border-radius:999px;font-size:13px;margin:0 4px 2px 0}
 .chxChipOn{border-color:var(--ds-accent,#FFC400);font-weight:600}
 .chxH .chxChip{flex:none}
+.chxChipLate{border-color:#C0705F;background:rgba(192,112,95,.12);color:var(--ds-danger,#B4432D);font-weight:600}
+.chxDashBloc{margin:8px 0;padding:6px 12px;border:1.5px solid var(--ds-line,#DAD8D1);border-radius:16px}
+.chxDmH{display:flex;align-items:center;gap:8px;min-height:48px;flex-wrap:wrap}
+.chxDmH b{flex:1 1 auto;min-width:0;font-size:16px}
+.chxPastRow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:6px 0}
+@media (max-width:520px){.chxPastRow{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.chxPast{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:56px;padding:6px 8px;border:1.5px solid var(--ds-line,#9a9a9a);border-radius:14px;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.chxPast b{font-size:20px}
+.chxPast span{font-size:13px;text-align:center}
+.chxPast.chxLate{border-color:#C0705F;background:rgba(192,112,95,.12);color:var(--ds-danger,#B4432D)}
 .chxChipDemo{border-style:dashed;border-color:var(--ds-ink-soft,#5f6a66)}
 .chxBar{height:12px;border-radius:999px;background:var(--ds-line,#DAD8D1);overflow:hidden}
 .chxBar i{display:block;height:100%;background:var(--ds-accent,#FFC400)}
@@ -51636,7 +51648,7 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
  'use strict';
  var CR=window.ChResume; if(!CR) return;
  var esc=function(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
- var EN_={"Tous les chantiers":"All sites","Ouvrir le chantier":"Open the site","Exporter ce chantier":"Export this site","Exporter l’état de tous les chantiers":"Export the status of all sites","Actualiser":"Refresh","Rechercher un chantier":"Search for a site","Trier par":"Sort by","Nom":"Name","Avancement : du plus faible":"Progress: lowest first","Avancement : du plus fort":"Progress: highest first","Réserves ouvertes":"Open snags","Afficher les chantiers archivés":"Show archived sites","Avancement global":"Overall progress","Corps d’état":"Trades","Niveaux":"Levels","Lots":"Lots","Demandes ouvertes":"Open requests","Dernier pointage":"Last clock-in","Ouvrages":"Items","Chantier":"Site","Niveau":"Level","Changer de chantier":"Switch site","Chantier ouvert":"Open site","Résumé absent : ouvrez ce chantier une fois.":"No summary yet: open this site once.","Calculer maintenant":"Compute now","Exporter":"Export","Fichier CSV":"CSV file","Document PDF":"PDF document","Partager":"Share","Fermer":"Close","Annuler":"Cancel","Retour":"Back","Par chantier":"By site","Par corps d’état":"By trade","Par niveau":"By level","Par lot":"By lot","Croisé : chantier, corps d’état, niveau":"Cross: site, trade, level","Tous chantiers : synthèse par corps d’état":"All sites: summary by trade","Mode démonstration":"Demo mode","Démo":"Demo","Bientôt disponible":"Coming soon","Aucun chantier.":"No site.","Phase":"Phase","Détail":"Details","Faits":"Done","En cours":"In progress","À faire":"To do"};
+ var EN_={"Tous les chantiers":"All sites","Ouvrir le chantier":"Open the site","Exporter ce chantier":"Export this site","Exporter l’état de tous les chantiers":"Export the status of all sites","Actualiser":"Refresh","Rechercher un chantier":"Search for a site","Trier par":"Sort by","Nom":"Name","Avancement : du plus faible":"Progress: lowest first","Avancement : du plus fort":"Progress: highest first","Réserves ouvertes":"Open snags","Afficher les chantiers archivés":"Show archived sites","Avancement global":"Overall progress","Corps d’état":"Trades","Niveaux":"Levels","Lots":"Lots","Demandes ouvertes":"Open requests","Dernier pointage":"Last clock-in","Ouvrages":"Items","Chantier":"Site","Niveau":"Level","Changer de chantier":"Switch site","Chantier ouvert":"Open site","Résumé absent : ouvrez ce chantier une fois.":"No summary yet: open this site once.","Calculer maintenant":"Compute now","Exporter":"Export","Fichier CSV":"CSV file","Document PDF":"PDF document","Partager":"Share","Fermer":"Close","Annuler":"Cancel","Retour":"Back","Par chantier":"By site","Par corps d’état":"By trade","Par niveau":"By level","Par lot":"By lot","Croisé : chantier, corps d’état, niveau":"Cross: site, trade, level","Tous chantiers : synthèse par corps d’état":"All sites: summary by trade","Mode démonstration":"Demo mode","Démo":"Demo","Bientôt disponible":"Coming soon","Aucun chantier.":"No site.","Phase":"Phase","Détail":"Details","Faits":"Done","Démarches administratives":"Administrative procedures","À faire":"To do","En attente":"Pending","En retard":"Overdue","Bientôt":"Soon","Prochaine échéance":"Next deadline","Ouvrir les démarches":"Open the procedures","Calculer tous les résumés":"Compute all summaries","démarche(s) en retard":"overdue procedure(s)","démarche(s) en attente":"pending procedure(s)","démarche(s) à faire":"procedure(s) to do","En cours":"In progress","À faire":"To do"};
  var T=function(s){ try{ if(window.dimLang&&window.dimLang()==='en'&&EN_[s]) return EN_[s]; return window.dimT?window.dimT(s):s; }catch(_){ return s; } };
  var IC={back:'<path d="M15 5l-7 7 7 7"/>',open:'<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',eyeoff:'<path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.1 4M6.6 6.7A16.6 16.6 0 0 0 2 12s3.6 7 10 7a9.7 9.7 0 0 0 4.4-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',down:'<path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 20h16"/>',doc:'<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',share:'<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 11l7.6-4M8.2 13l7.6 4"/>',refresh:'<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/>',site:'<path d="M3 20h18M5 20V9l7-5 7 5v11"/><path d="M9 20v-6h6v6"/>',calc:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h2M12 12h2M16 12h0M8 16h2M12 16h2"/>',demo:'<path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/>',close:'<path d="M6 6l12 12M18 6L6 18"/>'};
  var svg=function(k,s){ return '<svg viewBox="0 0 24 24" width="'+(s||26)+'" height="'+(s||26)+'" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+(IC[k]||IC.doc)+'</svg>'; };
@@ -51646,12 +51658,17 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
  function PJ(){ return window.PILOTAGE_PROJET||null; }
  function ar(){ try{ return !!(window.dimLang&&window.dimLang()==='ar'); }catch(_){ return false; } }
  function eleve(){ var p=PJ(); return !!(p&&p.fonction==='Élève stagiaire'); }
+ /* compteurs des démarches : appel du module des démarches, jamais de logique recopiée ; null si le module est absent */
+ function demFn(st){ try{ return typeof window.demCompteurs==='function'?window.demCompteurs(st):null; }catch(_){ return null; } }
+ function ctxCalc(st,nom,phase){ return {nom:nom,phase:phase,dem:demFn(st)}; }
+ /* droit de voir les démarches : rôle du projet ouvert (ou administrateur du projet concerné) ; le rôle sans accès ne voit ni bloc, ni pastilles, ni colonnes */
+ function peutDem(c){ try{ if(eleve()) return false; if(typeof window.pgCan==='function'&&!window.pgCan('demarches')){ return !!(c&&c.mrole==='admin'); } return true; }catch(_){ return true; } }
  function phaseTxt(){ try{ return typeof projLabel==='function'?projLabel():''; }catch(_){ return ''; } }
  function nomCourant(){ var p=PJ(); return (p&&p.nom)||(S()&&S().projet&&S().projet.nom)||''; }
  /* ---------- écriture du résumé avec la sauvegarde du projet (chemin normal : même stockage que les données) ---------- */
  var derniere='';
  window.chResumeEcrire=async function(db,force){
-  var S0=S(); if(!S0||window.PILOTAGE_RO) return false; var r=CR.calculer(S0,{nom:nomCourant(),phase:phaseTxt()}), sig=CR.signature(r); if(!force&&sig===derniere) return false;
+  var S0=S(); if(!S0||window.PILOTAGE_RO) return false; var r=CR.calculer(S0,ctxCalc(S0,nomCourant(),phaseTxt())), sig=CR.signature(r); if(!force&&sig===derniere) return false;
   await db.doc('pilotage/resume').set(r); derniere=sig; return true;
  };
  /* à l'ouverture : si le résumé manque dans la base, on l'écrit */
@@ -51660,16 +51677,16 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
  };
  setTimeout(function(){ window.chResumeVerifier(); },9000);
  /* ---------- données de la page ---------- */
- var DT={entrees:[],charge:false,occupe:false,erreur:'',q:'',tri:'nom',archives:false,demo:false,ouverts:{}};
+ var DT={msg:'',msgKo:false,entrees:[],charge:false,occupe:false,erreur:'',q:'',tri:'nom',archives:false,demo:false,ouverts:{}};
  var CK='ch_cache';
  function cacheLire(){ try{ return JSON.parse(sessionStorage.getItem(CK)||'{}')||{}; }catch(_){ return {}; } }
  function cacheEcrire(o){ try{ sessionStorage.setItem(CK,JSON.stringify(o)); }catch(_){ } }
  function aDemo(){ var t=(S()&&S().tasks)||[]; return t.some(function(x){ return x&&x.demo&&x.demoChantier; }); }
  async function charger(){
   DT.occupe=true; DT.erreur=''; var P=PJ(), E=[], cache=cacheLire();
-  var cour={id:(P&&P.id)||'courant',nom:nomCourant()||'Ce chantier',archive:false,courant:true,resume:CR.calculer(S()||{},{nom:nomCourant(),phase:phaseTxt()}),maj:new Date().toISOString()};
+  var cour={id:(P&&P.id)||'courant',nom:nomCourant()||'Ce chantier',archive:false,courant:true,resume:CR.calculer(S()||{},ctxCalc(S()||{},nomCourant(),phaseTxt())),maj:new Date().toISOString()};
   if(DT.demo&&aDemo()){ /* mode démonstration : le projet ne garde que ses données réelles, les chantiers fictifs ont leurs propres cartes */
-   var reel=Object.assign({},S(),{tasks:((S()&&S().tasks)||[]).filter(function(t){ return !t.demo; })}); cour.resume=CR.calculer(reel,{nom:nomCourant(),phase:phaseTxt()});
+   var reel=Object.assign({},S(),{tasks:((S()&&S().tasks)||[]).filter(function(t){ return !t.demo; })}); cour.resume=CR.calculer(reel,ctxCalc(reel,nomCourant(),phaseTxt()));
   }
   if(!(DT.demo&&aDemo()&&cour.resume.total.n===0)){ E.push(cour); cache[cour.id]={resume:cour.resume,maj:cour.maj}; }
   var autres=(P&&Array.isArray(P.projets)?P.projets:[]).filter(function(p){ return p.id!==cour.id; });
@@ -51680,7 +51697,7 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
     E.push({id:p.id,nom:p.nom||p.id,archive:!!p.archive,mrole:p.mrole,resume:r,maj:r?((l&&l.updated_at)||(cache[p.id]&&cache[p.id].maj)||r.calculeLe):''}); });
   }
   cacheEcrire(cache);
-  if(DT.demo&&aDemo()){ CR.parChantierDemo(S()).forEach(function(d){ E.push(Object.assign({archive:false,maj:d.resume.calculeLe},d)); }); }
+  if(DT.demo&&aDemo()){ CR.parChantierDemo(S(),{demFn:demFn}).forEach(function(d){ E.push(Object.assign({archive:false,maj:d.resume.calculeLe},d)); }); }
   DT.entrees=E; DT.charge=true; DT.occupe=false;
  }
  /* résumé d'un autre projet à la demande : lecture de ses données (droits de la base) puis calcul */
@@ -51689,7 +51706,7 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
   var meta=await window.PILOTAGE_RESUMES.doc(id,'pilotage/meta'); if(!meta) throw new Error('vide'); var n=meta.n|0, parts=[], k;
   for(k=0;k<n;k+=6){ var lot=await Promise.all(Array.from({length:Math.min(6,n-k)},function(_,x){ return window.PILOTAGE_RESUMES.doc(id,'pilotage/p'+(k+x)); })); lot.forEach(function(d){ parts.push(d&&d.s?d.s:''); }); }
   var st=heavyParse(parts.join('')); var e=DT.entrees.filter(function(x){ return x.id===id; })[0];
-  var r=CR.calculer(st,{nom:(e&&e.nom)||'',phase:(st.projet&&st.projet.phase)||''}); if(e){ e.resume=r; e.maj=r.calculeLe; } var c=cacheLire(); c[id]={resume:r,maj:r.calculeLe}; cacheEcrire(c); return r;
+  var r=CR.calculer(st,ctxCalc(st,(e&&e.nom)||'',(st.projet&&st.projet.phase)||'')); if(e){ e.resume=r; e.maj=r.calculeLe; } var c=cacheLire(); c[id]={resume:r,maj:r.calculeLe}; cacheEcrire(c); return r;
  }
  /* ---------- page ---------- */
  function barre(p){ return '<div class="chxBar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+Math.round(p)+'"><i style="width:'+Math.max(0,Math.min(100,p))+'%"></i></div>'; }
@@ -51700,6 +51717,7 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
   if(!ok){ h+='<p class="chxNote">'+esc(T('Résumé absent : ouvrez ce chantier une fois.'))+'</p>'+row([btn('open','Ouvrir le chantier','ouvrir',c.id),btn('calc','Calculer maintenant','calc',c.id,{disabled:!window.PILOTAGE_RESUMES||c.demo})]); return h+'</div>'; }
   h+='<div class="chxPct"><b>'+esc(CR.fmtPct(r.total.pct))+' %</b>'+barre(r.total.pct)+'</div>';
   h+='<div>'+(r.phase?'<span class="chxChip">'+esc(r.phase)+'</span>':'')+'<span class="chxChip">'+r.total.n+' '+esc(T('Ouvrages'))+'</span>'+((r.reserves&&r.reserves.ouvertes)?'<span class="chxChip chxChipOn">'+r.reserves.ouvertes+' '+esc(T('Réserves ouvertes'))+'</span>':'')+((r.demandes&&r.demandes.ouvertes)?'<span class="chxChip">'+r.demandes.ouvertes+' '+esc(T('Demandes ouvertes'))+'</span>':'')+(r.dernierPointage?'<span class="chxChip">'+esc(T('Dernier pointage'))+' : '+esc(r.dernierPointage)+'</span>':'')+'</div>';
+  if(r.dem&&peutDem(c)&&(r.dem.total>0)) h+='<div>'+'<span class="chxChip" aria-hidden="true">📑</span>'+(r.dem.retard?'<span class="chxChip chxChipLate">'+r.dem.retard+' '+esc(T('démarche(s) en retard'))+'</span>':'')+(r.dem.attente?'<span class="chxChip">'+r.dem.attente+' '+esc(T('démarche(s) en attente'))+'</span>':'')+(r.dem.afaire?'<span class="chxChip">'+r.dem.afaire+' '+esc(T('démarche(s) à faire'))+'</span>':'')+'</div>';
   h+='<div class="chxHd"><button type="button" class="chxEye" data-chx="plier" data-id="'+esc(c.id)+'" aria-pressed="'+(hidden?'false':'true')+'" aria-label="'+esc(T('Détail')+' : '+c.nom)+'" title="'+esc(T('Détail'))+'">'+svg(hidden?'eyeoff':'open',22)+'</button></div>';
   h+='<div class="chxB"'+(hidden?' hidden':'')+'>'+liste('Corps d’état',r.corps)+liste('Niveaux',r.niveaux)+liste('Lots',r.lots)+(c.maj?'<p class="chxNote">'+esc(String(c.maj).slice(0,16).replace('T',' '))+'</p>':'')+'</div>';
   h+=row([btn('open','Ouvrir le chantier','ouvrir',c.id,{primary:1}),btn('down','Exporter ce chantier','export1',c.id)]);
@@ -51709,6 +51727,8 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
   if(ar()) return '<div class="chxRoot"><h2>'+esc(T('Tous les chantiers'))+'</h2><p style="margin:30px 0;text-align:center;font-weight:700;font-size:22px">'+esc(T('Bientôt disponible'))+' — قريبًا</p></div>';
   var L=CR.trier(CR.filtrer(DT.entrees,{q:DT.q,archives:DT.archives}),DT.tri), ag=CR.agreger(L), h='<div class="chxRoot"><div class="chxTop"><h2>🏗 '+esc(T('Tous les chantiers'))+'</h2></div>';
   h+=row([btn('down','Exporter l’état de tous les chantiers','export_tous',null,{primary:1}),btn('refresh','Actualiser','actualiser'),aDemo()?btn('demo',DT.demo?'Quitter le mode démonstration':'Mode démonstration','demo'):'']);
+  if(superAdmin()) h+=row([btn('calc','Calculer tous les résumés','calc_tous',null,{disabled:DT.occupe})]);
+  if(DT.msg) h+='<p class="'+(DT.msgKo?'chxErr':'chxInfo')+'" role="status">'+esc(DT.msg)+'</p>';
   h+='<div class="chxTools"><label>'+esc(T('Rechercher un chantier'))+'<input class="chxIn" type="search" data-chx-q value="'+esc(DT.q)+'" placeholder="'+esc(T('Nom du chantier'))+'"></label><label>'+esc(T('Trier par'))+'<select class="chxIn" data-chx-tri>'+[['nom','Nom'],['avancement_asc','Avancement : du plus faible'],['avancement_desc','Avancement : du plus fort'],['reserves','Réserves ouvertes']].map(function(o){ return '<option value="'+o[0]+'"'+(DT.tri===o[0]?' selected':'')+'>'+esc(T(o[1]))+'</option>'; }).join('')+'</select></label></div>';
   if(DT.entrees.some(function(c){ return c.archive; })) h+='<label class="chxChk"><input type="checkbox" data-chx-arch'+(DT.archives?' checked':'')+'><span>'+esc(T('Afficher les chantiers archivés'))+'</span></label>';
   if(DT.erreur) h+='<p class="chxErr" role="alert">'+esc(DT.erreur)+'</p>';
@@ -51761,7 +51781,7 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
  }
  function tableExport(){ var V=entreesValides(), ids=[]; document.querySelectorAll('.chxRoot [data-chx-ch]').forEach(function(c){ if(c.checked) ids.push(c.getAttribute('data-chx-ch')); }); var m=document.getElementById('chxMode'); EX.mode=m?m.value:EX.mode; var fc=document.querySelector('.chxRoot [data-chx-fc]'), fn=document.querySelector('.chxRoot [data-chx-fn]'); EX.corps=fc?fc.value:''; EX.niveau=fn?fn.value:''; EX.ids=ids;
   if(!ids.length) return {mode:EX.mode,entetes:[],lignes:[]};
-  return CR.lignes(CR.filtrer(V,{chantiers:ids,archives:true}),EX.mode,{corps:EX.corps,niveau:EX.niveau}); }
+  return CR.lignes(CR.filtrer(V,{chantiers:ids,archives:true}),EX.mode,{corps:EX.corps,niveau:EX.niveau,dem:peutDem(null)}); }
  function telecharger(blob,nom){ var a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=nom; document.body.appendChild(a); a.click(); setTimeout(function(){ try{ URL.revokeObjectURL(a.href); a.remove(); }catch(_){ } },3000); }
  function partager(blob,nom,type){ try{ var f=new File([blob],nom,{type:type}); if(navigator.canShare&&navigator.canShare({files:[f]})&&navigator.share){ return navigator.share({files:[f],title:nom}).then(function(){ return true; },function(e){ if(e&&e.name==='AbortError') return true; telecharger(blob,nom); return false; }); } }catch(_){ } telecharger(blob,nom); return Promise.resolve(false); }
  function avertir(m,ko){ EX.msg=m; EX.ko=!!ko; var rt=document.querySelector('#modalBody .chxRoot')||document, p=rt.querySelector('p[role]'); if(!p){ var h=rt.querySelector('.chxRow'); if(h){ p=document.createElement('p'); h.parentNode.insertBefore(p,h); } } if(p){ p.className=ko?'chxErr':'chxInfo'; p.setAttribute('role',ko?'alert':'status'); p.textContent=m; } try{ if(typeof clipToast==='function'&&!ko) clipToast(m); }catch(_){ } }
@@ -51781,7 +51801,8 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
   var b=ev.target.closest&&ev.target.closest('[data-chx]'); if(!b||b.disabled||!b.closest('.chxRoot')) return; var a=b.getAttribute('data-chx'), id=b.getAttribute('data-id');
   var A={
    ouvrir:function(){ ouvrirChantier(id); }, actualiser:function(){ actualiser(); },
-   plier:function(){ DT.ouverts[id]=!DT.ouverts[id]; rendre(); }, demo:function(){ DT.demo=!DT.demo; actualiser(); },
+   plier:function(){ DT.ouverts[id]=!DT.ouverts[id]; rendre(); }, calc_tous:function(){ calculerTous(); },
+   dem_open:function(){ ouvrirDemarches(id||null); }, dem_plier:function(){ try{ localStorage.setItem(DMK,dmOuvert()?'0':'1'); }catch(_){ } dmSig=''; blocDem(); }, demo:function(){ DT.demo=!DT.demo; actualiser(); },
    calc:function(){ var e=DT.entrees.filter(function(x){ return x.id===id; })[0]; if(e){ e.occupe=true; } calculerALaDemande(id).then(function(){ rendre(); },function(){ DT.erreur=T('Calcul impossible pour ce chantier : ouvrez-le une fois.'); rendre(); }); },
    export_tous:function(){ exportFenetre(null); }, export1:function(){ exportFenetre([id]); },
    ex_retour:function(){ closeModal(); }, ex_csv:function(){ var t=tableExport(); if(!t.lignes.length){ avertir(T('Rien à exporter avec ces filtres.'),true); return; } telecharger(csvBlob(t),CR.nomFichier(t.mode,'csv')); avertir(T('Fichier CSV préparé.')); },
@@ -51809,7 +51830,39 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
  setInterval(function(){ var sw=document.getElementById('chSwitch'); if(sw){ var nm=sw.children[1]; if(nm&&nm.textContent!==(nomCourant()||T('Chantier'))) monter(); } },3000);
  /* après une bascule : retour à la page où l'on était, quand elle existe dans le chantier ouvert */
  (function(){ var p=null; try{ p=sessionStorage.getItem('ch_page'); sessionStorage.removeItem('ch_page'); }catch(_){ } if(!p) return; var k=0, t=setInterval(function(){ k++; try{ if(window.PILOTAGE_PROJET&&document.querySelector('.tab[data-page="'+p+'"]')&&document.getElementById('page-'+p)){ clearInterval(t); setTimeout(function(){ try{ showPage(p); }catch(_){ } },900); } }catch(_){ } if(k>30) clearInterval(t); },500); })();
- window.chUi={charger:charger,actualiser:actualiser,rendre:rendre,etat:DT,feuilleBascule:feuilleBascule,ouvrirChantier:ouvrirChantier,exportFenetre:exportFenetre};
+ /* ---------- tableau de bord : démarches administratives (compteurs), replié par défaut ---------- */
+ var DMK='dmdash_open', dmSig='';
+ function dmOuvert(){ try{ return localStorage.getItem(DMK)==='1'; }catch(_){ return false; } }
+ function dateFr(i){ return /^\d{4}-\d{2}-\d{2}$/.test(String(i||''))?String(i).split('-').reverse().join('/'):''; }
+ function ouvrirDemarches(k){ try{ showPage('demarches'); }catch(_){ return; } setTimeout(function(){ var b=k&&document.querySelector('#demWrap [data-dm-card="'+k+'"]'); if(b) b.click(); },250); }
+ function pastille(k,n,lab,late){ return '<button type="button" class="chxPast'+(late&&n>0?' chxLate':'')+'" data-chx="dem_open" data-id="'+k+'" aria-label="'+esc(n+' '+T(lab))+'" title="'+esc(T(lab))+'"><b>'+n+'</b><span>'+esc(T(lab))+'</span></button>'; }
+ function dmHtml(c){
+  var ouv=dmOuvert(), h='<div class="chxDmH"><button type="button" class="chxEye" data-chx="dem_plier" aria-pressed="'+(ouv?'true':'false')+'" aria-label="'+esc(T('Démarches administratives'))+'" title="'+esc(T('Démarches administratives'))+'">'+svg(ouv?'open':'eyeoff',22)+'</button><b>📑 '+esc(T('Démarches administratives'))+'</b>'+(!ouv&&c.retard>0?'<span class="chxChip chxChipLate">'+c.retard+' '+esc(T('en retard'))+'</span>':'')+'</div>';
+  if(ar()) return h+'<div class="chxB"'+(ouv?'':' hidden')+'><p class="chxNote">'+esc(T('Bientôt disponible'))+' — قريبًا</p></div>';
+  h+='<div class="chxB"'+(ouv?'':' hidden')+'><div class="chxPastRow">'+pastille('afaire',c.afaire,'À faire')+pastille('attente',c.attente,'En attente')+pastille('retard',c.retard,'En retard',true)+pastille('bientot',c.bientot,'Bientôt')+'</div>';
+  h+='<p class="chxNote">'+(c.prochaine?esc(T('Prochaine échéance'))+' : <b>'+esc(dateFr(c.prochaine))+'</b>':esc(c.total?T('Aucune échéance à venir.'):T('Aucune démarche pour l’instant.')))+'</p>';
+  h+=row([btn('doc','Ouvrir les démarches','dem_open','',{primary:1})]);
+  return h+'</div>';
+ }
+ function blocDem(){
+  var g=document.getElementById('dashGrid'); if(!g||!g.parentNode) return; var ex=document.getElementById('dmDashBloc');
+  var voir=peutDem(null)&&!!document.querySelector('.tab[data-page="demarches"]')&&typeof window.demCompteurs==='function';
+  if(!voir){ if(ex) ex.remove(); dmSig=''; return; }
+  if(!ex){ ex=document.createElement('div'); ex.id='dmDashBloc'; ex.className='chxDashBloc'; ex.innerHTML='<div id="dmDashWrap" class="chxRoot"></div>'; g.parentNode.insertBefore(ex,g); dmSig=''; }
+  var w=document.getElementById('dmDashWrap'); if(!w) return; var c=window.demCompteurs(), sig=JSON.stringify([c.afaire,c.attente,c.retard,c.bientot,c.prochaine,c.total,dmOuvert(),ar()]);
+  if(sig===dmSig&&w.innerHTML) return; dmSig=sig; w.innerHTML=dmHtml(c);
+ }
+ setInterval(blocDem,1500); setTimeout(blocDem,800);
+ /* ---------- calcul de tous les résumés (super administrateur) : lit chaque autre projet, calcule, puis écrit son résumé quand les droits le permettent ---------- */
+ function superAdmin(){ var p=PJ(); return !!(p&&p.global===true); }
+ async function calculerTous(){
+  var cibles=DT.entrees.filter(function(e){ return !e.courant&&!e.demo; }); if(!cibles.length){ DT.msg=T('Aucun autre chantier à calculer.'); DT.msgKo=false; rendre(); return; }
+  DT.occupe=true; DT.msgKo=false; var ok=0, ko=0, ecrit=0, i;
+  for(i=0;i<cibles.length;i++){ DT.msg=T('Calcul des résumés')+' : '+(i+1)+' / '+cibles.length; rendre();
+   try{ var r=await calculerALaDemande(cibles[i].id); ok++; if(window.PILOTAGE_RESUMES&&window.PILOTAGE_RESUMES.ecrire){ try{ await window.PILOTAGE_RESUMES.ecrire(cibles[i].id,r); ecrit++; }catch(_){ } } }catch(_){ ko++; } }
+  DT.occupe=false; DT.msg=ok+' '+T('résumé(s) calculé(s)')+' · '+ecrit+' '+T('enregistré(s) dans la base')+(ko?' · '+ko+' '+T('en échec (ouvrez ces chantiers une fois)'):'')+'.'; DT.msgKo=ko>0&&!ok; rendre();
+ }
+ window.chUi={calculerTous:calculerTous,blocDem:blocDem,charger:charger,actualiser:actualiser,rendre:rendre,etat:DT,feuilleBascule:feuilleBascule,ouvrirChantier:ouvrirChantier,exportFenetre:exportFenetre};
 })();
 </script>
 <script id="plLecJs">
@@ -53956,15 +54009,36 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
  root.DcDemoFin={convertir:convertir};
 })(typeof window!=='undefined'?window:this);
 </script>
+<script id="dcDemoDemJs">
+(function(root){
+ 'use strict';
+ /* Démarches administratives du jeu de démonstration : conversion du format neutre (demo/neutre/demandes-administratives.json) vers le modèle du module des démarches.
+    Tout porte demo:true, un identifiant DEMO-DEM- et le code du chantier fictif ; rien n'est ajouté deux fois. */
+ var STAT={a_faire:'afaire',afaire:'afaire',en_attente:'attente',attente:'attente',envoyee:'envoyee',accordee:'accordee',refusee:'refusee',cloturee:'cloturee',complement:'complement'};
+ function norm(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,''); }
+ function typeDe(objet){ var o=norm(objet); if(/autorisation/.test(o)) return 'Autorisation de travaux'; if(/prolongation/.test(o)) return 'Demande de prolongation de délai'; if(/levee|reserve/.test(o)) return 'Demande de levée de réserves'; if(/securite|incendie|accessib/.test(o)) return 'Dossier sécurité incendie / accessibilité'; if(/paiement|situation/.test(o)) return 'Demande de paiement / situation'; if(/declaration/.test(o)) return 'Déclaration'; if(/avenant/.test(o)) return 'Avenant'; if(/\bdoe\b|dossier des ouvrages/.test(o)) return 'DOE'; if(/assurance/.test(o)) return 'Assurance'; return 'Autre'; }
+ /* ajoute les démarches du jeu neutre à la liste (tableau) ; existe(id) : déjà présent ; renvoie le nombre ajouté */
+ function ajouter(neutre,liste,existe){
+  var n=0; if(!neutre||!Array.isArray(neutre.chantiers)||!Array.isArray(liste)) return 0;
+  neutre.chantiers.forEach(function(c){ (Array.isArray(c.demandes)?c.demandes:[]).forEach(function(x){
+   var id='DEMO-DEM-'+x.reference; if(!x.reference||(existe&&existe(id))) return;
+   var st=STAT[x.statut]||'afaire', dep=/^\d{4}-\d{2}-\d{2}$/.test(String(x.date_demande||''))?x.date_demande:'', ech=/^\d{4}-\d{2}-\d{2}$/.test(String(x.echeance||''))?x.echeance:'';
+   liste.push({id:id,type:typeDe(x.objet),titre:String(x.objet||'').slice(0,160),destinataire:String(x.destinataire||'').slice(0,160),reference:String(x.reference),dateDepot:dep,echeance:ech,rappelJ:3,statut:st,priorite:'normale',responsable:{nom:'',email:''},batId:'DEMO-B-'+c.chantier,lien:null,pjs:[],historique:x.note?[{date:dep,type:'note',txt:String(x.note).slice(0,300),par:'Démo'}]:[],demo:true,demoChantier:c.chantier}); n++; }); });
+  return n;
+ }
+ root.DcDemoDem={ajouter:ajouter,typeDe:typeDe,STAT:STAT};
+ if(typeof module!=='undefined'&&module.exports) module.exports=root.DcDemoDem;
+})(typeof window!=='undefined'?window:this);
+</script>
 <script id="dcDemoUiJs">
 (function(){
  'use strict';
  /* Jeu de démonstration : 7 chantiers fictifs ajoutés AU PROJET OUVERT, par fusion. Tout ce qui est ajouté porte la marque demo:true et un identifiant commençant par DEMO- ;
     rien d'existant n'est modifié ; recharger ne crée aucun doublon ; « Retirer » ne supprime que ce qui porte la marque. Sauvegarde par le chemin normal (persist). */
- var URL_JEU='demo/jeu-demonstration.json', occupe=false, msg='', msgKo=false;
+ var URL_JEU='demo/jeu-demonstration.json', URL_DEM='demo/neutre/demandes-administratives.json', occupe=false, msg='', msgKo=false;
  function appState(){ try{ return (typeof state!=='undefined')?state:window.state; }catch(_){ return window.state; } }
  function superAdmin(){ var p=window.PILOTAGE_PROJET; return !!(p&&p.global===true); }
- function compte(){ var S=appState()||{}, t=(S.tasks||[]).filter(function(x){ return x.demo; }).length, p=(S.projetsMission||[]).filter(function(x){ return x.demo; }).length, pl=(S.plans||[]).filter(function(x){ return x.demo; }).length, f=(S.finDocs||[]).filter(function(x){ return x.demo; }).length; return {taches:t,chantiers:p,plans:pl,finance:f}; }
+ function compte(){ var S=appState()||{}, t=(S.tasks||[]).filter(function(x){ return x.demo; }).length, p=(S.projetsMission||[]).filter(function(x){ return x.demo; }).length, pl=(S.plans||[]).filter(function(x){ return x.demo; }).length, f=(S.finDocs||[]).filter(function(x){ return x.demo; }).length, dm=(S.demarches||[]).filter(function(x){ return x.demo; }).length; return {taches:t,chantiers:p,plans:pl,finance:f,demarches:dm}; }
  function normNom(s){ return String(s||'').toLowerCase().replace(/œ/g,'oe').normalize('NFD').replace(/[̀-ͯ]/g,''); }
  function metierPour(S,corps){
   var R={go:/gros oeuvre/,archi:/architect/,cc:/clos/,cvc:/cvc|chauffage|ventilation/,plomberie:/plomb/,electricite:/electric/,courants_faibles:/courants faibles/,securite_incendie:/incendie/}, NOM={go:'Gros œuvre / Structure',archi:'Architecture',cc:'Clos et couvert',cvc:'CVC',plomberie:'Plomberie',electricite:'Électricité',courants_faibles:'Courants faibles',securite_incendie:'Sécurité incendie'};
@@ -54033,6 +54107,9 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
    jeu.chantiers.forEach(function(c){ var r=window.DcDemoFin.convertir(c,{eng:window.sitEng,docs:docs,projNom:'Démo · '+c.nom,existe:function(id){ return !!ex[id]; },pctTache:function(tid){ var t=S.tasks.filter(function(x){ return x.id===tid; })[0]; if(!t) return null; try{ return (typeof tPct==='function')?tPct(t):(+t.pct||0); }catch(_){ return +t.pct||0; } }});
     n.devis+=r.devis; n.situations+=r.situations; n.factures+=r.factures; n.prets+=r.prets; });
   }
+  /* démarches administratives fictives (format neutre converti), idempotent */
+  n.demarches=0;
+  try{ if(window.DcDemoDem){ var rd=await fetch(URL_DEM,{cache:'no-cache'}); if(rd.ok){ var nd=await rd.json(); S.demarches=Array.isArray(S.demarches)?S.demarches:[]; var exd={}; S.demarches.forEach(function(x){ exd[x.id]=1; }); n.demarches=window.DcDemoDem.ajouter(nd,S.demarches,function(id){ return !!exd[id]; }); } } }catch(_){ }
   try{ if(typeof nbApplyOrder==='function') nbApplyOrder(); }catch(_){ }
   try{ persist(); }catch(_){ } try{ if(typeof renderAll==='function') renderAll(); }catch(_){ } try{ if(typeof renderFinDocs==='function') renderFinDocs(); }catch(_){ } try{ if(typeof sitRender==='function') sitRender(); }catch(_){ }
   return n;
@@ -54044,6 +54121,7 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
   S.tasks=(S.tasks||[]).filter(function(t){ return !(t.demo||(zd[t.zoneChantierId]&&/^(Sol|Plafond|Murs?)\b/.test(t.quoi||''))); });
   if(Array.isArray(S.zoneFamilles)) S.zoneFamilles=S.zoneFamilles.filter(function(f){ return !zd[f.zoneChantierId]; });
   if(Array.isArray(S.finDocs)) S.finDocs=S.finDocs.filter(function(x){ return !x.demo; });
+  if(Array.isArray(S.demarches)) S.demarches=S.demarches.filter(function(x){ return !x.demo; });
   var md={}; (S.metiers||[]).forEach(function(m){ if(m.demo) md[m.id]=1; });
   /* systèmes et familles que l'application génère elle-même pour un métier de démonstration */
   var sd={}; (S.systemes||[]).forEach(function(x){ if(md[x.metierId]) sd[x.id]=1; });
@@ -54060,7 +54138,7 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
  function T(s){ try{ return window.dimT?window.dimT(s):s; }catch(_){ return s; } }
  window.dcDemoHtml=function(){
   var U=window.dcV2&&window.dcV2.ui; if(!U||!superAdmin()) return '';
-  var c=compte(), etat=c.chantiers?'<p class="dcNote dcInfo">'+c.chantiers+' '+T('chantier(s) de démonstration présent(s) dans ce projet')+' · '+c.taches+' '+T('ouvrage(s)')+' · '+c.plans+' '+T('plan(s)')+' · '+c.finance+' '+T('document(s) de finance')+'.</p>':'<p class="dcNote">'+T('Aucun chantier de démonstration dans ce projet.')+'</p>';
+  var c=compte(), etat=c.chantiers?'<p class="dcNote dcInfo">'+c.chantiers+' '+T('chantier(s) de démonstration présent(s) dans ce projet')+' · '+c.taches+' '+T('ouvrage(s)')+' · '+c.plans+' '+T('plan(s)')+' · '+c.finance+' '+T('document(s) de finance')+' · '+c.demarches+' '+T('démarche(s)')+'.</p>':'<p class="dcNote">'+T('Aucun chantier de démonstration dans ce projet.')+'</p>';
   return U.sec('accueil.demo','Jeu de démonstration (super administrateur)','<p class="dcNote">'+T('Ajoute 7 chantiers fictifs à ce projet, avec leurs devis, situations et factures, marqués « Démo », sans toucher à vos données. Recharger ne crée pas de doublon. « Retirer » enlève seulement ce qui est marqué « Démo ». Les plans sont lus à la demande (aucun poids ajouté aux données du projet).')+'</p>'+etat+(msg?'<p class="'+(msgKo?'dcErr':'dcNote dcInfo')+'" role="status">'+U.esc(msg)+'</p>':'')+U.row([U.btn('download','Charger le jeu de démonstration','demo_charger',{disabled:occupe}),U.btn('trash','Retirer le jeu de démonstration','demo_retirer',{disabled:occupe||!c.chantiers})]));
  };
  function rend(){ try{ window.dcV2.rendre(); }catch(_){ } }
