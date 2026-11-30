@@ -6,14 +6,17 @@ Légende : ce qu'on dit, ce qu'on montre, résultat attendu, piège.
 
 ## 1. Le décor (1 min)
 - On dit : « Voici sept chantiers de types différents, tous fictifs. Un en gros œuvre, un en second œuvre, un presque terminé. »
-- On montre : la liste des projets « Démo · … ».
+- On montre : la liste des projets « Démo · … » (sept vrais projets dans le sélecteur).
 - Résultat attendu : le client reconnaît sa propre situation (plusieurs chantiers, plusieurs étapes).
 - Piège : ne pas détailler tout de suite. Rester sur l'idée « tout au même endroit ».
 
 ## 2. Passer d'un chantier à l'autre, voir l'avancement de tous (2 min)
-- On montre : le choix du projet, puis la vue d'ensemble des ouvrages avec le filtre par projet. On passe de la résidence au parking en quelques touches.
-- Résultat attendu : le client voit que le gros œuvre est fini à l'hôtel et à peine commencé au parking, sans ouvrir de dossier.
-- Pour la finance, l'écran « Toutes les situations » de l'onglet Finance filtre par chantier : c'est la vue des sept chantiers. Piège : il n'y a pas encore d'écran unique « tous les chantiers côte à côte » pour l'avancement des travaux (voir `README.md`). Le dire simplement : « c'est le prochain pas » ; ne pas improviser.
+Prérequis : le mode « 7 projets » a été chargé (voir `README.md`). Chaque chantier est alors un vrai projet « Démo · … ».
+- On montre : le sélecteur « Changer de chantier » (icône du chantier en haut). On passe de la résidence au parking en une touche : chaque projet s'ouvre avec ses propres plans, ouvrages, avancements, devis et situations. La page ouverte est gardée d'un chantier à l'autre quand elle existe.
+- Puis : la page « Tous les chantiers » : sept cartes avec l'avancement global, par corps d'état, par niveau et par lot, les réserves, les demandes. On trie par avancement : le chantier presque terminé et celui qui démarre se voient tout de suite.
+- Les exports : « Exporter l'état de tous les chantiers » (par corps d'état, par niveau, global) en CSV ou PDF, et « Exporter ce chantier » sur chaque carte.
+- Résultat attendu : le client voit que le gros œuvre est fini à l'hôtel et à peine commencé au parking, sans ouvrir un seul dossier.
+- Pièges : (a) si les cartes n'affichent pas toutes un avancement, toucher « Actualiser » (puis « Calculer tous les résumés » réservé au super administrateur, qui ne concerne que les projets visibles) ; (b) le chargement des sept projets prend de une à trois minutes : le faire avant la démonstration, jamais devant le client.
 
 ## 3. Lecture des plans par l'agent IA (3 min)
 - On montre : « Lire le plan avec l'agent IA ». On dépose `pdf/c1-residence-les-tilleuls.pdf` (plusieurs pages). La barre d'avancement montre les lots de pages lus.
@@ -48,9 +51,9 @@ Ce qu'on veut faire sentir : **une situation en quelques minutes, sans ressaisie
 - Piège : prévoir le réseau. Les captures à 390 et 820 px sont dans `captures/` si le réseau lâche.
 
 ## 8. Exports et démarches administratives (2 min)
-- On montre : « Exporter (données ou reporting) » et l'export CSV du suivi.
-- On parle des démarches : le jeu contient cinq demandes fictives par chantier (autorisation, déclaration, prolongation, levée de réserves, dossier de sécurité) avec des statuts variés.
-- Piège : il n'y a pas encore de module de demandes administratives dans l'application, ni d'export unique par corps d'état et par niveau pour tous les chantiers. Les présenter comme des demandes d'évolution, pas comme des fonctions existantes.
+- On montre : « Exporter l'état de tous les chantiers » (page « Tous les chantiers ») par corps d'état, par niveau ou global, en CSV ou PDF ; et « Exporter (données ou reporting) » pour les données d'un projet.
+- Démarches : le mode un seul projet charge des démarches fictives (autorisation, déclaration, prolongation, levée de réserves, dossier de sécurité) avec des statuts variés. **Le mode « 7 projets » ne charge pas les démarches** : le module est masqué par un réglage en cours de livraison. Ne pas en parler si la démonstration est faite en 7 projets, sauf pour dire que c'est en préparation.
+- Piège : ne pas promettre ce qui n'est pas visible à l'écran du jour de la démonstration.
 
 ## Les avantages à retenir (sans chiffres)
 - Un seul endroit pour tous les chantiers, au lieu d'un dossier par chantier.

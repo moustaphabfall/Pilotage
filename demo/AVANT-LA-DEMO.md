@@ -12,6 +12,12 @@
 - [ ] Onglet Finance > « Situations de travaux » : les devis « Démo » sont là, avec des situations « À vérifier » prêtes. Si la démonstration a déjà validé une situation, « Retirer » puis « Charger » remet l'état de départ.
 - [ ] Profil autorisé à valider les situations et à émettre les factures.
 
+**Mode 7 projets (bascule réelle d'un chantier à l'autre)**
+- [ ] Fait la veille (de 1 à 3 minutes) : bloc « Jeu de démonstration » > « Créer les 7 chantiers de démonstration (7 projets) ».
+- [ ] Le sélecteur de chantier liste les 7 projets « Démo · … ». « Tous les chantiers » affiche 7 cartes avec un avancement chacune (sinon « Actualiser »).
+- [ ] Pas de projet nommé `DEMO-C1` à `DEMO-C7` sans « Démo · » dans le nom (il bloquerait l'opération).
+- [ ] Après la démonstration : « Retirer les 7 chantiers de démonstration » (deux confirmations).
+
 **Les appareils**
 - [ ] Téléphone et tablette connectés, même compte, batterie pleine.
 - [ ] Une photo de chantier prête dans la galerie du téléphone (pour l'exemple « prendre une photo »).

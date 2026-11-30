@@ -51,6 +51,22 @@ Dans l'application : page Travaux, vue « Bibliothèque du projet », bouton « 
 
 Poids ajouté au projet : environ 1,5 Mo de données pour les ouvrages, pièces et plans, environ 0,2 Mo pour les devis, situations et factures, plus environ 0,2 Mo de lignes créées par l'application pour les pièces. Les images des plans (environ 3,8 Mo) ne sont **pas** dans les données du projet : l'application les lit à la demande dans les fichiers du dossier `demo/plans`. Il faut donc que le dossier `demo/` soit publié avec l'application.
 
+## Deux modes de chargement
+
+**Un seul projet** (le mode décrit ci-dessus) : les 7 chantiers sont des cartes dans le projet ouvert.
+
+**Sept projets** : bouton « Créer les 7 chantiers de démonstration (7 projets) » du même bloc (super administrateur). Il crée sept vrais projets, `DEMO-C1` à `DEMO-C7`, nommés « Démo · <chantier> », et charge dans chacun les données de son chantier seulement (plans, pièces, ouvrages, pastilles, avancements, devis, situations, factures ; pas les démarches). Il ne crée aucun compte : le super administrateur y a accès.
+
+- Chaque projet est rempli par le chemin normal de sauvegarde de l'application : la page bascule sur le projet, charge, enregistre, puis passe au suivant. À la fin, retour au projet d'origine. Un écran montre l'avancement.
+- Durée approximative : de une à trois minutes (la page se recharge à chaque projet).
+- Reprise : si l'opération est interrompue (réseau, fermeture de la page), elle est gardée sur l'appareil ; à la réouverture, l'écran propose « Reprendre » ou « Abandonner ». Les chantiers déjà chargés ne sont pas rechargés.
+- Idempotent : si `DEMO-Cn` existe déjà et porte « Démo · », il est réutilisé ; recharger ne crée aucun doublon. Un projet `DEMO-Cn` qui ne porte pas « Démo · » n'est jamais touché : l'opération s'arrête avec un message.
+- Les résumés des chantiers (page « Tous les chantiers ») sont écrits à l'enregistrement de chaque projet, puis vérifiés à la fin.
+- **Retrait** : « Retirer les 7 chantiers de démonstration », avec deux confirmations. Seuls les projets `DEMO-C1` à `DEMO-C7` portant « Démo · » sont touchés, jamais un autre. La suppression utilise la fonction existante de l'application (la même que l'écran de gestion des projets) ; si elle échoue pour un projet, ce projet est archivé et le message le dit. Le retrait est refusé depuis un projet de démonstration.
+- Dans un projet de démonstration, le mode un seul projet est désactivé (pour ne jamais y mélanger les autres chantiers).
+
+Contrôles : `node tests/demo-7-projets.e2e.js` (double du serveur : création idempotente, aucune fuite entre projets, reprise, retrait limité au préfixe, projets réels intacts, pas de défilement horizontal).
+
 ## Régénérer
 
 ```
