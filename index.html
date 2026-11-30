@@ -51862,7 +51862,7 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
    try{ var r=await calculerALaDemande(cibles[i].id); ok++; if(window.PILOTAGE_RESUMES&&window.PILOTAGE_RESUMES.ecrire){ try{ await window.PILOTAGE_RESUMES.ecrire(cibles[i].id,r); ecrit++; }catch(_){ } } }catch(_){ ko++; } }
   DT.occupe=false; DT.msg=ok+' '+T('résumé(s) calculé(s)')+' · '+ecrit+' '+T('enregistré(s) dans la base')+(ko?' · '+ko+' '+T('en échec (ouvrez ces chantiers une fois)'):'')+'.'; DT.msgKo=ko>0&&!ok; rendre();
  }
- window.chUi={calculerTous:calculerTous,blocDem:blocDem,charger:charger,actualiser:actualiser,rendre:rendre,etat:DT,feuilleBascule:feuilleBascule,ouvrirChantier:ouvrirChantier,exportFenetre:exportFenetre};
+ window.chUi={calculerALaDemande:calculerALaDemande,calculerTous:calculerTous,blocDem:blocDem,charger:charger,actualiser:actualiser,rendre:rendre,etat:DT,feuilleBascule:feuilleBascule,ouvrirChantier:ouvrirChantier,exportFenetre:exportFenetre};
 })();
 </script>
 <script id="plLecJs">
@@ -54048,10 +54048,12 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
  }
  function aNorm(pl,X,Y){ var cm=pl.cm_par_px; return {x:Math.round((pl.ox_px+X/cm)/pl.w*10000)/10000,y:Math.round((1-(pl.oy_px+Y/cm)/pl.h)*10000)/10000}; }
  var CEMAP={archi:'Architecture',go:'Structure',cc:'Clos et couvert',tech:'CET'};
- async function charger(){
-  var S=appState(), X=window.DcExchange; if(!S||!X||typeof taskBase!=='function') throw new Error('L’application n’est pas prête.');
+ async function charger(opts){
+  opts=opts||{}; var S=appState(), X=window.DcExchange; if(!S||!X||typeof taskBase!=='function') throw new Error('L’application n’est pas prête.');
+  if(!opts.projet&&/^DEMO-C[1-7]$/.test(String((window.PILOTAGE_PROJET&&window.PILOTAGE_PROJET.id)||''))) throw new Error('Ce projet est un chantier de démonstration : le jeu complet n’y est pas chargé.');
   var r=await fetch(URL_JEU,{cache:'no-cache'}); if(!r.ok) throw new Error('Le fichier du jeu de démonstration est introuvable.');
   var jeu=await r.json(); if(!jeu||jeu.format!=='bina-demo'||!Array.isArray(jeu.chantiers)) throw new Error('Fichier de démonstration illisible.');
+  if(opts.only){ jeu.chantiers=jeu.chantiers.filter(function(c){ return c.id===opts.only; }); if(jeu.chantiers.length!==1) throw new Error('Chantier de démonstration inconnu : '+opts.only); }
   var lus=jeu.chantiers.map(function(c){ var v=X.read(c.echange); if(!v.ok) throw new Error('Chantier '+c.code+' : '+v.erreurs[0]); return v; });
   ['tasks','plans','zonesChantier','batiments','niveaux','projetsMission','metiers'].forEach(function(k){ S[k]=Array.isArray(S[k])?S[k]:[]; }); S.nivBat=S.nivBat||{};
   var L=(typeof window.L_typesStructure==='function')?window.L_typesStructure():[], TSN={poteau:'Poteaux & structures verticales',poutre:'Poutres & éléments horizontaux',dalle:'Dalles, planchers & poinçonnement',semelle:'Semelles & fondations superficielles',pieu:'Pieux & fondations profondes',voile:'Voiles & murs en béton armé'};
@@ -54079,7 +54081,7 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
     var zonesPiece={}; S.zonesChantier.forEach(function(z){ if(z.demo&&z.niveau===lib&&z.parentId) zonesPiece[z.nom]=z.id; });
     function tache(nom,corps,extra){
      var tid='DEMO-T-'+nom; if(ids.tasks[tid]) return null; var av=c.avancement[nom]||{pct:0,etat:'afaire'}, met=metierPour(S,corps);
-     var t=taskBase(tid,nom,lib,Object.assign({etat:av.etat,pct:av.pct,quand:av.quand||'',dateFin:av.dateFin||'',dureeEstimee:Math.max(1,Math.round((new Date(av.dateFin)-new Date(av.quand))/86400000)||1),metierId:met.id,batId:bid,mbf:{projet:projNom},demo:true,demoChantier:c.code},extra||{}));
+     var t=taskBase(tid,nom,lib,Object.assign({etat:av.etat,pct:av.pct,quand:av.quand||'',dateFin:av.dateFin||'',dureeEstimee:Math.max(1,Math.round((new Date(av.dateFin)-new Date(av.quand))/86400000)||1),metierId:met.id,batId:bid,mbf:{projet:projNom},demo:true},opts.projet?{demoProjet:opts.projet}:{demoChantier:c.code},extra||{}));
      S.tasks.unshift(t); ids.tasks[tid]=1; n.taches++; return t;
     }
     (nv.ouvrages||[]).forEach(function(o){
@@ -54109,7 +54111,7 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
   }
   /* démarches administratives fictives (format neutre converti), idempotent */
   n.demarches=0;
-  try{ if(window.DcDemoDem){ var rd=await fetch(URL_DEM,{cache:'no-cache'}); if(rd.ok){ var nd=await rd.json(); S.demarches=Array.isArray(S.demarches)?S.demarches:[]; var exd={}; S.demarches.forEach(function(x){ exd[x.id]=1; }); n.demarches=window.DcDemoDem.ajouter(nd,S.demarches,function(id){ return !!exd[id]; }); } } }catch(_){ }
+  try{ if(window.DcDemoDem&&!opts.sansDemarches){ var rd=await fetch(URL_DEM,{cache:'no-cache'}); if(rd.ok){ var nd=await rd.json(); S.demarches=Array.isArray(S.demarches)?S.demarches:[]; var exd={}; S.demarches.forEach(function(x){ exd[x.id]=1; }); n.demarches=window.DcDemoDem.ajouter(nd,S.demarches,function(id){ return !!exd[id]; }); } } }catch(_){ }
   try{ if(typeof nbApplyOrder==='function') nbApplyOrder(); }catch(_){ }
   try{ persist(); }catch(_){ } try{ if(typeof renderAll==='function') renderAll(); }catch(_){ } try{ if(typeof renderFinDocs==='function') renderFinDocs(); }catch(_){ } try{ if(typeof sitRender==='function') sitRender(); }catch(_){ }
   return n;
@@ -54134,12 +54136,13 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
   try{ persist(); }catch(_){ } try{ if(typeof renderAll==='function') renderAll(); }catch(_){ } try{ if(typeof renderFinDocs==='function') renderFinDocs(); }catch(_){ } try{ if(typeof sitRender==='function') sitRender(); }catch(_){ }
   return av;
  }
- window.dcDemo={charger:charger,retirer:retirer,compte:compte,superAdmin:superAdmin};
+ window.dcDemo={appState:appState,charger:charger,retirer:retirer,compte:compte,superAdmin:superAdmin};
  function T(s){ try{ return window.dimT?window.dimT(s):s; }catch(_){ return s; } }
  window.dcDemoHtml=function(){
   var U=window.dcV2&&window.dcV2.ui; if(!U||!superAdmin()) return '';
   var c=compte(), etat=c.chantiers?'<p class="dcNote dcInfo">'+c.chantiers+' '+T('chantier(s) de démonstration présent(s) dans ce projet')+' · '+c.taches+' '+T('ouvrage(s)')+' · '+c.plans+' '+T('plan(s)')+' · '+c.finance+' '+T('document(s) de finance')+' · '+c.demarches+' '+T('démarche(s)')+'.</p>':'<p class="dcNote">'+T('Aucun chantier de démonstration dans ce projet.')+'</p>';
-  return U.sec('accueil.demo','Jeu de démonstration (super administrateur)','<p class="dcNote">'+T('Ajoute 7 chantiers fictifs à ce projet, avec leurs devis, situations et factures, marqués « Démo », sans toucher à vos données. Recharger ne crée pas de doublon. « Retirer » enlève seulement ce qui est marqué « Démo ». Les plans sont lus à la demande (aucun poids ajouté aux données du projet).')+'</p>'+etat+(msg?'<p class="'+(msgKo?'dcErr':'dcNote dcInfo')+'" role="status">'+U.esc(msg)+'</p>':'')+U.row([U.btn('download','Charger le jeu de démonstration','demo_charger',{disabled:occupe}),U.btn('trash','Retirer le jeu de démonstration','demo_retirer',{disabled:occupe||!c.chantiers})]));
+  var d7=window.dcDemo7Html?window.dcDemo7Html():null; if(d7&&d7.dansDemo) return U.sec('accueil.demo','Jeu de démonstration (super administrateur)',d7.html);
+  return U.sec('accueil.demo','Jeu de démonstration (super administrateur)','<p class="dcNote">'+T('Ajoute 7 chantiers fictifs à ce projet, avec leurs devis, situations et factures, marqués « Démo », sans toucher à vos données. Recharger ne crée pas de doublon. « Retirer » enlève seulement ce qui est marqué « Démo ». Les plans sont lus à la demande (aucun poids ajouté aux données du projet).')+'</p>'+etat+(msg?'<p class="'+(msgKo?'dcErr':'dcNote dcInfo')+'" role="status">'+U.esc(msg)+'</p>':'')+U.row([U.btn('download','Charger le jeu de démonstration','demo_charger',{disabled:occupe}),U.btn('trash','Retirer le jeu de démonstration','demo_retirer',{disabled:occupe||!c.chantiers})])+(d7?d7.html:''));
  };
  function rend(){ try{ window.dcV2.rendre(); }catch(_){ } }
  document.addEventListener('click',function(e){
@@ -54148,6 +54151,148 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
   if(act==='demo_charger') miniConfirm('Ajouter les 7 chantiers de démonstration à ce projet ? Vos données ne sont pas modifiées ; tout est marqué « Démo » et retirable.',async function(){ occupe=true; msg=T('Chargement…'); msgKo=false; rend(); try{ var n=await charger(); msg=n.chantiers||n.taches?(n.chantiers+' '+T('chantier(s),')+' '+n.taches+' '+T('ouvrage(s),')+' '+n.pieces+' '+T('pièce(s),')+' '+n.plans+' '+T('plan(s),')+' '+n.devis+' '+T('devis,')+' '+n.situations+' '+T('situation(s),')+' '+n.factures+' '+T('facture(s) ajoutés.')):T('Le jeu de démonstration était déjà présent : rien n’a été ajouté.'); }catch(er){ msg=er.message||String(er); msgKo=true; } occupe=false; rend(); },'Charger','Annuler');
   else miniConfirm('Retirer tout ce qui est marqué « Démo » de ce projet ? Vos données ne sont pas touchées.',function(){ var a=retirer(); msg=a?(a.chantiers+' '+T('chantier(s) et')+' '+a.taches+' '+T('ouvrage(s) retirés.')):''; msgKo=false; rend(); },'Retirer','Annuler');
  },true);
+})();
+</script>
+<script id="dcDemo7Js">
+(function(){
+ 'use strict';
+ /* Démonstration en 7 vrais projets : DEMO-C1 à DEMO-C7, un par chantier. Création par la voie existante (fonction d'administration), chargement de CHAQUE chantier dans SON projet par le chemin normal de sauvegarde
+    (bascule, chargement, sauvegarde), puis retour au projet d'origine. L'état de l'opération est gardé sur l'appareil : reprise possible après une interruption. Retrait limité aux projets DEMO-C1 à DEMO-C7. */
+ var JOBK='dc_demo7_job', MSGK='dc_demo7_msg', IDS=['DEMO-C1','DEMO-C2','DEMO-C3','DEMO-C4','DEMO-C5','DEMO-C6','DEMO-C7'];
+ var T=function(s){ try{ return window.dimT?window.dimT(s):s; }catch(_){ return s; } };
+ var esc=function(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
+ var pause=function(ms){ return new Promise(function(r){ setTimeout(r,ms); }); };
+ var estIdDemo=function(id){ return IDS.indexOf(String(id))>=0; };
+ var codeDe=function(id){ return 'c'+String(id).slice(-1); };
+ function lire(){ try{ return JSON.parse(localStorage.getItem(JOBK)||'null'); }catch(_){ return null; } }
+ function ecrire(j){ try{ if(j) localStorage.setItem(JOBK,JSON.stringify(j)); else localStorage.removeItem(JOBK); }catch(_){ } }
+ /* accès à l'application : remplaçable (les tests y mettent un double du serveur) */
+ var env={
+  superAdmin:function(){ var p=window.PILOTAGE_PROJET; return !!(p&&p.global===true); },
+  pid:function(){ var p=window.PILOTAGE_PROJET; return p?p.id:''; },
+  projets:function(){ var p=window.PILOTAGE_PROJET; return (p&&Array.isArray(p.projets))?p.projets:[]; },
+  creer:function(id,nom){ if(typeof window.PILOTAGE_ADM!=='function') throw new Error('Création de projet indisponible'); return window.PILOTAGE_ADM({action:'p_projet_create',id:id,nom:nom}); },
+  basculer:function(id){ if(typeof window.pilotageSwitchProjet!=='function') throw new Error('Changement de projet indisponible'); return window.pilotageSwitchProjet(id); },
+  recharger:function(){ location.reload(); },
+  supprimer:function(id){ return window.PILOTAGE_PROJ.supprimer(id); },
+  archiver:function(id){ return window.PILOTAGE_PROJ.archiver(id,true); },
+  charger:function(opts){ return window.dcDemo.charger(opts); },
+  jeu:async function(){ var r=await fetch('demo/jeu-demonstration.json',{cache:'no-cache'}); if(!r.ok) throw new Error('Le fichier du jeu de démonstration est introuvable.'); return r.json(); },
+  attendreSauvegarde:async function(){ var t0=Date.now(); try{ if(typeof persistFlush==='function') persistFlush(); }catch(_){ } while(Date.now()-t0<150000){ var el=document.getElementById('syncStatus'), dirty=false; try{ dirty=(typeof sbDirty==='function')?!!sbDirty():false; }catch(_){ } if(el&&el.dataset.kind==='ok'&&!dirty) return true; await pause(500); } throw new Error('L’enregistrement prend trop de temps.'); },
+  attendreProjet:async function(id){ var t0=Date.now(); await pause(1500); while(Date.now()-t0<150000){ var el=document.getElementById('syncStatus'); if(env.pid()===id&&el&&el.dataset.kind==='ok') return true; await pause(500); } throw new Error('Le projet ne s’est pas ouvert à temps.'); },
+  resume:async function(id){ if(!window.PILOTAGE_RESUMES) return false; var d=null; try{ d=await window.PILOTAGE_RESUMES.doc(id,'pilotage/resume'); }catch(_){ } if(d&&d.total) return true; var r=await window.chUi.calculerALaDemande(id); await window.PILOTAGE_RESUMES.ecrire(id,r); return true; }
+ };
+ /* ---------- écran d'avancement ---------- */
+ var ov=null;
+ function css(){ if(document.getElementById('dcD7Css')) return; var st=document.createElement('style'); st.id='dcD7Css'; st.textContent='.dcD7{position:fixed;inset:0;z-index:100050;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px}.dcD7 .box{background:var(--ds-bg,#fff);color:var(--ds-ink,#16232B);width:min(520px,100%);max-height:92vh;overflow:auto;border:2px solid var(--ds-accent,#FFC400);border-radius:16px;padding:16px 18px;box-sizing:border-box;font:15px/1.4 system-ui,sans-serif}.dcD7 h4{margin:0 0 8px;font-size:18px}.dcD7 progress{display:block;width:100%;height:14px;margin:8px 0;accent-color:var(--ds-accent,#FFC400)}.dcD7 ul{list-style:none;margin:8px 0;padding:0}.dcD7 li{display:flex;gap:8px;min-height:30px;align-items:center}.dcD7 .err{color:var(--ds-danger,#B4432D);font-weight:600}.dcD7 .ok{color:var(--ds-ok,#2f7d4f)}.dcD7 .row{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:10px}.dcD7 button{min-height:44px;min-width:44px;padding:8px 16px;border-radius:12px;border:2px solid var(--ds-accent,#FFC400);background:transparent;color:inherit;font:600 15px system-ui,sans-serif;cursor:pointer}.dcD7 button.pri{background:var(--ds-accent,#FFC400);color:#000}.dcD7 button:disabled{opacity:.4}'; document.head.appendChild(st); }
+ function noms(j){ return j.noms||{}; }
+ function dessiner(j,o){
+  o=o||{}; css(); if(!ov){ ov=document.createElement('div'); ov.className='dcD7'; ov.setAttribute('role','dialog'); ov.setAttribute('aria-modal','true'); document.body.appendChild(ov); }
+  var tot=IDS.length, fait=IDS.filter(function(i){ return j.done&&j.done[i]; }).length;
+  var etapes=['Création des projets','Chargement des chantiers','Retour au projet d’origine','Calcul des résumés'], pi={create:0,charge:1,retour:2,resume:3,fini:4}[j.phase];
+  var h='<div class="box"><h4>'+esc(T('Démonstration : 7 chantiers en 7 projets'))+'</h4>';
+  var cible=j.cur?(noms(j)[j.cur]||j.cur):'';
+  h+='<p>'+esc(o.titre||T(etapes[pi]||'Terminé'))+(cible&&j.phase==='charge'?' — '+esc(cible):'')+'</p><progress max="'+(tot+3)+'" value="'+Math.min(tot+3,(j.phase==='create'?0:fait)+(pi>=2?1:0)+(pi>=3?1:0)+(pi>=4?1:0))+'" aria-label="'+esc(T('Avancement'))+'"></progress>';
+  h+='<ul>'+IDS.map(function(id){ var ok=j.done&&j.done[id], cur=j.cur===id&&!ok; return '<li><span class="'+(ok?'ok':'')+'" aria-hidden="true">'+(ok?'✓':(cur?'…':'○'))+'</span><span>'+esc(noms(j)[id]||id)+'</span></li>'; }).join('')+'</ul>';
+  if(o.erreur) h+='<p class="err" role="alert">'+esc(o.erreur)+'</p>';
+  if(o.msg) h+='<p class="ok" role="status">'+esc(o.msg)+'</p>';
+  h+='<div class="row">'+(o.boutons||'')+'</div></div>'; ov.innerHTML=h;
+ }
+ function fermer(){ if(ov){ ov.remove(); ov=null; } }
+ /* ---------- opération ---------- */
+ async function avancer(){
+  var j=lire(); if(!j) return; j.done=j.done||{};
+  try{
+   if(j.phase==='create'){
+    var jeu=await env.jeu(); j.noms=j.noms||{}; jeu.chantiers.forEach(function(c){ j.noms['DEMO-'+c.code]='Démo · '+c.nom; });
+    for(var i=0;i<IDS.length;i++){ var id=IDS[i]; if(!j.noms[id]) throw new Error('Chantier de démonstration inconnu : '+id);
+     dessiner(j,{titre:T('Création des projets')+' : '+(i+1)+' / '+IDS.length});
+     var ex=env.projets().filter(function(p){ return p.id===id; })[0];
+     if(ex&&!/^Démo · /.test(String(ex.nom||''))) throw new Error('Le projet '+id+' existe déjà mais n’est pas marqué « Démo » : il n’est pas touché. Renommez-le ou supprimez-le, puis reprenez.');
+     if(ex||(j.crees&&j.crees[id])) continue;
+     try{ await env.creer(id,j.noms[id]); }catch(e){ if(!/exist|dupl|unique|already|violates/i.test(String(e&&e.message||e))) throw e; }
+     j.crees=j.crees||{}; j.crees[id]=true; ecrire(j); }
+    j.phase='charge'; ecrire(j);
+   }
+   while(j.phase==='charge'){
+    var nx=IDS.filter(function(i){ return !j.done[i]; })[0];
+    if(!nx){ j.phase='retour'; j.cur=''; ecrire(j); break; }
+    if(env.pid()!==nx){
+     if(env.pid()===j.orig||!estIdDemo(env.pid())){ try{ await env.attendreSauvegarde(); }catch(_){ } }
+     j.cur=nx; j.auto=true; ecrire(j); dessiner(j,{titre:T('Ouverture du projet')}); await env.basculer(nx); return;
+    }
+    j.cur=nx; ecrire(j); dessiner(j,{titre:T('Chargement du chantier')});
+    await env.attendreProjet(nx);
+    await env.charger({only:codeDe(nx),projet:nx,sansDemarches:true});
+    dessiner(j,{titre:T('Enregistrement du chantier')});
+    await env.attendreSauvegarde();
+    j.done[nx]=true; j.cur=''; ecrire(j);
+   }
+   if(j.phase==='retour'){
+    if(env.pid()!==j.orig){ j.auto=true; ecrire(j); dessiner(j,{titre:T('Retour au projet d’origine')}); await env.basculer(j.orig); return; }
+    j.phase='resume'; ecrire(j);
+   }
+   if(j.phase==='resume'){
+    await env.attendreProjet(j.orig); var ko=0;
+    for(var k=0;k<IDS.length;k++){ dessiner(j,{titre:T('Calcul des résumés')+' : '+(k+1)+' / '+IDS.length}); try{ await env.resume(IDS[k]); }catch(_){ ko++; } }
+    j.phase='fini'; j.ko=ko; ecrire(j);
+   }
+   if(j.phase==='fini'){
+    var m=T('Terminé : 7 chantiers de démonstration sont prêts.')+(j.ko?' '+j.ko+' '+T('résumé(s) à calculer en ouvrant « Tous les chantiers ».'):'');
+    try{ localStorage.setItem(MSGK,m); }catch(_){ } ecrire(null); dessiner(j,{titre:T('Terminé'),msg:m,boutons:'<button type="button" class="pri" data-d7="fermer">'+esc(T('Fermer'))+'</button>'});
+    try{ if(window.chUi&&window.chUi.actualiser) window.chUi.actualiser(); }catch(_){ }
+   }
+  }catch(e){ j.erreur=String(e&&e.message||e); ecrire(j); dessiner(j,{erreur:j.erreur+' '+T('Rien n’a été supprimé. Vous pouvez reprendre.'),boutons:'<button type="button" class="pri" data-d7="reprendre">'+esc(T('Reprendre'))+'</button><button type="button" data-d7="abandonner">'+esc(T('Abandonner'))+'</button>'}); }
+ }
+ async function demarrer(){
+  if(!env.superAdmin()) throw new Error('Réservé au super administrateur.');
+  if(estIdDemo(env.pid())) throw new Error('Ouvrez un projet qui n’est pas un chantier de démonstration.');
+  if(lire()) throw new Error('Une opération est déjà en cours : reprenez-la ou abandonnez-la.');
+  try{ await env.attendreSauvegarde(); }catch(_){ }
+  var j={v:1,phase:'create',orig:env.pid(),done:{},noms:{},crees:{},cur:'',auto:false,debut:new Date().toISOString()}; ecrire(j); await avancer();
+ }
+ /* au démarrage de la page : une opération déclenchée par elle-même continue seule ; une opération trouvée après interruption demande confirmation */
+ async function boot(){
+  var j=lire(); if(!j||!env.superAdmin()) return;
+  var auto=!!j.auto; j.auto=false; ecrire(j);
+  if(auto&&(j.phase==='charge'?(env.pid()===j.cur):(j.phase==='retour'?(env.pid()===j.orig):true))&&!j.erreur){ dessiner(j,{titre:T('Reprise automatique')}); await avancer(); return; }
+  dessiner(j,{titre:T('Une opération de démonstration est en cours'),erreur:j.erreur||'',boutons:'<button type="button" class="pri" data-d7="reprendre">'+esc(T('Reprendre'))+'</button><button type="button" data-d7="abandonner">'+esc(T('Abandonner'))+'</button>'});
+ }
+ function abandonner(){ ecrire(null); fermer(); }
+ /* retrait : seulement DEMO-C1 à DEMO-C7 portant la marque « Démo » ; suppression par la fonction existante, sinon archivage */
+ async function retirer(){
+  if(!env.superAdmin()) throw new Error('Réservé au super administrateur.');
+  if(estIdDemo(env.pid())) throw new Error('Ouvrez d’abord un projet qui n’est pas un chantier de démonstration.');
+  if(lire()) throw new Error('Une opération de chargement est en cours : abandonnez-la d’abord.');
+  var cibles=env.projets().filter(function(p){ return estIdDemo(p.id)&&/^Démo · /.test(String(p.nom||'')); }), ignores=env.projets().filter(function(p){ return estIdDemo(p.id)&&!/^Démo · /.test(String(p.nom||'')); }).length;
+  var res={supprimes:0,archives:0,echecs:0,ignores:ignores};
+  for(var i=0;i<cibles.length;i++){ var id=cibles[i].id; if(!/^DEMO-C[1-7]$/.test(id)||id===env.pid()) continue;
+   try{ await env.supprimer(id); res.supprimes++; }catch(e){ try{ await env.archiver(id); res.archives++; }catch(e2){ res.echecs++; } } }
+  return res;
+ }
+ /* ---------- bloc dans l'écran de démonstration ---------- */
+ function etat(){ var p=env.projets().filter(function(x){ return estIdDemo(x.id); }); return {presents:p.length,dansDemo:estIdDemo(env.pid()),job:lire()}; }
+ var msg='', msgKo=false;
+ window.dcDemo7Html=function(){
+  var U=window.dcV2&&window.dcV2.ui; if(!U) return null; var e=etat();
+  if(e.dansDemo) return {dansDemo:true,html:'<p class="dcNote">'+T('Ce projet est un chantier de démonstration. Pour le recharger ou le retirer, ouvrez un autre projet (le vôtre) puis revenez ici.')+'</p>'};
+  var h='<h6 style="margin:14px 0 4px">'+esc(T('Sept chantiers, sept projets'))+'</h6><p class="dcNote">'+T('Crée 7 vrais projets « Démo · … » (DEMO-C1 à DEMO-C7), un par chantier, chacun avec ses plans, pièces, ouvrages, avancements, devis, situations et factures. Votre projet et vos autres projets ne sont pas modifiés. Durée : de 1 à 3 minutes, la page se recharge à chaque projet ; l’opération peut être reprise si elle est interrompue.')+'</p>';
+  h+='<p class="dcNote'+(e.presents?' dcInfo':'')+'">'+(e.presents?e.presents+' / 7 '+T('projets de démonstration présents.'):T('Aucun projet de démonstration.'))+(e.job?' '+T('Une opération est en cours ou interrompue.'):'')+'</p>';
+  if(msg) h+='<p class="'+(msgKo?'dcErr':'dcNote dcInfo')+'" role="status">'+esc(msg)+'</p>';
+  h+=U.row([U.btn('building','Créer les 7 chantiers de démonstration (7 projets)','demo7_creer',{disabled:!!e.job}),U.btn('trash','Retirer les 7 chantiers de démonstration','demo7_retirer',{disabled:!e.presents||!!e.job})]);
+  return {dansDemo:false,html:h};
+ };
+ function rend(){ try{ window.dcV2.rendre(); }catch(_){ } }
+ function confirmer(texte,ok,oui,non){ if(typeof miniConfirm==='function') miniConfirm(texte,ok,oui,non); else if(window.confirm(texte)) ok(); }
+ document.addEventListener('click',function(ev){
+  var d=ev.target.closest&&ev.target.closest('[data-d7]'); if(d){ ev.preventDefault(); var a=d.getAttribute('data-d7'); if(a==='fermer') fermer(); if(a==='abandonner') abandonner(); if(a==='reprendre'){ var j=lire(); if(j){ delete j.erreur; ecrire(j); avancer(); } } return; }
+  var b=ev.target.closest&&ev.target.closest('[data-dc="demo7_creer"],[data-dc="demo7_retirer"]'); if(!b||b.disabled) return; ev.stopPropagation(); ev.preventDefault();
+  var act=b.getAttribute('data-dc'); if(!env.superAdmin()) return;
+  if(act==='demo7_creer') confirmer('Créer 7 projets de démonstration (DEMO-C1 à DEMO-C7) et y charger les chantiers fictifs ? Vos projets ne sont pas modifiés. La page se rechargera plusieurs fois.',function(){ msg=''; msgKo=false; demarrer().catch(function(er){ msg=er.message||String(er); msgKo=true; rend(); }); },'Créer','Annuler');
+  else confirmer('Retirer les 7 chantiers de démonstration ? Seuls les projets DEMO-C1 à DEMO-C7 marqués « Démo » seront touchés.',function(){ confirmer('Dernière vérification : supprimer définitivement les projets DEMO-C1 à DEMO-C7 et toutes leurs données ? Vos autres projets ne sont jamais touchés.',function(){ msg=T('Retrait en cours…'); msgKo=false; rend(); retirer().then(function(r){ msg=r.supprimes+' '+T('projet(s) supprimé(s)')+(r.archives?', '+r.archives+' '+T('archivé(s) (suppression impossible)'):'')+(r.echecs?', '+r.echecs+' '+T('en échec'):'')+(r.ignores?', '+r.ignores+' '+T('ignoré(s) (marque Démo absente)'):'')+'.'; msgKo=r.echecs>0; try{ localStorage.setItem(MSGK,msg); }catch(_){ } env.recharger(); },function(er){ msg=er.message||String(er); msgKo=true; rend(); }); },'Supprimer','Annuler'); },'Continuer','Annuler');
+ },true);
+ window.addEventListener('load',function(){ setTimeout(function(){ try{ boot(); }catch(_){ } },2500); });
+ window.dcDemo7={env:env,IDS:IDS,demarrer:demarrer,avancer:avancer,boot:boot,retirer:retirer,lire:lire,abandonner:abandonner,fermer:fermer,estIdDemo:estIdDemo};
 })();
 </script>
 <script id="demAdmJs">
