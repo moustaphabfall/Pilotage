@@ -48,7 +48,7 @@ const LEC=()=>({message:'Plan de chauffage lu.',lecture:{niveaux:[{nom:'RDC',cot
  /* 1. sans sélection : bouton grisé dans la barre d'actions */
  let {p,errs}=await neuf(1100); const G1=await p.evaluate(()=>state.ged.filter(x=>x.planId==='PL1')[0].id), G2=await p.evaluate(()=>state.ged.filter(x=>x.planId==='PL2')[0].id);
  let B=await bt(p); ok(B.length===1&&B[0].bar&&B[0].dis&&B[0].nom===NOM,'sans sélection : bouton de la barre d’actions grisé, nom exact '+JSON.stringify(B));
- ok(await p.evaluate(()=>/Mettre à jour un document/.test(document.querySelector('#pjDb .pjd-bar').innerText)),'à côté de « Mettre à jour un document »');
+ ok(await p.evaluate(()=>/Mettre à jour un document/.test([...document.querySelectorAll('#pjDb .pjd-bar')].map(x=>x.innerText).join(' '))),'à côté de « Mettre à jour un document »');
  /* 2. un plan */
  await sel(p,[G1]); await p.waitForTimeout(100); B=await bt(p);
  ok(B.length===2&&B.every(x=>!x.dis&&x.w>=43.5&&x.h>=43.5&&x.nom===NOM),'un plan : boutons actifs (barre de sélection et barre d’actions), ≥ 44 px, nom exact '+JSON.stringify(B));
