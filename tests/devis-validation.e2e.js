@@ -100,7 +100,7 @@ const PDF='data:application/pdf;base64,JVBERi0xLjQKJSVFT0YK';
  await clic(p,'close'); await p.evaluate(()=>window.dvlLireDoc('G9')); await p.waitForTimeout(400); q=await prompt(p); ok(/déjà en cours/.test(q),'devis déjà en cours : proposition de reprise'); await p.click('#miniPromptOkBtn'); await p.waitForTimeout(200); ok(await p.evaluate(()=>!!document.getElementById('dvlPage')),'reprise du devis en cours'); await clic(p,'close');
  await p.evaluate(()=>window.dvlLireDoc('G10')); await p.waitForTimeout(300); ok(/sensible/.test(await prompt(p)),'document sensible jamais envoyé à l’IA'); ok(await p.evaluate(()=>window.__corps.length)===1,'aucun appel pour le document sensible');
  ok(errs.length===0,'aucune erreur de page (scénario 5) : '+errs.join(' ; '));
- /* 7. vrai dépôt par la fenêtre « Déposer » des documents, puis bouton « Lire comme un devis » sur un document existant */
+ /* 7. vrai dépôt par la fenêtre « Déposer » des documents, puis bouton « Créer des pièces, des ouvrages et lier à un devis » sur un document existant */
  ({p,errs}=await neuf(1100));
  await p.evaluate(()=>{ showPage('travaux'); pjOpenLib(); const e=document.querySelector('[data-mode=etude]'); if(e) e.click(); }); await p.waitForTimeout(1000);
  const fc=p.waitForEvent('filechooser',{timeout:8000}).catch(()=>null);
@@ -109,8 +109,8 @@ const PDF='data:application/pdf;base64,JVBERi0xLjQKJSVFT0YK';
  if(ch){ await ch.setFiles({name:'devis-chauffage.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\n%%EOF\n')}); await p.waitForTimeout(1500); q=await prompt(p); ok(/Ce document ressemble à un devis/.test(q),'vrai dépôt : la question est posée : '+q); await p.click('#miniPromptCancelBtn'); await p.waitForTimeout(200); ok(await p.evaluate(()=>state.ged.some(g=>g.nom==='devis-chauffage')),'Non : le document reste dans les documents'); }
  await p.evaluate(()=>{ const g=state.ged.find(x=>x.nom==='devis-chauffage'); if(g) window.__gid=g.id; });
  await p.evaluate(()=>{ const tr=document.querySelector('tr[data-did="'+window.__gid+'"] td[data-dind]'); if(tr) tr.click(); }); await p.waitForTimeout(400);
- ok(await p.evaluate(()=>!!document.querySelector('#modalBody [data-devlire]')),'bouton « Lire comme un devis » sur un document existant');
- await p.evaluate(()=>{ const b=document.querySelector('#modalBody [data-devlire]'); if(b) b.click(); }); await p.waitForTimeout(800);
+ ok(await p.evaluate(()=>!!document.querySelector('#modalBody [data-clier]')),'bouton « Créer des pièces, des ouvrages et lier à un devis » sur un document existant');
+ await p.evaluate(()=>{ const b=document.querySelector('#modalBody [data-clier]'); if(b) b.click(); }); await p.waitForTimeout(300); await p.evaluate(()=>{ const b=document.querySelector('#depDlg [data-dta="maintenant"]'); if(b) b.click(); }); await p.waitForTimeout(800);
  ok(await p.evaluate(()=>!!document.getElementById('dvlPage')),'lancement à la main : la page « Validons le devis » s’ouvre');
  ok(errs.length===0,'aucune erreur de page (scénario 7) : '+errs.join(' ; '));
  /* 6. tailles d'écran : pas de défilement horizontal, boutons de 44 px, au plus trois par ligne, œil accessible */

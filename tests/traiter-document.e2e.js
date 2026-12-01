@@ -1,4 +1,4 @@
-/* Test navigateur de « Traiter ce document » : registre des parcours (plan, devis, type inconnu), reprise, retraitement, traiter plus tard, boutons de la liste des documents et des ouvrages.
+/* Test navigateur du registre de traitement des documents : registre des parcours (plan, devis, type inconnu), reprise, retraitement, traiter plus tard, boutons de la liste des documents et des ouvrages.
    Lancer : node tests/traiter-document.e2e.js   (nécessite playwright et chromium) ; variable CAPT = dossier des captures */
 const {chromium}=require('playwright'); const path=require('path');
 const URL_='file://'+path.join(__dirname,'..','index.html'); let n=0, bad=0; const CAPT=process.env.CAPT||'';
@@ -52,16 +52,16 @@ const LEC=()=>({message:'Plan de chauffage lu.',lecture:{niveaux:[{nom:'RDC',cot
  await p.evaluate(()=>window.docTrait.ouvrir('DX1')); await p.waitForTimeout(150);
  let t=await txt(p); ok(/Pas de traitement pour ce type/.test(t)&&/Plan, Devis/.test(t),'type inconnu : message simple et liste des types traités ('+t.replace(/\n/g,' | ')+')');
  await dta(p,'fermer');
- ok(await p.evaluate(()=>window.docTrait.libelle('DX1'))==='Traiter ce document','libellé par défaut');
+ ok(await p.evaluate(()=>window.docTrait.libelle('DX1'))==='Créer des pièces, des ouvrages et lier à un devis','un seul libellé pour tous les documents');
  /* 2. devis : traiter, reprendre, retraiter */
  await p.evaluate(()=>window.docTrait.ouvrir('DV1')); await dta(p,'maintenant'); await p.waitForTimeout(100);
  ok(JSON.stringify(await p.evaluate(()=>window.__appels))==='[["lire","DV1"]]','devis : lance « Validons le devis »');
  await p.evaluate(()=>{ state.devisLectures=[{id:'DVL-1',statut:'encours',source:{docId:'DV1'},devis:{lignes:[]},etat:{}}]; });
- ok(await p.evaluate(()=>window.docTrait.libelle('DV1'))==='Reprendre le traitement','devis en cours : « Reprendre le traitement »');
+ ok(await p.evaluate(()=>window.docTrait.etat('DV1'))==='encours','devis en cours : « Reprendre le traitement »');
  await p.evaluate(()=>window.docTrait.ouvrir('DV1')); await dta(p,'reprendre'); await p.waitForTimeout(100);
  ok(JSON.stringify(await p.evaluate(()=>window.__appels.slice(-1)))==='[["ouvrir","DVL-1"]]','devis : reprend le brouillon exact');
  await p.evaluate(()=>{ state.devisLectures=[]; state.finDocs.push({id:'FIN-Z',type:'devis',titre:'Z',lignes:[{id:'Z1',libelle:'x',liens:[]}],lecture:{docSourceId:'DV1'}}); });
- ok(await p.evaluate(()=>window.docTrait.libelle('DV1'))==='Retraiter','devis déjà traité : « Retraiter »');
+ ok(await p.evaluate(()=>window.docTrait.etat('DV1'))==='traite','devis déjà traité : « Retraiter »');
  await p.evaluate(()=>window.docTrait.ouvrir('DV1')); t=await txt(p); ok(/Retraiter/.test(t)&&/Voir le résultat/.test(t)&&/aucun doublon/.test(t),'devis traité : retraiter ou voir le résultat'); await dta(p,'retraiter'); await p.waitForTimeout(100);
  ok(JSON.stringify(await p.evaluate(()=>window.__appels.slice(-1)))==='[["lire","DV1"]]','retraitement du devis relit le document');
  await p.evaluate(()=>{ state.finDocs=state.finDocs.filter(d=>d.id!=='FIN-Z'); });
@@ -70,17 +70,17 @@ const LEC=()=>({message:'Plan de chauffage lu.',lecture:{niveaux:[{nom:'RDC',cot
  await dta(p,'tard'); await p.waitForTimeout(300);
  ok((await rec(p)).length===1&&(await rec(p))[0].attente,'plus tard : la procédure démarre en attente');
  ok(/en attente/.test(await p.evaluate(()=>{ const e=document.getElementById('depBandeau'); return e&&!e.hidden?e.innerText:''; })),'visible dans le bandeau');
- ok(await p.evaluate(g=>window.docTrait.libelle(g),gid)==='Traiter (en attente)','libellé : en attente');
+ ok(await p.evaluate(g=>window.docTrait.etat(g),gid)==='encours','libellé : en attente');
  await p.evaluate(()=>window.depotsOuvrirListe()); ok(/Dépôts en cours \(1\)/.test(await txt(p))&&/en attente/.test(await txt(p)),'visible dans « Dépôts en cours »'); await p.click('#depDlg [data-dba="fermerdlg"]');
  await p.evaluate(g=>window.docTrait.ouvrir(g),gid); await dta(p,'reprendre'); await p.waitForTimeout(300);
  ok(await step(p)==='devis','traiter maintenant : parcours de dépôt de plan ouvert');
  await clic(p,'pickd','FIN-T'); await clic(p,'suite1'); await p.click('#pdPage [data-a="fermer"]'); await p.waitForTimeout(200);
- ok(await p.evaluate(g=>window.docTrait.libelle(g),gid)==='Reprendre le traitement','procédure en cours : « Reprendre le traitement »');
+ ok(await p.evaluate(g=>window.docTrait.etat(g),gid)==='encours','procédure en cours : « Reprendre le traitement »');
  await p.evaluate(g=>window.docTrait.ouvrir(g),gid); await dta(p,'reprendre'); await p.waitForTimeout(300);
  ok(await step(p)==='lignes','reprise à l’étape exacte (choix des lignes)');
  await clic(p,'suite2'); await p.waitForFunction(()=>window.pdTest.etat().step==='valider',null,{timeout:15000}); await clic(p,'tout3'); await clic(p,'creer'); await p.waitForTimeout(400);
  const c1=await taches(p); ok(c1.t>0&&c1.z>0,'plan traité : pièces et ouvrages créés'); await clic(p,'fin'); await p.waitForTimeout(200);
- ok(await p.evaluate(g=>window.docTrait.libelle(g),gid)==='Retraiter','plan traité : « Retraiter »');
+ ok(await p.evaluate(g=>window.docTrait.etat(g),gid)==='traite','plan traité : « Retraiter »');
  await p.evaluate(g=>window.docTrait.ouvrir(g),gid); t=await txt(p); ok(/Retraiter/.test(t)&&/Voir le résultat/.test(t),'retraiter ou voir le résultat');
  await dta(p,'retraiter'); await p.waitForTimeout(300); ok(await step(p)==='devis','retraiter : nouveau parcours');
  await clic(p,'pickd','FIN-T'); await clic(p,'suite1'); await clic(p,'suite2'); await p.waitForFunction(()=>window.pdTest.etat().step==='valider',null,{timeout:15000}); await clic(p,'tout3'); await clic(p,'creer'); await p.waitForTimeout(400);
@@ -103,11 +103,11 @@ const LEC=()=>({message:'Plan de chauffage lu.',lecture:{niveaux:[{nom:'RDC',cot
  ok(nb>=3,'liste des documents : un bouton « Traiter » par document ('+nb+')');
  const cible=await p.evaluate(()=>{ const q=[].filter.call(document.querySelectorAll('#pjDb [data-dtrait]'),e=>e.dataset.dtrait==='DX1')[0]; if(!q) return null; const r=q.getBoundingClientRect(); return {w:r.width,h:r.height}; });
  ok(cible&&cible.w>=43.5&&cible.h>=43.5,'cible tactile 44 px '+JSON.stringify(cible));
- await p.evaluate(()=>document.querySelector('#pjDb [data-dtrait="DX1"]').click()); await p.waitForTimeout(150); ok(/Pas de traitement pour ce type/.test(await txt(p)),'bouton de la liste : même point d’entrée'); await dta(p,'fermer');
- for(const k of [2,3,5,6,7,8]){ await p.click('#pjDb tr[data-did="DV1"] td:nth-child('+k+')'); await p.waitForTimeout(150); if(await p.evaluate(()=>document.getElementById('modalBody').innerText.length>0)) break; } await p.waitForTimeout(250); ok(await p.evaluate(()=>!!document.querySelector('#modalBody [data-traiter]')),'fiche d’un document : bouton Traiter'); await p.click('#modalBody [data-traiter]'); await p.waitForTimeout(150); ok(/devis/i.test(await txt(p)),'depuis la fiche : parcours devis proposé'); await dta(p,'fermer');
+ ok(await p.evaluate(()=>{ const b=document.querySelector('#pjDb [data-dtrait="DX1"]'); return b.disabled&&/pas traité/.test(b.title); }),'bouton de la ligne : grisé avec la raison pour un autre type'); await p.evaluate(()=>window.docTrait.ouvrir('DX1')); ok(/Pas de traitement pour ce type/.test(await txt(p)),'registre : message pour un type inconnu'); await dta(p,'fermer'); await p.evaluate(()=>document.querySelector('#pjDb [data-dtrait="DV1"]').click()); await p.waitForTimeout(150); ok(/devis/i.test(await txt(p)),'bouton de la ligne : devis → « Validons le devis » proposé'); await dta(p,'fermer');
+ for(const k of [2,3,5,6,7,8]){ await p.click('#pjDb tr[data-did="DV1"] td:nth-child('+k+')'); await p.waitForTimeout(150); if(await p.evaluate(()=>document.getElementById('modalBody').innerText.length>0)) break; } await p.waitForTimeout(250); ok(await p.evaluate(()=>!!document.querySelector('#modalBody [data-clier]')),'fiche d’un document : bouton Traiter'); await p.click('#modalBody [data-clier]'); await p.waitForTimeout(150); ok(/devis/i.test(await txt(p)),'depuis la fiche : parcours devis proposé'); await dta(p,'fermer');
  await p.evaluate(()=>{ document.querySelector('#pjDb [data-mode="exe"]')&&document.querySelector('#pjDb [data-mode="exe"]').click(); window.__dbRender(); }); await p.waitForTimeout(200);
  ok(await p.evaluate(()=>!!document.querySelector('#pjDb [data-act="traitplan"]')),'ouvrages du projet : bouton « Traiter un plan »');
- await p.evaluate(()=>document.querySelector('#pjDb [data-act="traitplan"]').click()); await p.waitForTimeout(150); t=await txt(p); ok(/Plan chauffage RDC/.test(t)&&/Traiter ce document/.test(t),'ouvrages : liste des plans avec leur action');
+ await p.evaluate(()=>document.querySelector('#pjDb [data-act="traitplan"]').click()); await p.waitForTimeout(150); t=await txt(p); ok(/Plan chauffage RDC/.test(t)&&/Traiter maintenant/.test(t),'ouvrages : liste des plans avec leur action');
  ok(errs.length===0,'aucune erreur de page (boutons) '+errs.join('|')); await p.close();
  await b.close(); console.log(n+' tests, '+bad+' échec(s)'); process.exit(bad?1:0);
 })();
