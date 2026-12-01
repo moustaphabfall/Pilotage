@@ -83,9 +83,9 @@ const SEED=()=>{
  await p.click('#ascPage [data-a="fd"]'); ok(await p.evaluate(()=>!document.querySelector('#ascPage [data-k="ouvrage"][data-id="T1"]')&&!!document.querySelector('#ascPage [data-k="ouvrage"][data-id="T5"]')),'filtre « Pas encore associé » côté plans');
  await p.click('#ascPage [data-a="fg"]'); await p.click('#ascPage [data-a="fd"]');
  /* repli avec œil */
- const eyeSel='#ascPage [data-a="eye"]'; const n0=await p.evaluate(s=>document.querySelectorAll(s+'[aria-pressed="true"]').length,eyeSel);
- ok(await p.evaluate(s=>[].every.call(document.querySelectorAll(s),e=>{ const q=e.getBoundingClientRect(); return q.width>=43.5&&q.height>=43.5; }),eyeSel),'tous les yeux ≥ 44 px');
- await p.click(eyeSel); ok(await p.evaluate(s=>document.querySelectorAll(s+'[aria-pressed="false"]').length,eyeSel)===1,'un œil barré après repli'); await p.click(eyeSel);
+ const arwSel='#ascPage [data-a="eye"]'; const n0=await p.evaluate(s=>document.querySelectorAll(s+'[aria-pressed="true"]').length,arwSel);
+ ok(await p.evaluate(s=>[].every.call(document.querySelectorAll(s),e=>{ const q=e.getBoundingClientRect(); return q.width>=43.5&&q.height>=43.5; }),arwSel),'tous les yeux ≥ 44 px');
+ await p.click(arwSel); ok(await p.evaluate(s=>document.querySelectorAll(s+'[aria-pressed="false"]').length,arwSel)===1,'une flèche repliée après repli'); await p.click(arwSel);
  /* recherche */
  await p.fill('#ascPage [data-q="d"]','salon'); ok(await p.evaluate(()=>document.querySelectorAll('#ascPage [data-k="ouvrage"]').length)===1,'recherche côté plans');
  await p.fill('#ascPage [data-q="d"]','');

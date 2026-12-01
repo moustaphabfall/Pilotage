@@ -56,7 +56,7 @@ const SEED_PLAT=()=>{
  await p.evaluate(i=>window.assocOpen(i),id); await p.waitForTimeout(300);
  ok(await p.evaluate(()=>document.querySelectorAll('#ascPage [data-k="ligne"]').length)===11,'les onze lignes sont dans l’arbre');
  ok(await p.evaluate(()=>{ let m=0; [].forEach.call(document.querySelectorAll('#ascPage [data-c="d"] .ascNode'),e=>{ let k=0, x=e; while(x&&x.id!=='ascPage'){ if(x.classList&&x.classList.contains('ascNode')) k++; x=x.parentElement; } m=Math.max(m,k); }); return m; })>=6,'arbre pliable à six niveaux d’imbrication');
- ok(await p.evaluate(()=>document.querySelectorAll('#ascPage [data-c="d"] .ascEye').length)>=10,'chaque pièce a son petit œil');
+ ok(await p.evaluate(()=>document.querySelectorAll('#ascPage [data-c="d"] .ascArw').length)>=10,'chaque pièce a son petite flèche');
  const cProd=await cleP(p,'Production'), cRac=await cleP(p,'Raccordements'), cHyd=await cleP(p,'Hydraulique');
  await aclic(p,'groupe',cProd); ok(/Pièce du devis choisie/.test(await p.evaluate(()=>document.querySelector('#ascPage .ascHint').innerText)),'pièce du devis choisie');
  await aclic(p,'ouvrage','T1'); ok(await p.evaluate(()=>{ const x=state.finDocs.filter(y=>y.type==='devis')[0]; return Object.keys(x.liensPieces||{}).length===1; }),'lien posé sur la pièce parente');
@@ -112,8 +112,8 @@ const SEED_PLAT=()=>{
   ok((await sansDefil(p,'#ascPage')).length===0,'association : pas de défilement horizontal à '+w+' '+JSON.stringify(await sansDefil(p,'#ascPage')));
   const ci=await p.evaluate(()=>{ const r=document.getElementById('ascPage'), m=[]; [].forEach.call(r.querySelectorAll('button,select,input'),e=>{ const q=e.getBoundingClientRect(); if(q.width>0&&q.height>0&&(q.height<43.5||q.width<43.5)) m.push((e.dataset.a||e.tagName)+':'+Math.round(q.width)+'x'+Math.round(q.height)); }); return m; }); ok(ci.length===0,'association : cibles de 44 px à '+w+' '+ci.join(','));
   ok(await p.evaluate(()=>Math.max.apply(null,[0].concat([].map.call(document.querySelectorAll('#ascPage .ascBtns'),g=>g.children.length))))<=3,'association : au plus trois boutons par ligne à '+w);
-  /* œil : masque puis réaffiche une pièce */
-  const k0=await p.evaluate(()=>document.querySelector('#ascPage [data-c="d"] .ascNodeH .ascEye').dataset.k); await p.click('#ascPage .ascEye[data-k="'+k0+'"]'); ok(await p.evaluate(k=>document.querySelector('#ascPage .ascEye[data-k="'+k+'"]').getAttribute('aria-pressed'),k0)==='false','œil : pièce masquée à '+w); await p.click('#ascPage .ascEye[data-k="'+k0+'"]'); ok(await p.evaluate(k=>document.querySelector('#ascPage .ascEye[data-k="'+k+'"]').getAttribute('aria-pressed'),k0)==='true','œil : pièce réaffichée à '+w);
+  /* flèche : masque puis réaffiche une pièce */
+  const k0=await p.evaluate(()=>document.querySelector('#ascPage [data-c="d"] .ascNodeH .ascArw').dataset.k); await p.click('#ascPage .ascArw[data-k="'+k0+'"]'); ok(await p.evaluate(k=>document.querySelector('#ascPage .ascArw[data-k="'+k+'"]').getAttribute('aria-pressed'),k0)==='false','flèche : pièce masquée à '+w); await p.click('#ascPage .ascArw[data-k="'+k0+'"]'); ok(await p.evaluate(k=>document.querySelector('#ascPage .ascArw[data-k="'+k+'"]').getAttribute('aria-pressed'),k0)==='true','flèche : pièce réaffichée à '+w);
   if(CAPT) await p.screenshot({path:CAPT+'/PIECES-asso-'+w+'.png'});
   await p.emulateMedia({colorScheme:'dark'}); await p.evaluate(()=>{ document.documentElement.setAttribute('data-theme','dark'); }); if(CAPT&&w!==1440) await p.screenshot({path:CAPT+'/PIECES-asso-'+w+'-sombre.png'});
   ok(errs.length===0,'aucune erreur de page à '+w+' : '+errs.join(' ; '));

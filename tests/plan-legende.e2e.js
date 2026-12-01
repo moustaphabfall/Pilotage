@@ -31,13 +31,13 @@ const LEC=(avecLeg)=>({message:'Plan lu.',lecture:Object.assign({niveaux:[{nom:'
   ok(e.zones===0&&e.taches===0,'rien dans le chantier avant acceptation ('+w+')');
   const corps=await p.evaluate(()=>window.__corps.length); ok(corps===1,'un seul appel IA');
   const t=await txt(p); ok(/Création rapide des ouvrages/.test(t),'section création rapide'); ok(/Circulations/.test(t)&&/Couloir/.test(t)&&/Escalier 1/.test(t),'circulations listées'); ok(/Porte simple/.test(t)&&/légende lue/i.test(t),'légende affichée');
-  const nb=await p.evaluate(()=>({btn:document.querySelectorAll('.plpRp [data-pl="rp_ok"]').length,eyes:[...document.querySelectorAll('.plpGrp .plpEye')].map(x=>x.getAttribute('aria-pressed')),grp:document.querySelectorAll('.plpGrp').length}));
-  ok(nb.btn===7,'sept lignes à valider ('+nb.btn+')'); ok(nb.grp===3&&nb.eyes.every(x=>x==='true'),'trois groupes pliables avec petit œil ouvert');
+  const nb=await p.evaluate(()=>({btn:document.querySelectorAll('.plpRp [data-pl="rp_ok"]').length,eyes:[...document.querySelectorAll('.plpGrp .plpArw')].map(x=>x.getAttribute('aria-pressed')),grp:document.querySelectorAll('.plpGrp').length}));
+  ok(nb.btn===7,'sept lignes à valider ('+nb.btn+')'); ok(nb.grp===3&&nb.eyes.every(x=>x==='true'),'trois groupes pliables avec petite flèche ouvert');
   /* boutons : 3 par ligne au plus, alignés, cibles 44 px */
   const al=await p.evaluate(()=>{ const rows=[...document.querySelectorAll('.plpRp .plpRow')]; return rows.map(r=>{ const bs=[...r.querySelectorAll('.plpIcB')]; const tops=new Set(bs.map(x=>Math.round(x.getBoundingClientRect().top))); const rect=bs.map(x=>x.getBoundingClientRect()); return {n:bs.length,lignes:tops.size,min:Math.min(...rect.map(q=>Math.min(q.width,q.height)))}; }); });
   ok(al.length>0&&al.every(r=>r.n===3),'trois boutons par ligne'); if(w>760) ok(al.every(r=>r.lignes===1),'trois boutons sur une seule ligne à '+w); ok(al.every(r=>r.min>=44),'cibles tactiles 44 px');
   /* pliage */
-  await p.click('.plpGrp[data-grp="ouv"] .plpEye'); let h1=await p.evaluate(()=>document.querySelector('.plpGrp[data-grp="ouv"] .plpNB').hidden); ok(h1===true,'groupe replié par le petit œil'); await p.click('.plpGrp[data-grp="ouv"] .plpEye');
+  await p.click('.plpGrp[data-grp="ouv"] .plpArw'); let h1=await p.evaluate(()=>document.querySelector('.plpGrp[data-grp="ouv"] .plpNB').hidden); ok(h1===true,'groupe replié par le petite flèche'); await p.click('.plpGrp[data-grp="ouv"] .plpArw');
   if(SHOT) await p.screenshot({path:SHOT+'/plan-legende-avant-'+w+'.png',fullPage:false});
   ok(await p.evaluate(()=>!document.querySelector('[data-pl="echelle_prop"],[data-pl="calib_start"]')),'plus aucun bouton d’échelle à l’écran'); await echelle(p);
   /* accepter un par un */
