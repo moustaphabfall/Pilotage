@@ -3560,7 +3560,7 @@ function pinMenuOpenLike(){ return !!document.querySelector('.rt-pinmenu,.rt-ctx
 window.rtSelInfo=()=>({pin:selected,piece:pieceSel});
 window.rtBusy=()=>!!(adding||placing||drawing||cloDraw);
 window.rtSelect=(pin,piece)=>{planCloSel=null;selected=pin||null;pieceSel=piece||null;render()};
-window.rtDelPin=id=>{const t=taskById(id); if(!t) return; miniConfirm("Supprimer le travail « "+(t.quoi||id)+" » ?",()=>{state.tasks=state.tasks.filter(x=>x.id!==id);state.interlocuteurs.forEach(i=>{if(i.taches)i.taches=i.taches.filter(x=>x.taskId!==id)});state.tasks.forEach(x=>{if(x.dependances)x.dependances=x.dependances.filter(d=>d!==id)});if(selected===id)selected=null;save();render()})};
+window.rtDelPin=id=>{const t=taskById(id); if(!t) return; miniConfirm("Supprimer le travail « "+(t.quoi||id)+" » ?",()=>{window.pgSupprOuvrages([id]);if(selected===id)selected=null;save();render();try{clipToast('1 ouvrage supprimé')}catch(_){}})};
 window.rtEscape=()=>{if(drawing){drawing=false;poly=[];render();return true}if(placing){placing=null;render();return true}if(adding){setAdding(false);return true}if(cloDraw){cloDraw=false;cloPts=[];render();return true}if(selected||pieceSel||planCloSel){selected=null;pieceSel=null;planCloSel=null;render();return true}return false};
 window.rtPinActivate=el=>{if(adding||placing||drawing||cloDraw)return;pinActivate(el)};
 /* Appui long sur une pastille : choix rapide À faire / En cours / Fait */
@@ -5064,7 +5064,7 @@ function cloRefreshUi(){ if(document.getElementById('page-plans').classList.cont
 function cloChkToggle(id, ev){ if(ev) ev.stopPropagation(); if(cloChk.has(id)) cloChk.delete(id); else cloChk.add(id); cloRefreshUi(); }
 function cloChkAll(ids){ const all = ids.length && ids.every(i=>cloChk.has(i)); ids.forEach(i=>all?cloChk.delete(i):cloChk.add(i)); cloRefreshUi(); }
 function cloisonRemove(id){ const c = cloisonById(id); if(!c) return;
-  state.tasks = state.tasks.filter(t=>t.id!==c.taskId); state.tasks.forEach(t=>{ if(t.murId===id) t.murId=null; });
+  if(window.pgSupprOuvrages) window.pgSupprOuvrages([c.taskId]); else state.tasks = state.tasks.filter(t=>t.id!==c.taskId); state.tasks.forEach(t=>{ if(t.murId===id) t.murId=null; });
   state.cloisons = cloList().filter(x=>x.id!==id); cloChk.delete(id); if(planCloSel===id) planCloSel=null; }
 function cloDelAsk(ids){
   ids = ids.filter(i=>cloisonById(i)); if(!ids.length) return;
@@ -5107,6 +5107,7 @@ function cloisonSubsHtml(c){
     <p class="empty-note" style="margin:4px 0 0;">L'état et l'avancement de la cloison suivent ses sous-ouvrages.</p></div>`;
 }
 function cloisonPanelHtml(pl){
+  if(!pl) return '';
   const L = cloList().filter(c=>c.planId===pl.id).sort((a,b)=>selRank(a.id,planCloSel,cloChk)-selRank(b.id,planCloSel,cloChk)||ALPHA(a.nom,b.nom));
   const rows = L.map(c=>{ const t = cloisonTask(c), ps = cloisonPieces(c), sel = c.id===planCloSel;
     return `<div class="cl-row ${sel?'sel':cloChk.has(c.id)?'chk':''}" onclick="planCloisonSelect('${c.id}')"><div style="display:flex; justify-content:space-between; align-items:center; gap:6px;"><strong style="font-size:12.5px;"><input type="checkbox" class="pz-chk" ${cloChk.has(c.id)?'checked':''} onclick="cloChkToggle('${c.id}',event)" title="Sélectionner"> 〰 ${esc(c.nom)}</strong><span onclick="event.stopPropagation()" style="display:inline-flex; gap:4px;"><select style="font-size:11.5px; padding:1px 3px; width:auto;" onchange="planCloisonEtat('${c.id}',this.value)">${[['afaire','À faire'],['encours','En cours'],['fait','Fait']].map(([k,l])=>`<option value="${k}" ${t&&t.etat===k?'selected':''}>${l}</option>`).join('')}</select><button class="ghost" style="padding:0 6px;" title="Renommer" onclick="planCloisonRename('${c.id}')">✎</button><button class="ghost" style="padding:0 6px; color:var(--rust);" title="Supprimer" onclick="planCloisonDelete('${c.id}')">×</button></span></div>
@@ -6150,12 +6151,14 @@ function planRename(){
 }
 function planDelete(){
   const pl = planById(planSel); if(!pl) return;
+  if(pl.id==='PL-RDC'&&pl.src==='@rdc'){ miniAlert('Le plan de repérage par défaut ne se supprime pas : il est recréé automatiquement. Déposez votre propre plan pour le remplacer.'); return; }
   const n = (state.objets||[]).filter(o=>o.planId===pl.id).length;
   miniConfirm(`Supprimer le plan « ${pl.nom} » et ses ${n} objet(s) ?`, ()=>{
     state.objets = state.objets.filter(o=>o.planId!==pl.id);
     state.plans = state.plans.filter(p=>p.id!==pl.id);
+    state.ged = (state.ged||[]).filter(r=>r.planId!==pl.id);
     state.zonesChantier.forEach(z=>{ if(z.poly && z.poly.planId===pl.id) delete z.poly; });
-    planSel = null; persist(); renderPlans();
+    planSel = null; persist(); renderPlans(); try{ clipToast('Plan supprimé · utilisez « Annuler » pour revenir en arrière'); }catch(_){}
   });
 }
 function planSetSel(id){ planSel = id; planPoly = []; planPieceSel = null; renderPlans(); }
@@ -6364,7 +6367,7 @@ const GED_PHASES = ['ESQ','APS','APD','PRO','DCE','EXE','DOE'];
 const GED_STAT = ['En attente','À jour','Périmé'];
 var gedOpen = new Set();
 function gedSyncPlans(){ state.ged = state.ged||[]; let ch=false; try{ if(window.RT_PLAN_SRC&&typeof ensureRdcPlan==='function') ensureRdcPlan(); }catch(e){}
-  (state.plans||[]).forEach(pl=>{ if(!state.ged.some(r=>r.planId===pl.id)){ state.ged.push({id:'G'+pl.id, planId:pl.id, niveau:pl.niveau||'', corps:'', type:'Plan de repérage', nom:pl.nom||pl.id, phase:'', indice:'', date:'', statut:'avis', lien:''}); ch=true; } });
+  (state.plans||[]).forEach(pl=>{ if((state.gedMasques||[]).includes(pl.id)) return; if(!state.ged.some(r=>r.planId===pl.id)){ state.ged.push({id:'G'+pl.id, planId:pl.id, niveau:pl.niveau||'', corps:'', type:'Plan de repérage', nom:pl.nom||pl.id, phase:'', indice:'', date:'', statut:'avis', lien:''}); ch=true; } });
   if(ch) persist(); }
 function gedRows(){ state.ged = state.ged||[]; return state.ged; }
 function gedPlanOf(r){ if(r.snapSrc) return null; return r.planId?planById(r.planId):(state.plans||[]).find(p=>(p.nom||p.id)===r.nom); }
@@ -6411,7 +6414,7 @@ async function gedOpenFile(id){ const r=gedRows().find(x=>x.id===id); const f=r&
   catch(e){ console.error(e); miniAlert('Impossible d’ouvrir le fichier.'); } }
 function gedRmFile(id){ const r=gedRows().find(x=>x.id===id); if(!r) return; miniConfirm('Retirer ce fichier de la ligne ?',()=>{ delete r.fichier; persist(); gedRedraw(); }); }
 function gedAdd(){ gedRows().push({id:'G'+Date.now().toString(36)+Math.random().toString(36).slice(2,5), niveau:gedF.niv||'', corps:gedF.corps||'', type:'', nom:'', phase:'', indice:'', date:'', statut:'En attente', lien:''}); persist(); gedRedraw(); }
-function gedDel(id){ const go=()=>{ state.ged=gedRows().filter(x=>x.id!==id); persist(); gedRedraw(); }; if(typeof miniConfirm==='function') miniConfirm('Supprimer cette ligne de la GED ?').then(ok=>{ if(ok) go(); }); else go(); }
+function gedDel(id){ const go=()=>{ const r=gedRows().find(x=>x.id===id); if(r&&r.planId){ state.gedMasques=state.gedMasques||[]; if(!state.gedMasques.includes(r.planId)) state.gedMasques.push(r.planId); } state.ged=gedRows().filter(x=>x.id!==id); persist(); gedRedraw(); try{ clipToast('1 ligne supprimée'); }catch(_){} }; if(typeof miniConfirm==='function') miniConfirm('Supprimer cette ligne de la GED ?',go); else go(); }
 var planDrawer = false, _pbSel = '';
 function planDrawerToggle(){ planDrawer = !planDrawer; const d = document.querySelector('.plans-layout .pl-dock'); if(d) d.classList.toggle('open', planDrawer || !planById(planSel)); }
 function planDrawMenuToggle(ev){ if(ev) ev.stopPropagation(); const f = document.getElementById('pbFly'); if(f) f.classList.toggle('open'); }
@@ -6881,6 +6884,15 @@ function iconPickerFieldHtml(baseId, current){
 }
 
 function taskById(id){ return state.tasks.find(t=>t.id===id); }
+/* suppression d'ouvrages : un seul endroit, avec le nettoyage de tout ce qui y renvoie (cloisons, interlocuteurs, dépendances, documents liés, graphes de planning) ; retourne le nombre supprimé */
+window.pgSupprOuvrages=function(ids){ ids=[...new Set([].concat(ids||[]))]; const set=new Set(ids); const avant=(state.tasks||[]).length;
+ state.cloisons=(state.cloisons||[]).filter(c=>!set.has(c.taskId)); state.tasks=(state.tasks||[]).filter(t=>!set.has(t.id));
+ (state.interlocuteurs||[]).forEach(i=>{ if(i.taches) i.taches=i.taches.filter(x=>!set.has(x.taskId)); });
+ (state.tasks||[]).forEach(t=>{ if(t.dependances) t.dependances=t.dependances.filter(x=>!set.has(x)); });
+ (state.documents||[]).forEach(d=>{ if(d&&set.has(d.ouvrageTaskId)) d.ouvrageTaskId=''; ['etapesAvant','etapesApres'].forEach(k=>{ if(Array.isArray(d[k])) d[k]=d[k].filter(e=>!(e&&e.ref&&e.ref.k==='task'&&set.has(e.ref.id))); }); });
+ (state.tasks||[]).forEach(d=>{ ['etapesAvant','etapesApres'].forEach(k=>{ if(Array.isArray(d[k])) d[k]=d[k].filter(e=>!(e&&e.ref&&e.ref.k==='task'&&set.has(e.ref.id))); }); });
+ Object.keys(state.planG||{}).forEach(m=>{ const g=state.planG[m]; if(!g) return; const gone=new Set((g.nodes||[]).filter(n=>n.ref&&n.ref.kind==='task'&&set.has(n.ref.id)).map(n=>n.id)); g.nodes=(g.nodes||[]).filter(n=>!gone.has(n.id)); g.arcs=(g.arcs||[]).filter(a=>!(a.ref&&a.ref.kind==='task'&&set.has(a.ref.id))); g.arcs.forEach(a=>{ if(gone.has(a.from)) a.from=null; if(gone.has(a.to)) a.to=null; }); });
+ return avant-(state.tasks||[]).length; };
 function interlocById(id){ return state.interlocuteurs.find(i=>i.id===id); }
 function zoneById(id){ return state.zonesChantier.find(z=>z.id===id); }
 function familleTypeById(id){ return state.familleTypes.find(f=>f.id===id); }
@@ -10326,11 +10338,8 @@ function saveTask(id){
 function deleteTask(id){
   const _dt=(typeof taskById==='function'?taskById(id):null);
   miniConfirm('Supprimer '+((_dt&&(_dt.quoi||_dt.nom))?('« '+(_dt.quoi||_dt.nom)+' »'):'cet ouvrage')+' ? Cette action est définitive.', ()=>{
-    state.cloisons = (state.cloisons||[]).filter(c=>c.taskId!==id);
-    state.tasks = state.tasks.filter(t=>t.id!==id);
-    state.interlocuteurs.forEach(i=>{ if(i.taches) i.taches = i.taches.filter(x=>x.taskId!==id); });
-    state.tasks.forEach(t=>{ if(t.dependances) t.dependances = t.dependances.filter(x=>x!==id); });
-    persist(); closeModal(); renderAll();
+    window.pgSupprOuvrages([id]);
+    persist(); closeModal(); renderAll(); try{ clipToast('1 ouvrage supprimé · utilisez « Annuler » pour revenir en arrière'); }catch(_){}
   }, 'Supprimer', 'Garder');
 }
 
@@ -11926,9 +11935,7 @@ function ribDeleteInstance(zfId){
 function ribDeleteTask(id){
   const t = taskById(id); if(!t) return;
   miniConfirm('Supprimer l’ouvrage '+id+' (« '+(t.quoi||'').slice(0,50)+' ») ?', ()=>{
-    state.tasks = state.tasks.filter(x=>x.id!==id);
-    state.interlocuteurs.forEach(i=>{ if(i.taches) i.taches = i.taches.filter(x=>x.taskId!==id); });
-    state.tasks.forEach(x=>{ if(x.dependances) x.dependances = x.dependances.filter(d=>d!==id); });
+    window.pgSupprOuvrages([id]);
     ribRefresh();
   });
 }
@@ -24931,13 +24938,8 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
   const sd=e.target.closest('[data-seldim]'); if(sd){ e.stopPropagation(); const ids=[...SEL]; if(!ids.length) return; sd.disabled=true; sd.textContent='⏳ Dimensionnement…';
    setTimeout(async()=>{ try{ if(window.pjDimensionnerSelection) await window.pjDimensionnerSelection(ids); }catch(err){ console.error(err); } SEL.clear(); dbRender(); },10); return; }
   const sdel=e.target.closest('[data-seldel]'); if(sdel){ e.stopPropagation(); const ids=[...SEL]; const n=ids.length; if(!n) return;
-   miniConfirm('Supprimer '+n+' ouvrage'+(n>1?'s':'')+' ? Cette action est définitive.',()=>{
-    const S=ST();
-    S.cloisons=(S.cloisons||[]).filter(c=>!ids.includes(c.taskId));
-    S.tasks=(S.tasks||[]).filter(t=>!ids.includes(t.id));
-    (S.interlocuteurs||[]).forEach(i=>{ if(i.taches) i.taches=i.taches.filter(x=>!ids.includes(x.taskId)); });
-    (S.tasks||[]).forEach(t=>{ if(t.dependances) t.dependances=t.dependances.filter(x=>!ids.includes(x)); });
-    SEL.clear(); try{ persist(); }catch(_){} dbRender();
+   miniConfirm('Supprimer '+n+' ouvrage'+(n>1?'s':'')+' ? '+(n>=10?'Cette suppression retire beaucoup de données : confirmez. ':'')+'Les liens vers ces ouvrages sont retirés.',()=>{
+    const nb=window.pgSupprOuvrages(ids); SEL.clear(); try{ persist(); }catch(_){} dbRender(); toast(nb+' ouvrage'+(nb>1?'s':'')+' supprimé'+(nb>1?'s':'')+' · utilisez « Annuler » pour revenir en arrière.');
    },'Supprimer','Garder'); return; }
   const xo=e.target.closest('[data-pjexpo]'); if(xo){ e.stopPropagation(); const k=xo.dataset.pjexpo; if(EXPO.has(k)) EXPO.delete(k); else EXPO.add(k); pjSaveExp(); dbRender(); return; }
   const xv=e.target.closest('[data-pjexpv]'); if(xv){ e.stopPropagation(); const k=xv.dataset.pjexpv; if(EXPV.has(k)) EXPV.delete(k); else EXPV.add(k); pjSaveExp(); dbRender(); return; }
@@ -25227,6 +25229,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
   const before=L.length; for(let k=L.length-1;k>=0;k--){ const d=L[k]; if(d.auto&&!d.fichier&&(!allowed.has(NK(d.discipline))||(d.niveau&&!NV.includes(d.niveau)))){ L.splice(k,1); ch=true; } }
   L.forEach(d=>{ if(d.auto&&!d.fichier&&d.indice==='A'){ d.indice='0'; ch=true; } });
   const addAuto=(docType,niv,disc,withNiv)=>{
+   if((S.autoDocRetires||[]).includes(docType+'|'+(niv||'')+'|'+NK(disc))) return;
    const ex=L.some(d=>d.docType===docType&&(d.niveau||'')===(niv||'')&&NK(d.discipline)===NK(disc))||G.some(g=>g.type===docType&&(g.niveau||'')===(niv||'')&&NK(g.corps)===NK(disc))||(S.plans||[]).some(p=>p.typeDoc===docType&&(p.niveau||'')===(niv||'')&&NK(p.lot)===NK(disc));
    if(ex) return; ch=true;
    L.push(base({nom:docType+(niv?' · '+niv:'')+(withNiv?' · '+disc:''),docType,niveau:niv||'',discipline:disc})); };
@@ -25387,7 +25390,15 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
   if(mode!=='etude') return false;
   const dop=e.target.closest('[data-dopen]'); if(dop){ e.stopPropagation(); if(dop.dataset.lp){ delete dop.dataset.lp; return true; } const tr=dop.closest(rowSel); const id=tr&&rid(tr); if(id&&window.pjOpenDocContenu) window.pjOpenDocContenu(id); return true; }
   if(e.target.closest('[data-selx]')){ SEL.clear(); updSel(); return true; }
-  if(e.target.closest('[data-seld]')){ const n=SEL.size; miniConfirm('Supprimer '+n+' ligne'+(n>1?'s':'')+' ?',()=>{ const ids=[...SEL]; const pl=DOCS().filter(x=>ids.includes(x.id)&&x.planning).length; state.ged=gedRows().filter(x=>!ids.includes(x.id)); const L=DOCS(); for(let i=L.length-1;i>=0;i--) if(ids.includes(L[i].id)&&!L[i].planning) L.splice(i,1); SEL.clear(); try{ persist(); }catch(_){} if(pl) toast('Le planning ne se supprime pas.'); dbRender(); }); return true; }
+  if(e.target.closest('[data-seld]')){ const n=SEL.size; const gros=n>=10; miniConfirm('Supprimer '+n+' ligne'+(n>1?'s':'')+' ?'+(gros?' Cette suppression retire beaucoup de données : confirmez.':'')+' Vous pourrez annuler juste après.',()=>{ const ids=[...SEL]; const S0=ST(); const pl=DOCS().filter(x=>ids.includes(x.id)&&x.planning).length;
+    /* ce que l'application recrée seule (documents attendus, lignes des plans) est mémorisé comme retiré : sinon la ligne revient aussitôt */
+    S0.autoDocRetires=S0.autoDocRetires||[]; S0.gedMasques=S0.gedMasques||[]; const NK0=x=>String(x||'').toLowerCase().trim();
+    DOCS().forEach(x=>{ if(ids.includes(x.id)&&x.auto&&!x.planning){ const k=(x.docType||'')+'|'+(x.niveau||'')+'|'+NK0(x.discipline); if(!S0.autoDocRetires.includes(k)) S0.autoDocRetires.push(k); } });
+    gedRows().forEach(x=>{ if(ids.includes(x.id)&&x.planId&&!S0.gedMasques.includes(x.planId)) S0.gedMasques.push(x.planId); });
+    const avant=DOCS().length+gedRows().length;
+    state.ged=gedRows().filter(x=>!ids.includes(x.id)); const L=DOCS(); for(let i=L.length-1;i>=0;i--) if(ids.includes(L[i].id)&&!L[i].planning) L.splice(i,1);
+    const sup=avant-(DOCS().length+gedRows().length); SEL.clear(); try{ persist(); }catch(_){} dbRender();
+    toast(pl?(sup+' supprimé'+(sup>1?'s':'')+' · le planning ne se supprime pas.'):(sup+' supprimé'+(sup>1?'s':'')+' · utilisez « Annuler » pour revenir en arrière.')); }); return true; }
   if(e.target.closest('.pjd-g')) return gutterClick(e);
   const dtr=e.target.closest('[data-dtrait]'); if(dtr){ e.stopPropagation(); if(window.docTrait) window.docTrait.ouvrir(dtr.dataset.dtrait); return true; }
   const ra=e.target.closest('[data-rowadd]'); if(ra){ e.stopPropagation(); pjQuickAddDoc(ra.dataset.rowadd); return true; }
