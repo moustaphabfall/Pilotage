@@ -23,8 +23,8 @@ const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
     await p.evaluate(()=>showPage('dashboard')); await p.waitForTimeout(500);
     ok(await p.evaluate(()=>document.querySelector('.page.active').id==='page-chantiers'),tag+' : ancien lien tableau de bord redirigé vers Dashboard');
     ok(await p.evaluate(()=>/Dashboard/.test(document.querySelector('#chxWrap h2').innerText)&&!document.querySelector('[data-chx="calc_tous"]')),tag+' : titre Dashboard, pas de « Recalculer tous »');
-    await p.evaluate(()=>document.querySelector('.chxCard[data-chid="P1"] [data-chx="ouvrir"]')&&document.querySelector('.chxCard[data-chid="P1"] [data-chx="ouvrir"]').click()); await p.waitForTimeout(500);
-    ok(await p.evaluate(()=>document.querySelector('.page.active').id==='page-dashboard'),tag+' : « Workspace » ouvre la vue détaillée du chantier');
+    await p.evaluate(()=>document.querySelector('.chxCard[data-chid="P1"] .chxTitle')&&document.querySelector('.chxCard[data-chid="P1"] .chxTitle').click()); await p.waitForTimeout(500);
+    ok(await p.evaluate(()=>document.querySelector('.page.active').id==='page-dashboard'),tag+' : le titre de la carte ouvre la vue détaillée du chantier');
    } else {
     ok(menu.some(t=>/Tableau de bord/.test(t)),tag+' : autre espace : Tableau de bord gardé');
    }
