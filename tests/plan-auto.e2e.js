@@ -61,7 +61,7 @@ const LEC=(cotes)=>({message:'ok',lecture:Object.assign({niveaux:[{nom:'RDC',cot
   ({p,errs}=await neuf(w)); await set(p,LEC(true)); await p.evaluate(()=>window.deposer(1)); await p.waitForTimeout(800);
   const s1=await p.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]); ok(s1[0]<=s1[1],'pastille sans défilement horizontal à '+w);
   await p.waitForTimeout(1800); await p.evaluate(()=>plpOpen({})); await p.waitForTimeout(300);
-  await p.evaluate(()=>{ document.querySelectorAll('.plpEye[aria-pressed="false"]').forEach(x=>x.click()); }); await p.waitForTimeout(200);
+  await p.evaluate(()=>{ document.querySelectorAll('.plpArw[aria-pressed="false"]').forEach(x=>x.click()); }); await p.waitForTimeout(200);
   const s2=await p.evaluate(()=>{ const m=document.getElementById('modalBody'); return [document.documentElement.scrollWidth,innerWidth,m.scrollWidth,m.clientWidth]; }); ok(s2[0]<=s2[1]&&s2[2]<=s2[3]+1,'écran sans défilement horizontal à '+w+' '+s2.join('/'));
   ok(errs.length===0,'aucune erreur de page à '+w+' '+errs.join('|')); await p.close();
  }

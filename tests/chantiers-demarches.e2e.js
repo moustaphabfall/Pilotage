@@ -31,7 +31,7 @@ const jeu=JSON.parse(fs.readFileSync(path.join(__dirname,'..','demo','jeu-demons
  const val=await p.evaluate(()=>{ const q=k=>{ const b=document.querySelector('#dmDashWrap [data-id="'+k+'"].chxPast'); return b&&[b.querySelector('b').innerText,b.classList.contains('chxLate')]; }; return {afaire:q('afaire'),attente:q('attente'),retard:q('retard'),bientot:q('bientot'),txt:document.querySelector('#dmDashWrap').innerText}; });
  ok(val.afaire[0]==='2'&&val.attente[0]==='1'&&val.retard[0]==='1'&&val.bientot[0]==='1','pastilles à faire 2, en attente 1, en retard 1, bientôt 1 '+JSON.stringify(val));
  ok(val.retard[1]===true&&val.afaire[1]===false,'rouge doux seulement pour le retard'); ok(/Prochaine échéance/.test(val.txt),'prochaine échéance');
- ok(await p.evaluate(()=>[...document.querySelectorAll('#dmDashWrap .chxPast,#dmDashWrap .chxIcB,#dmDashWrap .chxEye')].every(b=>{ const k=b.getBoundingClientRect(); return k.height>=44&&k.width>=44; })),'cibles de 44 px');
+ ok(await p.evaluate(()=>[...document.querySelectorAll('#dmDashWrap .chxPast,#dmDashWrap .chxIcB,#dmDashWrap .chxArw')].every(b=>{ const k=b.getBoundingClientRect(); return k.height>=44&&k.width>=44; })),'cibles de 44 px');
  await p.evaluate(()=>{ document.querySelector('#dmDashWrap [data-id="retard"].chxPast').click(); }); await p.waitForTimeout(700);
  ok(await p.evaluate(()=>document.getElementById('page-demarches').classList.contains('active')&&!!document.querySelector('#demWrap [data-dm-card="retard"].on')),'un clic ouvre l’onglet Démarches filtré sur les retards');
  await p.evaluate(()=>showPage('dashboard')); await p.waitForTimeout(300);
