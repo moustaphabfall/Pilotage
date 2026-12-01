@@ -35,6 +35,8 @@ const SHOT=process.env.SHOT_DIR||'';
   await p.click('#pjView [data-pzv="ceil"]'); await p.click('#pjView [data-pzv="mur"]'); s=await st(); ok(!s.c&&!s.m&&!s.s,'tout se retire un par un');
   await p.click('#pjView [data-pzv="sol"]');
   /* outils : boutons directs, 3 par ligne au plus, 44 px */
+  { const rep=await p.evaluate(()=>({exp:document.querySelector('#rtPal .pjPalHd').getAttribute('aria-expanded'),vis:!!document.querySelector('#rtPal .rt-pi').offsetParent,h:document.querySelector('#rtPal .pjPalHd').getBoundingClientRect().height}));
+    ok(rep.h>=44,'flèche des outils : cible 44 px ('+w+')'); if(w<700){ ok(rep.exp==='false'&&!rep.vis,'téléphone : outils repliés par défaut, rien ne couvre le plan ('+w+')'); await p.click('#rtPal .pjPalHd'); } else ok(rep.exp==='true'&&rep.vis,'bureau : outils dépliés par défaut ('+w+')'); }
   const tl=await p.evaluate(()=>[...document.querySelectorAll('#rtPal .rt-pi')].map(x=>{ const f=x.querySelector('.pjF').getBoundingClientRect(); return {t:Math.round(f.top),w:f.width,h:f.height,lbl:x.getAttribute('aria-label'),svg:!!x.querySelector('svg')}; }));
   ok(tl.length>=10&&tl.every(x=>x.w>=44&&x.h>=44&&x.svg&&x.lbl),'dix outils en boutons directs, 44 px, icône seule');
   const rows={}; tl.forEach(x=>rows[x.t]=(rows[x.t]||0)+1); ok(Object.values(rows).every(c=>c<=3),'trois boutons par ligne au plus');
