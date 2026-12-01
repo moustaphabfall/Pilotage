@@ -1,5 +1,5 @@
 /* Test navigateur : espace BE épuré (plus d'Études ni de Dashboard, anciens liens vers le Tableau de bord), EG inchangé,
-   Consultation ouverte à l'arrivée, Projection dans Finance > Situations (plus dans Consultation).
+   Consultation fermée à l'arrivée, Projection dans Finance > Situations (plus dans Consultation).
    Lancer : node tests/be-finance.e2e.js   (playwright + chromium) */
 const {chromium}=require('playwright'); const path=require('path');
 const URL_='file://'+path.join(__dirname,'..','index.html'); let n=0, bad=0;
@@ -25,7 +25,7 @@ const vis=p=>p.evaluate(()=>[...document.querySelectorAll('#tabMenu .tab')].filt
    await p.evaluate(()=>{ state.lotsProjet=[{id:'l1',nom:'Plâtrerie',famille:'',etape:''}]; state.consultations=[{id:'CS1',titre:'Cloisons',lot:'Plâtrerie',statut:'attribuee',creeLe:'2026-11-01'}];
     finAll().push({id:'F1',type:'devis',numero:'D1',titre:'x',societe:'CERENN',montant:12000,date:'2026-11-02',consultationId:'CS1',stDevis:'retenu',lignes:[{id:'L1',libelle:'Cloison',qte:10,pu:100,montant:1000,liens:[]}],docs:window.consEng.docsInit()}); });
    await p.evaluate(()=>showPage('refac')); await p.waitForTimeout(1900);
-   ok(await p.evaluate(()=>{ const r=document.querySelector('#consWrap details.cnR'); return r&&r.open&&[...document.querySelectorAll('#consWrap details.cnL')].every(d=>d.open); }),tg+' : Consultation ouverte, lots dépliés');
+   ok(await p.evaluate(()=>{ const r=document.querySelector('#consWrap details.cnR'); return r&&!r.open; }),tg+' : Consultation fermée à l’arrivée (décision du propriétaire)');
    ok(await p.evaluate(()=>!document.querySelector('#consWrap #cnDate,#consWrap #cnProj,#consWrap .cnP')),tg+' : plus de projection dans Consultation');
    ok(await p.evaluate(()=>{ const d=document.querySelector('#sitWrap details#cnProj'); return d&&/Projection/.test(d.querySelector('summary').textContent)&&!d.open&&!!d.querySelector('#cnDate'); }),tg+' : Projection dans Situations, repliée, avec sa date');
    await p.click('#sitWrap #cnProj>summary',{timeout:4000}); await p.waitForTimeout(300);
