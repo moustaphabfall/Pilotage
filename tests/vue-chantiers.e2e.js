@@ -47,8 +47,8 @@ const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
   await p.evaluate(()=>{ document.querySelector('#overlay [data-chx="zoom_ouvrir"]').click(); }); await p.waitForTimeout(300);
   ok(await p.evaluate(()=>(window.__sw||[]).join()==='P3'),w+' px : Workspace ouvre le chantier');
   /* boutons : Actualiser et Recalculer distincts, aide, bouton seul à droite */
-  ok(await p.evaluate(()=>{ const t=document.querySelector('.chxRoot').innerText; return /Actualiser/.test(t)&&/Recalculer tous les chantiers/.test(t)&&!/Calculer tous les résumés/.test(t)&&/relit les résumés enregistrés/.test(t); }),w+' px : boutons et aide');
-  ok(await p.evaluate(()=>document.querySelector('[data-chx="calc_tous"]').closest('.chxRow').classList.contains('chxOne')),w+' px : bouton seul à droite');
+  ok(await p.evaluate(()=>{ const t=document.querySelector('.chxRoot').innerText; return /Actualiser/.test(t)&&!/Recalculer tous les chantiers/.test(t)&&!/Calculer tous les résumés/.test(t)&&/relit les résumés enregistrés/.test(t); }),w+' px : boutons et aide');
+  ok(await p.evaluate(()=>!document.querySelector('[data-chx="calc_tous"]')),w+' px : plus de bouton Recalculer tous');
   ok(errs.length===0,w+' px : aucune erreur de page '+errs.join('|')); await p.close();
  }
  /* thème sombre : la miniature reste lisible (fond clair fixe) */
