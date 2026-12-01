@@ -32,7 +32,7 @@ function iouVerite(poly,room,murs,W,H){
    bilan('démo '+ch.id+' '+lv.def.nom,av,ap,salles.length,dt,(out.regions_sans_nom||[]).length); } }
  await br.close();
  /* plans synthétiques */
- for(const f of [J.planRect,J.planL]){ const p=f(), W=p.W, H=p.H, lec={pieces:p.pieces.map((q,i)=>({nom:q.nom,polygone:J.tracerAgent(q.poly,W,H,i+3,FORCE).map(v=>[v[0]/W,v[1]/H])})),pastilles:[],cotes_lues:p.cotes}; const t0=Date.now(), rep=await PA.analyser(p.toile.rgba(),lec,{}), dt=Date.now()-t0, out=PA.appliquerALecture(lec,rep); let av=0,ap=0;
+ for(const f of [J.planRect,J.planL,J.planBureaux]){ const p=f(), W=p.W, H=p.H, lec={pieces:p.pieces.map((q,i)=>({nom:q.nom,polygone:J.tracerAgent(q.poly,W,H,i+3,FORCE).map(v=>[v[0]/W,v[1]/H])})),pastilles:[],cotes_lues:p.cotes}; const t0=Date.now(), rep=await PA.analyser(p.toile.rgba(),lec,{}), dt=Date.now()-t0, out=PA.appliquerALecture(lec,rep); let av=0,ap=0;
   p.pieces.forEach((q,i)=>{ const ia=lec.pieces[i].polygone.map(v=>[v[0]*W,v[1]*H]); const pj=out.pieces.concat(out.circulations||[]).filter(c=>c.nom===q.nom)[0]; av+=PA.iou(ia,q.poly); ap+=PA.iou(pj.polygone.map(v=>[v[0]*W,v[1]*H]),q.poly); }); bilan('synthétique '+p.nom,av,ap,p.pieces.length,dt,(out.regions_sans_nom||[]).length); }
  lignes.forEach(l=>console.log(l[0].padEnd(34),String(l[1]).padStart(3)+' pièces','avant',(l[2]*100).toFixed(1)+' %','après',(l[3]*100).toFixed(1)+' %',String(l[4]).padStart(5)+' ms',l[5]?(l[5]+' zone(s) sans nom'):''));
  console.log('MOYENNE sur '+nP+' pièces : avant '+(sAv/nP*100).toFixed(1)+' %, après '+(sAp/nP*100).toFixed(1)+' %');

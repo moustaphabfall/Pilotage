@@ -7,6 +7,8 @@ Toile.prototype.ligne=function(ax,ay,bx,by,ep,v){ var n=Math.ceil(Math.hypot(bx-
 Toile.prototype.arc=function(cx,cy,r,a0,a1,ep,v){ var n=Math.ceil(r*Math.abs(a1-a0)*2)+2, i; for(i=0;i<=n;i++){ var a=a0+(a1-a0)*i/n, x=cx+r*Math.cos(a), y=cy+r*Math.sin(a); this.rect(x-ep/2,y-ep/2,x+ep/2+0.001,y+ep/2+0.001,v); } };
 /* texte simulé : une rangée de petits blocs (lettres) */
 Toile.prototype.texte=function(x,y,n,h){ var w=Math.round(h*0.6), i; for(i=0;i<n;i++){ this.rect(x+i*(w+3),y,x+i*(w+3)+w,y+h,60); this.rect(x+i*(w+3)+2,y+2,x+i*(w+3)+w-2,y+h-2,255); this.rect(x+i*(w+3)+3,y+Math.round(h/2)-1,x+i*(w+3)+w-1,y+Math.round(h/2)+1,60); } };
+/* image du même plan vue dans un autre repère : pixel (x,y) de la nouvelle image = A(R(-ang)(x-t)/sc) ; le plan d'origine se retrouve par X = (1/sc) R(-ang) (x - t) */
+Toile.prototype.transformer=function(sc,ang,tx,ty,W2,H2){ var o=new Toile(W2||this.W,H2||this.H), c=Math.cos(ang)*sc, s=Math.sin(ang)*sc, det=c*c+s*s, x, y; for(y=0;y<o.H;y++){ for(x=0;x<o.W;x++){ var X0=x-tx, Y0=y-ty, bx=Math.round((c*X0+s*Y0)/det), by=Math.round((-s*X0+c*Y0)/det); if(bx>=0&&by>=0&&bx<this.W&&by<this.H) o.g[y*o.W+x]=this.g[by*this.W+bx]; } } return o; };
 Toile.prototype.rgba=function(){ var o=new Uint8ClampedArray(this.W*this.H*4), i; for(i=0;i<this.g.length;i++){ o[i*4]=this.g[i]; o[i*4+1]=this.g[i]; o[i*4+2]=this.g[i]; o[i*4+3]=255; } return {data:o,width:this.W,height:this.H}; };
 /* mur horizontal ou vertical d'axe donné ; trou = ouvertures [début,fin] le long du mur */
 function mur(T,x0,y0,x1,y1,ep,trous){ var h=Math.abs(y1-y0)<Math.abs(x1-x0), r=ep/2;
@@ -85,10 +87,39 @@ function planL(){
  var ouvrages=[{nom:'Porte salon',type:'porte',forme:'ligne',x:290,y:380,rot:0,larg_px:80,cm:Math.round(80*K)},{nom:'Porte cuisine',type:'porte',forme:'ligne',x:890,y:380,rot:0,larg_px:60,cm:Math.round(60*K)},{nom:'Fenêtre salon',type:'fenetre',forme:'ligne',x:360,y:100,rot:0,larg_px:120,cm:Math.round(120*K)}];
  return {nom:'en L',W:W,H:H,K:K,toile:T,pieces:pieces,ouvrages:ouvrages,cotes:cotes,exclusions:[]};
 }
+
+/* Plan 3 : un étage de bureaux : murs épais, cloisons d'un trait de 2 px, portes en arcs, mur extérieur gauche hachuré (poché), quadrillage de cotes en traits mixtes, textes dans les pièces. 1400 x 1000 px, 2,2 cm par pixel */
+function tiretsH(T,x0,x1,y,v){ for(var x=x0;x<x1;x+=18) T.rect(x,y,Math.min(x1,x+12),y+1,v); }
+function tiretsV(T,y0,y1,x,v){ for(var y=y0;y<y1;y+=18) T.rect(x,y,x+1,Math.min(y1,y+12),v); }
+function planBureaux(){
+ var W=1400,H=1000,T=new Toile(W,H),E=12,K=2.2, X0=100,X1=1300,Y0=150,Y1=750, CY0=400, CY1=470, VX=[340,580,820,1060], VX2=[260,560,900];
+ /* quadrillage de cotes en pointillés, sous le plan */
+ [X0].concat(VX,[X1]).forEach(function(x){ tiretsV(T,100,800,x,150); }); [Y0,Y1].forEach(function(y){ tiretsH(T,60,1340,y,150); });
+ /* mur extérieur gauche hachuré : deux traits de face et hachures à 45 degrés */
+ T.rect(X0-7,Y0-7,X0+7,Y1+7,255); T.rect(X0-7,Y0-7,X0-5,Y1+7,30); T.rect(X0+5,Y0-7,X0+7,Y1+7,30); for(var d=-14;d<Y1-Y0+14;d+=4){ for(var k=0;k<14;k++){ var yy=Y0-7+d+k; if(yy>=Y0-7&&yy<Y1+7) T.rect(X0-7+k,yy,X0-6+k,yy+1,40); } }
+ /* autres murs extérieurs épais */
+ mur(T,X0,Y0,X1,Y0,E,[[560,600],[1100,1140]]); mur(T,X0,Y1,X1,Y1,E,[[700,760]]); mur(T,X1,Y0,X1,Y1,E,[]);
+ T.ligne(560,Y0-2,600,Y0-2,1,50); T.ligne(560,Y0+2,600,Y0+2,1,50);
+ /* cloisons d'un trait */
+ mur(T,X0,CY0,X1,CY0,2,[[200,250],[420,470],[640,690],[880,930],[1120,1170]]); mur(T,X0,CY1,X1,CY1,2,[[300,350],[600,650],[960,1010]]);
+ VX.forEach(function(x){ mur(T,x,Y0,x,CY0,2,[]); }); VX2.forEach(function(x){ mur(T,x,CY1,x,Y1,2,[]); });
+ porteH(T,200,250,CY0,false); porteH(T,420,470,CY0,false); porteH(T,640,690,CY0,false); porteH(T,880,930,CY0,false); porteH(T,1120,1170,CY0,false); porteH(T,300,350,CY1,true); porteH(T,600,650,CY1,true); porteH(T,960,1010,CY1,true);
+ var hx=function(a){ return a; }, B=[X0].concat(VX,[X1]), pieces=[];
+ var hautNoms=['Bureau 1','Bureau 2','Bureau 3','Bureau 4','Salle de réunion'];
+ for(var i=0;i<5;i++){ var l=(i===0?X0+7:B[i]+1), r=(i===4?X1-E/2:B[i+1]-1); pieces.push({nom:hautNoms[i],poly:[[l,Y0+E/2],[r,Y0+E/2],[r,CY0-1],[l,CY0-1]],axe:[[B[i],Y0],[B[i+1],Y0],[B[i+1],CY0],[B[i],CY0]]}); }
+ pieces.push({nom:'Circulation',type:'couloir',poly:[[X0+7,CY0+1],[X1-E/2,CY0+1],[X1-E/2,CY1-1],[X0+7,CY1-1]],axe:[[X0,CY0],[X1,CY0],[X1,CY1],[X0,CY1]]});
+ var BN=[X0].concat(VX2,[X1]), basNoms=['Noyau','Bureau 5','Bureau 6','Open space'];
+ for(i=0;i<4;i++){ var l2=(i===0?X0+7:BN[i]+1), r2=(i===3?X1-E/2:BN[i+1]-1); pieces.push({nom:basNoms[i],poly:[[l2,CY1+1],[r2,CY1+1],[r2,Y1-E/2],[l2,Y1-E/2]],axe:[[BN[i],CY1],[BN[i+1],CY1],[BN[i+1],Y1],[BN[i],Y1]]}); }
+ pieces.forEach(function(p){ var a=p.poly, cx=Math.round((a[0][0]+a[1][0])/2)-p.nom.length*4, cy=Math.round((a[0][1]+a[2][1])/2)-5; T.texte(cx,cy,p.nom.length,10); T.texte(cx,cy+16,Math.max(3,p.nom.length-3),8); });
+ cotesH(T,X0,X1,Y1+45); cotesV(T,Y0,Y1,X0-55); cartouche(T,W,H); var leg=legendeBloc(T,60,Y1+70,['porte','fenetre']);
+ var cotes=[{p1:{x:X0/W,y:(Y1+45)/H},p2:{x:X1/W,y:(Y1+45)/H},longueur_cm:Math.round((X1-X0)*K)},{p1:{x:(X0-55)/W,y:Y0/H},p2:{x:(X0-55)/W,y:Y1/H},longueur_cm:Math.round((Y1-Y0)*K)}];
+ var ouvrages=[{nom:'Porte B1',type:'porte',forme:'ligne',x:225,y:CY0,rot:0,larg_px:50,cm:Math.round(50*K)},{nom:'Porte B2',type:'porte',forme:'ligne',x:445,y:CY0,rot:0,larg_px:50,cm:Math.round(50*K)},{nom:'Fenêtre 1',type:'fenetre',forme:'ligne',x:580,y:Y0,rot:0,larg_px:40,cm:Math.round(40*K)}];
+ return {nom:'bureaux',W:W,H:H,K:K,toile:T,pieces:pieces,ouvrages:ouvrages,cotes:cotes,exclusions:[]};
+}
 /* approximation de l'agent : contour décalé, un peu déformé, comme un tracé à main levée (déterministe) */
 function tracerAgent(poly,W,H,graine,force){
  var s=graine||1; function r(){ s=(s*16807)%2147483647; return (s/2147483647)*2-1; }
  var cx=0,cy=0; poly.forEach(function(q){ cx+=q[0]; cy+=q[1]; }); cx/=poly.length; cy/=poly.length; var f=force||1;
  return poly.map(function(q){ var dx=q[0]-cx, dy=q[1]-cy, L=Math.hypot(dx,dy)||1, ins=0.035*f; return [Math.max(0,Math.min(W-1,q[0]-dx*ins+r()*W*0.012*f)),Math.max(0,Math.min(H-1,q[1]-dy*ins+r()*H*0.012*f))]; });
 }
-module.exports={Toile:Toile,planRect:planRect,planL:planL,tracerAgent:tracerAgent};
+module.exports={Toile:Toile,planRect:planRect,planL:planL,planBureaux:planBureaux,tracerAgent:tracerAgent};
