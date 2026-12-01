@@ -1,120 +1,154 @@
-/* Test navigateur de l'échange Revit ⇄ Bina : écran « Depuis Revit » en 3 étapes (caractéristiques, éléments, importer), profil enregistré, réimport sans doublon,
-   renvoi des résultats (fichier bina-revit-resultats), bureau 1100, tablette 820, téléphone 390 ; pas de défilement horizontal, cibles tactiles, boutons 3 par ligne au plus.
+/* Test navigateur : importer depuis l'hôte (Revit) dans une mission de dimensionnement, parcours en 4 étapes (vues, paramètres, ouvrages, import), avec pont (fenêtre intégrée simulée) et sans pont (fichier),
+   profil enregistré, réimport sans doublon, badge de l'hôte, renvoi du dimensionnement (par le pont ou par fichier). Bureau 1100, tablette 820, téléphone 390.
    Lancer : node tests/revit-echange.e2e.js   (playwright et chromium requis) */
 const {chromium}=require('playwright'); const path=require('path'), fs=require('fs');
 const URL_='file://'+path.join(__dirname,'..','index.html'); let n=0, bad=0;
 const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
 const FICHIER=path.join(__dirname,'..','plugins','revit','exemple','exemple-elements.json');
+const DOC=JSON.parse(fs.readFileSync(FICHIER,'utf8'));
+/* faux plugin : répond comme la fenêtre Bina de Revit (deux vues ouvertes, une autre vue ; applique les résultats) */
+const PONT=(doc)=>{
+ window.binaHote={id:'revit',nom:'Revit',protocole:'1.0',version_plugin:'0.3.0'}; window.__recus=[]; const ecoute=[];
+ const rep=(m,o)=>setTimeout(()=>ecoute.forEach(f=>f({data:Object.assign({id:m.id},o)})),20);
+ window.chrome={webview:{addEventListener:(t,f)=>{ if(t==='message') ecoute.push(f); },postMessage:(m)=>{ window.__recus.push(JSON.parse(JSON.stringify(m)));
+  if(m.type==='vues.liste') rep(m,{ok:true,data:{vues:[{id:'v-n1',nom:'Niveau 1',type:'plan',niveau:'N1',ouverte:true,active:true},{id:'v-3d',nom:'3D général',type:'3d',ouverte:true,active:false},{id:'v-cp',nom:'Coupe A',type:'coupe',ouverte:false,active:false}]}});
+  else if(m.type==='elements.lire') rep(m,{ok:true,data:doc});
+  else if(m.type==='resultats.appliquer'){ const d=JSON.parse(m.document); window.__appliquer=d; rep(m,{ok:true,data:{annule:false,ecrits:d.lignes.length,elements:new Set(d.lignes.map(l=>l.uid)).size,problemes:[]}}); }
+  else rep(m,{ok:false,erreur:'Demande inconnue'}); }}};
+};
 const MESURE=()=>{
  const r=document.querySelector('.rvRoot'); if(!r) return {};
- const rows=Array.from(r.querySelectorAll('.dcRow')).map(x=>{ const bs=Array.from(x.querySelectorAll('.dcIcB')); const tops=new Set(bs.map(b=>Math.round(b.getBoundingClientRect().top))); return {n:bs.length,lignes:tops.size,max3:bs.length<=3||tops.size>1}; });
+ const rows=Array.from(r.querySelectorAll('.dcRow')).map(x=>{ const bs=Array.from(x.querySelectorAll('.dcIcB')); const tops=new Set(bs.map(b=>Math.round(b.getBoundingClientRect().top))); return {n:bs.length,max3:bs.length<=3||tops.size>1}; });
  const petit=Array.from(r.querySelectorAll('button,.rvRow,input[type=search]')).filter(e=>e.offsetParent&&!e.hasAttribute('hidden')).filter(e=>{ const b=e.getBoundingClientRect(); return b.width>0&&(b.height<43.5||(e.tagName==='BUTTON'&&b.width<43.5)); }).map(e=>(e.getAttribute('data-dc')||e.className||e.tagName)+':'+Math.round(e.getBoundingClientRect().width)+'x'+Math.round(e.getBoundingClientRect().height));
  const mb=document.getElementById('modalBody');
  return {scrollX:Math.max(0,document.documentElement.scrollWidth-document.documentElement.clientWidth,mb?mb.scrollWidth-mb.clientWidth:0),rows,petit};
 };
+const SETUP=()=>{
+ state.projet={nom:'Projet test'}; state.nextNum=2; delete state.revitProfil; delete state.hoteProfils;
+ state.tasks=[{id:'T-001',quoi:'Ouvrage existant',niveau:'RDC',etat:'afaire',pct:0}];
+ state.typesMission=[{id:'TM1',nom:'Élaboration des plans d’exécution – structures en béton armé'}];
+ state.missions=[{id:'M1',client:'Client test',typeMissionId:'TM1',projet:'Projet test',ouvrages:[],batiments:[]}];
+ window.beMissionEdit(state.missions[0]);
+};
+const clic=(p,a)=>p.evaluate(a=>document.querySelector('[data-dc="'+a+'"]').click(),a);
+async function mesure(p,w,nom){ const m=await p.evaluate(MESURE); ok(m.scrollX<=0,w+' : '+nom+' sans défilement horizontal'); ok(m.rows.every(r=>r.max3),w+' : '+nom+' au plus 3 boutons par ligne'); ok(m.petit.length===0,w+' : '+nom+' cibles >= 44 px '+m.petit.join(',')); }
 (async()=>{
  const b=await chromium.launch({args:['--no-sandbox','--allow-file-access-from-files']});
- const HOME=()=>{ const R=window.revitEchange; R.state.ecran='accueil'; R.state.rapport=null; R.rendre(); };
- for(const w of [1100,820,390]){
+ for(const w of [1100,820,390]) for(const avecPont of [true,false]){
+  const tag=w+(avecPont?' pont':' fichier');
   const p=await b.newPage({viewport:{width:w,height:900},acceptDownloads:true}); const errs=[]; p.on('pageerror',e=>errs.push(e.message));
   await p.route('**/*',r=>r.request().url().startsWith('file:')?r.continue():r.abort());
+  if(avecPont) await p.addInitScript(PONT,DOC);
   await p.goto(URL_); await p.waitForTimeout(1800);
-  await p.evaluate(()=>{ state.projet={nom:'Projet test'}; state.tasks=[{id:'T-001',quoi:'Ouvrage existant',niveau:'RDC',etat:'afaire',pct:0}]; state.nextNum=2; delete state.revitProfil; });
-  /* 1. accueil */
-  await p.evaluate(()=>window.revitEchangeOpen()); await p.waitForTimeout(200);
-  let m=await p.evaluate(MESURE); ok(m.scrollX<=0,w+' : accueil sans défilement horizontal'); ok(m.petit.length===0,w+' : accueil cibles >= 44 px '+m.petit.join(','));
-  ok(await p.evaluate(()=>!document.querySelector('[data-dc="rv_renvoi"]')),w+' : pas de renvoi sans résultat');
-  /* 2. fichier réel du plugin chargé par l'écran */
-  await p.setInputFiles('[data-rv-file="elements"]',FICHIER); await p.waitForTimeout(400);
-  let s=await p.evaluate(()=>({etape:window.revitEchange.state.etape,ecran:window.revitEchange.state.ecran,nCat:window.revitEchange.state.cat.length,cles:Array.from(window.revitEchange.state.cles),titre:document.querySelector('.rvStep [aria-current]').textContent}));
-  ok(s.ecran==='import'&&s.etape===1,w+' : étape 1 après lecture'); ok(s.nCat>10&&s.cles.length>=4,w+' : catalogue et profil par défaut '+s.nCat+'/'+s.cles.length);
-  m=await p.evaluate(MESURE); ok(m.scrollX<=0,w+' : étape 1 sans défilement horizontal'); ok(m.rows.every(r=>r.max3),w+' : étape 1 au plus 3 boutons par ligne'); ok(m.petit.length===0,w+' : étape 1 cibles >= 44 px '+m.petit.join(','));
-  /* recherche et cases */
-  await p.fill('[data-rv-q="1"]','hauteur'); await p.waitForTimeout(150);
-  const rech=await p.evaluate(()=>Array.from(document.querySelectorAll('[data-rv-c]')).map(e=>e.getAttribute('data-rv-c')));
-  ok(rech.length>=1&&rech.every(k=>/hauteur/i.test(k)),w+' : recherche de caractéristique '+rech.join('|'));
-  await p.evaluate(()=>document.querySelector('[data-dc="rv_c_tout"]').click()); await p.waitForTimeout(100);
-  ok(await p.evaluate(()=>/hauteur/i.test(Array.from(window.revitEchange.state.cles).join('|'))),w+' : tout cocher vaut pour les résultats filtrés');
-  await p.fill('[data-rv-q="1"]',''); await p.waitForTimeout(100);
-  /* choix de caractéristiques précis : catégorie, b, h */
-  await p.evaluate(()=>{ const R=window.revitEchange.state; R.cles=new Set(['identite|Identité|Catégorie','identite|Identité|Niveau','type|Cotes|b','type|Cotes|h']); window.revitEchange.rendre(); });
-  await p.evaluate(()=>document.querySelector('[data-dc="rv_vers2"]').click()); await p.waitForTimeout(200);
-  ok(await p.evaluate(()=>window.revitEchange.state.etape===2&&state.revitProfil&&state.revitProfil.items.length===4),w+' : profil enregistré en quittant l’étape 1');
-  m=await p.evaluate(MESURE); ok(m.scrollX<=0,w+' : étape 2 sans défilement horizontal'); ok(m.rows.every(r=>r.max3),w+' : étape 2 au plus 3 boutons par ligne'); ok(m.petit.length===0,w+' : étape 2 cibles >= 44 px '+m.petit.join(','));
-  /* filtres : catégorie Poteaux porteurs */
-  await p.evaluate(()=>{ const e=document.querySelector('[data-rv-f="cat"][data-v="Poteaux porteurs"]'); const sec=e.closest('.dcSecB'); sec.hidden=false; e.click(); }); await p.waitForTimeout(150);
-  let f=await p.evaluate(()=>({aff:document.querySelectorAll('[data-rv-e]').length,cnt:document.getElementById('rvCnt2').textContent}));
-  ok(f.aff===2,w+' : filtre par catégorie '+f.aff);
-  await p.evaluate(()=>document.querySelector('[data-dc="rv_e_rien"]').click()); await p.waitForTimeout(100);
-  ok(await p.evaluate(()=>window.revitEchange.state.sel.size===2),w+' : tout décocher vaut pour les éléments filtrés (les 2 autres restent cochés)');
-  await p.evaluate(()=>{ window.revitEchange.state.fCat=new Set(); window.revitEchange.rendre(); });
-  await p.evaluate(()=>document.querySelector('[data-dc="rv_e_tout"]').click()); await p.waitForTimeout(100);
-  ok(await p.evaluate(()=>window.revitEchange.state.sel.size===4),w+' : tout cocher');
-  await p.fill('[data-rv-q="2"]','plancher'); await p.waitForTimeout(150);
-  ok(await p.evaluate(()=>document.querySelectorAll('[data-rv-e]').length===1),w+' : recherche d’élément');
-  await p.fill('[data-rv-q="2"]',''); await p.waitForTimeout(100);
-  await p.evaluate(()=>document.querySelector('[data-dc="rv_vers3"]').click()); await p.waitForTimeout(250);
-  /* 3. validation : rien n'est écrit avant J'accepte */
-  const av=await p.evaluate(()=>({taches:state.tasks.length,txt:document.querySelector('.rvRoot').textContent}));
-  ok(av.taches===1,w+' : rien n’est écrit avant la validation'); ok(/Voici ce qui est à valider/.test(av.txt)&&/4 nouveau/.test(av.txt),w+' : fenêtre de validation avec le détail');
-  m=await p.evaluate(MESURE); ok(m.scrollX<=0,w+' : étape 3 sans défilement horizontal'); ok(m.rows.every(r=>r.max3),w+' : étape 3 au plus 3 boutons par ligne'); ok(m.petit.length===0,w+' : étape 3 cibles >= 44 px '+m.petit.join(','));
-  await p.evaluate(()=>document.querySelector('[data-dc="rv_import"]').click()); await p.waitForTimeout(400);
-  const ap=await p.evaluate(()=>{ const T=state.tasks.filter(t=>t.revitV1); return {n:state.tasks.length,revit:T.length,noms:T.map(t=>t.quoi),bat:(state.batiments||[]).map(b=>b.nom),niv:state.niveaux.slice(),uids:T.map(t=>t.revitV1.uid),caracs:T.map(t=>t.revitV1.caracs.length),ts:T.map(t=>!!t.typeStructureId),rap:window.revitEchange.state.rapport&&window.revitEchange.state.rapport.texte,projet:(state.projetsMission||[]).map(x=>x.nom)}; });
-  ok(ap.n===5&&ap.revit===4,w+' : 4 ouvrages créés, l’existant intact '+ap.n); ok(new Set(ap.noms).size===4,w+' : noms uniques '+ap.noms.join('|')); ok(ap.uids.every(u=>/^exemple-000\d/.test(u)),w+' : liés à leur UniqueId Revit');
-  ok(ap.caracs.every(c=>c>=2)&&ap.caracs[0]>=2,w+' : caractéristiques choisies conservées '+ap.caracs.join()); ok(ap.bat.includes('Bâtiment A')&&ap.niv.includes('RDC'),w+' : bâtiment et niveau créés '+ap.bat.join()+'/'+ap.niv.join());
-  ok(ap.ts.filter(Boolean).length===4,w+' : type d’ouvrage reconnu pour les 4 ('+ap.ts.join()+')'); ok(/4 ouvrage\(s\) créé\(s\)/.test(ap.rap||''),w+' : rapport '+ap.rap);
-  await p.evaluate(()=>document.querySelector('[data-dc="rv_fin"]').click()); await p.waitForTimeout(150);
-  /* 4. réimport du même fichier : aucun doublon, tout inchangé, profil réutilisé */
-  await p.setInputFiles('[data-rv-file="elements"]',FICHIER); await p.waitForTimeout(400);
-  ok(await p.evaluate(()=>{ const c=Array.from(window.revitEchange.state.cles).sort().join('|'); return window.revitEchange.state.cles.size===4&&/type\|Cotes\|b/.test(c)&&/Niveau/.test(c); }),w+' : le profil enregistré est réutilisé (exactement les 4 caractéristiques)');
-  await p.evaluate(()=>{ document.querySelector('[data-dc="rv_vers2"]').click(); document.querySelector('[data-dc="rv_vers3"]').click(); }); await p.waitForTimeout(250);
+  await p.evaluate(SETUP); await p.waitForTimeout(250);
+  /* 1. la mission de dimensionnement propose le bouton, nom de l'hôte variable */
+  let ui=await p.evaluate(()=>({imp:(document.querySelector('[data-hote-import]')||{}).textContent,ret:!!document.querySelector('[data-hote-retour]'),ancien:!!document.querySelector('[data-act="revit"]'),scroll:document.documentElement.scrollWidth-document.documentElement.clientWidth}));
+  ok(ui.imp==='Importer depuis Revit',tag+' : bouton « Importer depuis Revit » dans la liste des ouvrages de la mission : '+ui.imp); ok(!ui.ret,tag+' : pas de renvoi avant import'); ok(ui.scroll<=0,tag+' : liste de la mission sans défilement horizontal');
+  await p.evaluate(()=>document.querySelector('[data-hote-import]').click()); await p.waitForTimeout(300);
+  /* 2. étape 1 : vues */
+  if(avecPont){
+   const v=await p.evaluate(()=>({vues:Array.from(document.querySelectorAll('[data-rv-v]')).map(e=>e.getAttribute('data-rv-v')+':'+e.checked),txt:document.querySelector('.rvRoot').textContent,recus:window.__recus.map(m=>m.type)}));
+   ok(v.recus[0]==='vues.liste',tag+' : la liste des vues est demandée à l’hôte'); ok(v.vues.join()==='v-n1:true,v-3d:false,v-cp:false',tag+' : vues listées, la vue active cochée '+v.vues.join()); ok(/Les vues courantes de Revit/.test(v.txt)&&/Vues ouvertes/.test(v.txt),tag+' : titre avec le nom de l’hôte');
+   await mesure(p,w,'étape 1 (vues)');
+   await p.evaluate(()=>{ const e=document.querySelector('[data-rv-v="v-3d"]'); e.closest('.dcSecB').hidden=false; e.click(); }); await p.waitForTimeout(80);
+   await clic(p,'rv_vers2'); await p.waitForTimeout(500);
+   const el=await p.evaluate(()=>window.__recus.filter(m=>m.type==='elements.lire').map(m=>m.vues.join('+')));
+   ok(el.length===1&&el[0]==='v-n1+v-3d',tag+' : les éléments sont demandés pour les vues cochées '+el.join());
+  } else {
+   ok(await p.evaluate(()=>/Pas de connexion directe avec Revit/.test(document.querySelector('.rvRoot').textContent)),tag+' : sans pont, on retombe sur le fichier avec un message clair');
+   await mesure(p,w,'étape 1 (fichier)');
+   await p.setInputFiles('[data-rv-file="elements"]',FICHIER); await p.waitForTimeout(400);
+   ok(await p.evaluate(()=>document.querySelectorAll('[data-rv-v]').length===1&&document.querySelector('[data-rv-v]').checked),tag+' : la vue du fichier est cochée');
+   await clic(p,'rv_vers2'); await p.waitForTimeout(250);
+  }
+  /* 3. étape 2 : paramètres, choix enregistré */
+  let s=await p.evaluate(()=>({etape:window.hoteEchange.state.etape,nCat:window.hoteEchange.state.cat.length,cles:window.hoteEchange.state.cles.size}));
+  ok(s.etape===2&&s.nCat>10&&s.cles>=4,tag+' : étape 2 paramètres '+JSON.stringify(s)); await mesure(p,w,'étape 2 (paramètres)');
+  await p.fill('[data-rv-q="1"]','hauteur'); await p.waitForTimeout(120);
+  ok(await p.evaluate(()=>{ const L=Array.from(document.querySelectorAll('[data-rv-c]')); return L.length>=1&&L.every(e=>/hauteur/i.test(e.getAttribute('data-rv-c'))); }),tag+' : recherche de paramètre');
+  await p.fill('[data-rv-q="1"]',''); await p.waitForTimeout(80);
+  await p.evaluate(()=>{ const R=window.hoteEchange.state; R.cles=new Set(['identite|Identité|Catégorie','identite|Identité|Niveau','type|Cotes|b','type|Cotes|h']); window.hoteEchange.rendre(); });
+  await clic(p,'rv_vers3'); await p.waitForTimeout(200);
+  ok(await p.evaluate(()=>state.hoteProfils&&state.hoteProfils.revit&&state.hoteProfils.revit.items.length===4&&state.revitProfil.items.length===4),tag+' : profil enregistré en validant l’étape 2');
+  /* 4. étape 3 : ouvrages */
+  ok(await p.evaluate(()=>window.hoteEchange.state.etape===3),tag+' : étape 3'); await mesure(p,w,'étape 3 (ouvrages)');
+  await p.evaluate(()=>{ const e=document.querySelector('[data-rv-f="cat"][data-v="Poteaux porteurs"]'); e.closest('.dcSecB').hidden=false; e.click(); }); await p.waitForTimeout(120);
+  ok(await p.evaluate(()=>document.querySelectorAll('[data-rv-e]').length===2),tag+' : filtre par catégorie');
+  await p.evaluate(()=>{ window.hoteEchange.state.fCat=new Set(); window.hoteEchange.rendre(); });
+  await p.fill('[data-rv-q="2"]','plancher'); await p.waitForTimeout(100);
+  ok(await p.evaluate(()=>document.querySelectorAll('[data-rv-e]').length===1),tag+' : recherche d’ouvrage'); await p.fill('[data-rv-q="2"]',''); await p.waitForTimeout(80);
+  await clic(p,'rv_vers4'); await p.waitForTimeout(250);
+  /* 5. étape 4 : validation, rien écrit avant */
+  const av=await p.evaluate(()=>({t:state.tasks.length,o:state.missions[0].ouvrages.length,txt:document.querySelector('.rvRoot').textContent}));
+  ok(av.t===1&&av.o===0,tag+' : rien n’est écrit avant la validation'); ok(/Voici ce qui est à valider/.test(av.txt)&&/4 nouveau/.test(av.txt),tag+' : fenêtre de validation'); await mesure(p,w,'étape 4 (import)');
+  await clic(p,'rv_import'); await p.waitForTimeout(400);
+  const ap=await p.evaluate(()=>{ const T=state.tasks.filter(t=>t.revitV1), O=state.missions[0].ouvrages; return {n:state.tasks.length,revit:T.length,noms:T.map(t=>t.quoi),o:O.length,lies:O.every(x=>x.hote&&x.hote.id==='revit'&&x.taskId&&state.tasks.some(t=>t.id===x.taskId)),bat:(state.missions[0].batiments||[]).map(x=>x.nom+':'+x.niveaux.length),ts:O.filter(x=>x.typeStructureId).length,uids:T.map(t=>t.revitV1.uid),hote:T.every(t=>t.revitV1.hote==='revit'),rap:window.hoteEchange.state.rapport&&window.hoteEchange.state.rapport.texte}; });
+  ok(ap.n===5&&ap.revit===4&&ap.o===4,tag+' : 4 ouvrages créés, l’existant intact '+JSON.stringify([ap.n,ap.revit,ap.o])); ok(new Set(ap.noms).size===4,tag+' : noms uniques'); ok(ap.lies&&ap.hote,tag+' : ouvrages de la mission liés à l’hôte et à leur tâche'); ok(ap.ts===4,tag+' : type structural reconnu'); ok(ap.bat.join()==='Bâtiment A:2'||ap.bat.join().indexOf('Bâtiment A')===0,tag+' : bâtiment et niveaux de la mission '+ap.bat.join());
+  ok(/4 ouvrage\(s\) créé\(s\)/.test(ap.rap||''),tag+' : rapport '+ap.rap);
+  await clic(p,'rv_retourMission'); await p.waitForTimeout(300);
+  const badge=await p.evaluate(()=>({n:document.querySelectorAll('.be-ovrow .hoteBadge').length,t:(document.querySelector('.hoteBadge')||{}).textContent,tit:(document.querySelector('.hoteBadge')||{}).title,rows:document.querySelectorAll('.be-ovrow').length}));
+  ok(badge.n===4&&badge.t==='R'&&/Revit/.test(badge.tit),tag+' : badge « R » discret sur les ouvrages importés '+JSON.stringify(badge));
+  /* 6. réimport : aucun doublon, mise à jour avec avant/après */
+  const modif=JSON.parse(JSON.stringify(DOC)); modif.elements[0].parametres.find(x=>x.nom==='b').valeur=0.35;
+  if(avecPont) await p.evaluate(()=>{ window.__recus.length=0; });
+  await p.evaluate(()=>document.querySelector('[data-hote-import]').click()); await p.waitForTimeout(400);
+  if(avecPont){
+   await clic(p,'rv_vers2'); await p.waitForTimeout(500);
+  } else {
+   const f2=path.join(require('os').tmpdir(),'revit-elements-modif-'+w+'.json'); fs.writeFileSync(f2,JSON.stringify(modif));
+   await p.setInputFiles('[data-rv-file="elements"]',f2); await p.waitForTimeout(300); await clic(p,'rv_vers2'); await p.waitForTimeout(250);
+  }
+  ok(await p.evaluate(()=>{ const c=Array.from(window.hoteEchange.state.cles); return c.length===4&&c.some(k=>/Niveau/.test(k)); }),tag+' : le profil enregistré est réutilisé');
+  await clic(p,'rv_vers3'); await clic(p,'rv_vers4'); await p.waitForTimeout(250);
   let r2=await p.evaluate(()=>({txt:document.querySelector('.rvRoot').textContent,dis:document.querySelector('[data-dc="rv_import"]').disabled}));
-  ok(/0 nouveau/.test(r2.txt)&&/0 mis à jour/.test(r2.txt)&&/4 inchangé/.test(r2.txt),w+' : réimport identique = rien de nouveau '+r2.txt.slice(0,300)); ok(r2.dis===true,w+' : rien à importer = bouton grisé');
-  ok(await p.evaluate(()=>state.tasks.length===5),w+' : aucun doublon');
-  /* 5. réimport avec une valeur modifiée : mise à jour montrée avec avant/après puis appliquée */
-  const modif=JSON.parse(fs.readFileSync(FICHIER,'utf8')); modif.elements[0].parametres.find(x=>x.nom==='b').valeur=0.35;
-  const f2=path.join(require('os').tmpdir(),'revit-elements-modif-'+w+'.json'); fs.writeFileSync(f2,JSON.stringify(modif));
-  await p.evaluate(HOME); await p.waitForTimeout(100);
-  await p.setInputFiles('[data-rv-file="elements"]',f2); await p.waitForTimeout(400);
-  await p.evaluate(()=>{ document.querySelector('[data-dc="rv_vers2"]').click(); document.querySelector('[data-dc="rv_vers3"]').click(); }); await p.waitForTimeout(250);
-  r2=await p.evaluate(()=>({txt:document.querySelector('.rvRoot').textContent,dis:document.querySelector('[data-dc="rv_import"]').disabled}));
-  ok(/0 nouveau/.test(r2.txt)&&/1 mis à jour/.test(r2.txt)&&/était 0,3 m, devient 0,35 m/.test(r2.txt),w+' : mise à jour montrée avec avant/après '+r2.txt.slice(0,400)); ok(r2.dis===false,w+' : mise à jour possible');
-  await p.evaluate(()=>document.querySelector('[data-dc="rv_import"]').click()); await p.waitForTimeout(300);
-  const up=await p.evaluate(()=>({n:state.tasks.length,b:state.tasks.filter(t=>t.revitV1&&t.revitV1.uid==='exemple-0001-00a1').map(t=>t.revitV1.caracs.find(c=>c.nom==='b').valeur)}));
-  ok(up.n===5&&up.b.length===1&&up.b[0]===0.35,w+' : ouvrage mis à jour sans doublon '+JSON.stringify(up));
-  await p.evaluate(()=>document.querySelector('[data-dc="rv_fin"]').click());
-  /* 6. renvoi des résultats */
+  if(avecPont){ ok(/0 nouveau/.test(r2.txt)&&/0 mis à jour/.test(r2.txt)&&/4 inchangé/.test(r2.txt)&&r2.dis,tag+' : réimport identique : rien de nouveau, bouton grisé'); }
+  else { ok(/0 nouveau/.test(r2.txt)&&/1 mis à jour/.test(r2.txt)&&/était 0,3 m, devient 0,35 m/.test(r2.txt)&&!r2.dis,tag+' : mise à jour montrée avec avant/après '+r2.txt.slice(0,300)); await clic(p,'rv_import'); await p.waitForTimeout(300); }
+  ok(await p.evaluate(()=>state.tasks.length===5&&state.missions[0].ouvrages.length===4),tag+' : aucun doublon (tâches et ouvrages de la mission)');
+  await clic(p,'rv_retourMission'); await p.waitForTimeout(300);
+  /* 7. renvoi du dimensionnement */
+  ok(await p.evaluate(()=>!document.querySelector('[data-hote-retour]')),tag+' : pas de renvoi tant qu’aucun résultat');
   await p.evaluate(()=>{ const t=state.tasks.find(x=>x.revitV1&&x.revitV1.uid==='exemple-0001-00a1'); t.dimPT={resultats:{AsTotal_cm2:11.0671,AsReelle_cm2:11.3097,lambda:20.4697}};
-   const x=state.tasks.find(y=>y.revitV1&&y.revitV1.uid==='exemple-0003-00a3'); x.dimPC={resultats:{ferraillage:{travees:[{ferrInf:{As:4.8345}},{ferrInf:{As:2.2201}}],appuis:[{ferrSup:{As:6.6554}}]}}}; });
-  await p.evaluate(()=>window.revitEchangeOpen()); await p.waitForTimeout(150);
-  ok(await p.evaluate(()=>!!document.querySelector('[data-dc="rv_renvoi"]')),w+' : le bouton de renvoi apparaît quand des ouvrages importés ont des résultats');
-  await p.evaluate(()=>document.querySelector('[data-dc="rv_renvoi"]').click()); await p.waitForTimeout(250);
-  m=await p.evaluate(MESURE); ok(m.scrollX<=0,w+' : renvoi sans défilement horizontal'); ok(m.rows.every(r=>r.max3),w+' : renvoi au plus 3 boutons par ligne'); ok(m.petit.length===0,w+' : renvoi cibles >= 44 px '+m.petit.join(','));
-  ok(await p.evaluate(()=>document.querySelectorAll('[data-rv-r]').length===5&&document.querySelectorAll('[data-rv-o]').length===2),w+' : 5 résultats et 2 ouvrages proposés');
-  await p.evaluate(()=>{ const e=document.querySelector('[data-rv-r="pt_elanc"]'); e.click(); }); await p.waitForTimeout(80);
-  await p.evaluate(()=>document.querySelector('[data-dc="rv_vers_val"]').click()); await p.waitForTimeout(200);
-  ok(await p.evaluate(()=>/Voici ce qui sera envoyé à Revit/.test(document.querySelector('.rvRoot').textContent)&&/Bina_As_requise_cm2/.test(document.querySelector('.rvRoot').textContent)&&!/Bina_Elancement/.test(document.querySelector('.rvRoot').textContent)),w+' : fenêtre de validation du renvoi');
-  const [dl]=await Promise.all([p.waitForEvent('download'),p.evaluate(()=>document.querySelector('[data-dc="rv_produire"]').click())]);
-  const fich=await dl.path(); const doc=JSON.parse(fs.readFileSync(fich,'utf8'));
-  ok(doc.format==='bina-revit-resultats'&&doc.version==='1.0'&&doc.lignes.length===4,w+' : fichier produit '+doc.lignes.length+' lignes');
-  ok(doc.lignes.every(l=>/^Bina_[A-Za-z0-9_]+$/.test(l.parametre)&&l.uid&&typeof l.valeur!=='undefined'),w+' : paramètres réservés Bina_ avec UniqueId et valeur');
-  ok(doc.lignes.some(l=>l.uid==='exemple-0001-00a1'&&l.parametre==='Bina_As_requise_cm2'&&l.valeur===11.07&&l.unite==='cm2'),w+' : valeur et unité');
-  ok(await p.evaluate(()=>Array.isArray(state.revitResultatsChoix)&&state.revitResultatsChoix.length===4&&state.revitResultatsChoix.indexOf('pt_elanc')<0),w+' : choix des résultats enregistré');
-  /* le choix enregistré est repris */
-  await p.evaluate(()=>{ document.querySelector('[data-dc="rv_fin"]').click(); });
-  await p.evaluate(()=>{ document.querySelector('[data-dc="rv_renvoi"]').click(); }); await p.waitForTimeout(150);
-  ok(await p.evaluate(()=>!document.querySelector('[data-rv-r="pt_elanc"]').checked&&document.querySelector('[data-rv-r="pt_asnec"]').checked),w+' : choix de résultats réutilisé');
-  /* 7. fichiers invalides : message clair, rien de créé */
-  await p.evaluate(HOME); await p.waitForTimeout(100);
-  const bad1=path.join(require('os').tmpdir(),'revit-mauvais-'+w+'.json'); fs.writeFileSync(bad1,'{"format":"bina-descente-charge","version":"1.0"}');
-  await p.setInputFiles('[data-rv-file="elements"]',bad1); await p.waitForTimeout(300);
-  const mauvais=await p.evaluate(()=>({txt:document.querySelector('.rvRoot').textContent,n:state.tasks.length}));
-  ok(/Lecture impossible/.test(mauvais.txt)&&/format attendu/.test(mauvais.txt)&&mauvais.n===5,w+' : fichier d’un autre format refusé avec un message clair');
-  /* 8. la descente de charge n'est pas touchée */
+   const x=state.tasks.find(y=>y.revitV1&&y.revitV1.uid==='exemple-0003-00a3'); x.dimPC={resultats:{ferraillage:{travees:[{ferrInf:{As:4.8345}}],appuis:[{ferrSup:{As:6.6554}}]}}}; window.beMissionEdit(state.missions[0]); });
+  await p.waitForTimeout(250);
+  let rr=await p.evaluate(()=>({cases:document.querySelectorAll('[data-hote-sel]').length,dis:document.querySelector('[data-hote-retour]').disabled,txt:document.querySelector('[data-hote-retour]').textContent,scroll:document.documentElement.scrollWidth-document.documentElement.clientWidth}));
+  ok(rr.cases===2&&rr.dis===true&&rr.txt==='Renvoyer le dimensionnement à Revit',tag+' : cases à cocher sur les ouvrages avec résultats, bouton grisé sans sélection '+JSON.stringify(rr)); ok(rr.scroll<=0,tag+' : liste sans défilement horizontal');
+  await p.evaluate(()=>{ const e=document.querySelector('[data-hote-sel]'); e.click(); }); await p.waitForTimeout(100);
+  ok(await p.evaluate(()=>document.querySelectorAll('.rvRoot').length===0&&!document.querySelector('[data-hote-retour]').disabled),tag+' : cocher active le bouton sans ouvrir la fiche de l’ouvrage');
+  await p.evaluate(()=>document.querySelectorAll('[data-hote-sel]')[1].click()); await p.waitForTimeout(80);
+  await p.evaluate(()=>document.querySelector('[data-hote-retour]').click()); await p.waitForTimeout(300);
+  await mesure(p,w,'renvoi (résultats)');
+  ok(await p.evaluate(()=>document.querySelectorAll('[data-rv-r]').length===5),tag+' : 5 résultats proposés pour les 2 ouvrages cochés');
+  await p.evaluate(()=>document.querySelector('[data-rv-r="pt_elanc"]').click()); await p.waitForTimeout(60);
+  await clic(p,'rv_vers_val'); await p.waitForTimeout(200); await mesure(p,w,'renvoi (validation)');
+  ok(await p.evaluate(()=>/Voici ce qui sera envoyé à Revit/.test(document.querySelector('.rvRoot').textContent)&&/Bina_As_requise_cm2/.test(document.querySelector('.rvRoot').textContent)&&!/Bina_Elancement/.test(document.querySelector('.rvRoot').textContent)),tag+' : fenêtre de validation du renvoi');
+  if(avecPont){
+   await clic(p,'rv_envoyer'); await p.waitForTimeout(500);
+   const d=await p.evaluate(()=>window.__appliquer); ok(d&&d.format==='bina-revit-resultats'&&d.lignes.length===4&&d.lignes.every(l=>/^Bina_/.test(l.parametre)),tag+' : le résultat est envoyé par le pont à l’hôte '+(d&&d.lignes.length));
+   ok(await p.evaluate(()=>/Envoyé à Revit/.test(document.querySelector('.rvRoot').textContent)&&/4 valeur\(s\) écrite\(s\) sur 2/.test(document.querySelector('.rvRoot').textContent)),tag+' : compte rendu de l’hôte affiché');
+  } else {
+   ok(await p.evaluate(()=>!document.querySelector('[data-dc="rv_produire"]')),tag+' : sans pont, un seul bouton d’envoi (fichier)');
+   const [dl]=await Promise.all([p.waitForEvent('download'),clic(p,'rv_envoyer')]); const doc=JSON.parse(fs.readFileSync(await dl.path(),'utf8'));
+   ok(doc.format==='bina-revit-resultats'&&doc.lignes.length===4&&doc.lignes.some(l=>l.uid==='exemple-0001-00a1'&&l.parametre==='Bina_As_requise_cm2'&&l.valeur===11.07&&l.unite==='cm2'),tag+' : fichier de résultats produit');
+   ok(await p.evaluate(()=>/Appliquer un fichier de résultats/.test(document.querySelector('.rvRoot').textContent)),tag+' : consigne pour le plugin');
+  }
+  ok(await p.evaluate(()=>Array.isArray(state.hoteResultatsChoix.revit)&&state.hoteResultatsChoix.revit.length===4&&state.hoteResultatsChoix.revit.indexOf('pt_elanc')<0),tag+' : choix des résultats enregistré');
+  await clic(p,'rv_retourMission'); await p.waitForTimeout(250);
+  /* 8. plus d'écran séparé dans Études ; la descente de charge n'est pas touchée */
+  await p.evaluate(()=>{ closeModal(); window.__dbRender(); const d=document.getElementById('pjDb'); d.classList.add('on'); window.__dbRender(); });
+  ok(await p.evaluate(()=>!document.querySelector('[data-act="revit"]')&&!document.querySelector('[data-act="revitBack"]')&&!!document.querySelector('[data-act="descente"]')),tag+' : l’ancien écran « Depuis Revit » a quitté Études, la descente de charge reste');
   await p.evaluate(()=>{ closeModal(); window.dcV2Open(); }); await p.waitForTimeout(200);
-  ok(await p.evaluate(()=>!!document.querySelector('[data-dc="voie_plugin"]')&&!document.querySelector('.rvRoot')),w+' : « Depuis un plugin » de la descente de charge toujours là');
-  ok(errs.length===0,w+' : aucune erreur de page '+errs.join('|'));
+  ok(await p.evaluate(()=>!!document.querySelector('[data-dc="voie_plugin"]')),tag+' : « Depuis un plugin » de la descente de charge toujours là');
+  ok(errs.length===0,tag+' : aucune erreur de page '+errs.join('|'));
   await p.close();
  }
+ /* plusieurs hôtes ouverts : l'application les liste tous */
+ { const p=await b.newPage({viewport:{width:900,height:900}}); const errs=[]; p.on('pageerror',e=>errs.push(e.message));
+  await p.route('**/*',r=>r.request().url().startsWith('file:')?r.continue():r.abort());
+  await p.addInitScript(()=>{ window.binaHote={id:'revit',nom:'Revit'}; window.binaHotes=[{id:'revit',nom:'Revit'},{id:'autocad',nom:'AutoCAD'}]; window.chrome={webview:{addEventListener(){},postMessage(){}}}; });
+  await p.goto(URL_); await p.waitForTimeout(1800); await p.evaluate(SETUP); await p.waitForTimeout(200);
+  ok(await p.evaluate(()=>/Importer depuis un logiciel/.test(document.querySelector('[data-hote-import]').textContent)),'plusieurs hôtes : le bouton ne nomme pas un seul logiciel');
+  await p.evaluate(()=>document.querySelector('[data-hote-import]').click()); await p.waitForTimeout(200);
+  ok(await p.evaluate(()=>{ const L=Array.from(document.querySelectorAll('[data-dc="rv_hote"]')); return L.length===2&&/Choisir le logiciel/.test(document.querySelector('.rvRoot').textContent); }),'plusieurs hôtes : la liste des logiciels ouverts est proposée');
+  ok(errs.length===0,'plusieurs hôtes : aucune erreur de page '+errs.join('|')); await p.close(); }
  await b.close(); console.log(n+' verifications, '+bad+' echec(s)'); process.exit(bad?1:0);
 })();

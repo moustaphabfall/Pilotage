@@ -3,7 +3,7 @@
 const fs=require('fs'), vm=require('vm'), path=require('path'), assert=require('assert');
 const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
 const m=/<script id="revitEchangeJs">([\s\S]*?)<\/script>/.exec(html); if(!m){ console.error('script revitEchangeJs introuvable'); process.exit(1); }
-const sb={console}; sb.window=sb; vm.createContext(sb); vm.runInContext(m[1],sb,{timeout:3000});
+const sb={console,setTimeout,clearTimeout}; sb.window=sb; vm.createContext(sb); vm.runInContext(m[1],sb,{timeout:3000});
 const R=sb.RevitEchange; let n=0, bad=0;
 function t(nom,fn){ n++; try{ fn(); }catch(e){ bad++; console.error('ECHEC : '+nom+' -> '+(e&&e.message)); } }
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -153,12 +153,12 @@ t('tous les noms de paramètres du catalogue sont réservés et uniques',()=>{ c
 /* ---------- textes français et anglais ---------- */
 t('chaque texte de l écran a sa version anglaise',()=>{
  const u=/<script id="revitEchangeUiJs">([\s\S]*?)<\/script>/.exec(html)[1];
- const en=vm.runInNewContext('('+/var EN_=(\{[\s\S]*?\});\n var T=/.exec(u)[1]+')');
+ const en=vm.runInNewContext('('+/var EN_=(\{[\s\S]*?\});\n var T0=/.exec(u)[1]+')');
  const manque=new Set(); let k;
- const rx=/T\('((?:[^'\\]|\\.)*)'\)/g; while((k=rx.exec(u))){ const s=k[1].replace(/\\'/g,"'"); if(!en[s]) manque.add(s); }
+ const rx=/T0?\('((?:[^'\\]|\\.)*)'\)/g; while((k=rx.exec(u))){ const s=k[1].replace(/\\'/g,"'"); if(!en[s]) manque.add(s); }
  const rb=/btn\('[a-z]+','((?:[^'\\]|\\.)*)'/g; while((k=rb.exec(u))){ const s=k[1].replace(/\\'/g,"'"); if(!en[s]) manque.add(s); }
  const rs=/sec\('[a-z.]+','((?:[^'\\]|\\.)*)'/g; while((k=rs.exec(u))){ const s=k[1].replace(/\\'/g,"'"); if(!en[s]) manque.add(s); }
- const re2=/entete\('((?:[^'\\]|\\.)*)'/g; while((k=re2.exec(u))){ const s=k[1].replace(/\\'/g,"'"); if(!en[s]) manque.add(s); }
+ const re2=/entete\(T?\(?'((?:[^'\\]|\\.)*)'/g; while((k=re2.exec(u))){ const s=k[1].replace(/\\'/g,"'"); if(!en[s]) manque.add(s); }
  const rn=/note\('((?:[^'\\]|\\.)*)'/g; while((k=rn.exec(u))){ const s=k[1].replace(/\\'/g,"'"); if(!en[s]) manque.add(s); }
  R.RESULTATS.forEach(x=>{ if(!en[x.libelle]) manque.add(x.libelle); });
  assert.strictEqual(manque.size,0,'sans anglais : '+Array.from(manque).join(' | '));
@@ -167,4 +167,45 @@ t('aucune référence de source dans les textes',()=>{
  const u=/<script id="revitEchangeUiJs">([\s\S]*?)<\/script>/.exec(html)[1]+m[1];
  assert(!/(Pratique de l|Maîtrise p\.|classeur|Concrete Centre|guide p\.|p\.\d{2,3})/i.test(u));
 });
-console.log(n+' tests, '+bad+' echec(s)'); process.exit(bad?1:0);
+
+/* ---------- hôtes et pont ---------- */
+function pontFictif(reponses){
+ const ecouteurs=[], envoyes=[];
+ const cx={postMessage:m=>{ envoyes.push(m); const r=reponses(m); if(r) setTimeout(()=>ecouteurs.forEach(f=>f({data:r})),0); },addEventListener:(t,f)=>{ if(t==='message') ecouteurs.push(f); }};
+ return {cx,envoyes};
+}
+t('sans pont : Revit par défaut, sans connexion',()=>{ sb.chrome=undefined; sb.binaHote=undefined; const h=R.hotesProposes(); assert.strictEqual(h.length,1); assert.strictEqual(h[0].id,'revit'); assert.strictEqual(h[0].nom,'Revit'); assert.strictEqual(h[0].pont,false); assert.strictEqual(R.hotesDetectes().length,0); });
+t('hôte déclare nom, badge simple et capacités',()=>{ const h=R.hoteInfo('revit'); assert.strictEqual(h.badge,'R'); assert(h.capacites.indexOf('vues')>=0&&h.capacites.indexOf('resultats')>=0); const x=R.hoteInfo('inconnu'); assert.strictEqual(x.badge,'I'); });
+t('hôte détecté seulement avec connexion ET annonce de la page hôte',()=>{
+ const p=pontFictif(()=>null); sb.chrome={webview:p.cx}; sb.binaHote=undefined; assert.strictEqual(R.hotesDetectes().length,0);
+ sb.binaHote={id:'revit',nom:'Revit',version_plugin:'0.3.0'}; const d=R.hotesDetectes(); assert.strictEqual(d.length,1); assert.strictEqual(d[0].pont,true); assert.strictEqual(R.hotesProposes()[0].pont,true);
+});
+t('plusieurs hôtes ouverts : tous listés, sans doublon ; un futur hôte s enregistre',()=>{
+ R.enregistrerHote({id:'autocad',nom:'AutoCAD',badge:'A',capacites:['vues']});
+ const p=pontFictif(()=>null); sb.chrome={webview:p.cx}; sb.binaHote={id:'revit',nom:'Revit'}; sb.binaHotes=[{id:'autocad',nom:'AutoCAD'},{id:'revit'}];
+ const d=R.hotesDetectes(); assert.strictEqual(JSON.stringify(d.map(x=>x.id)),'["autocad","revit"]'); assert.strictEqual(d[0].badge,'A'); sb.binaHotes=undefined; sb.binaHote=undefined; sb.chrome=undefined;
+});
+let chaine=Promise.resolve();
+function ta(nom,fn){ n++; chaine=chaine.then(()=>fn()).catch(e=>{ bad++; console.error('ECHEC : '+nom+' -> '+(e&&e.message)); }); }
+ta('pont : vues puis éléments, réponses reprises dans l ordre',async()=>{
+ const p=pontFictif(m=>m.type==='vues.liste'?{id:m.id,ok:true,data:{vues:[{id:'v1',nom:'N1'}]}}:(m.type==='elements.lire'?{id:m.id,ok:true,data:exemple()}:null));
+ sb.chrome={webview:p.cx}; sb.binaHote={id:'revit'};
+ const a=await R.pontDemander('vues.liste',{}); assert.strictEqual(a.vues[0].id,'v1');
+ const b=await R.pontDemander('elements.lire',{vues:['v1']}); assert.strictEqual(b.format,'bina-revit-elements'); assert(R.check(b).ok);
+ assert.strictEqual(p.envoyes.length,2); assert.notStrictEqual(p.envoyes[0].id,p.envoyes[1].id); assert.strictEqual(p.envoyes[1].vues[0],'v1');
+});
+ta('pont : une erreur du logiciel devient une erreur lisible',async()=>{
+ const p=pontFictif(m=>({id:m.id,ok:false,erreur:'Vue introuvable'})); sb.chrome={webview:p.cx};
+ let msg=''; try{ await R.pontDemander('elements.lire',{vues:['x']}); }catch(e){ msg=e.message; } assert.strictEqual(msg,'Vue introuvable');
+});
+ta('pont : réponse en texte JSON acceptée ; message étranger ignoré',async()=>{
+ const p=pontFictif(m=>JSON.stringify({id:m.id,ok:true,data:{x:1}})); sb.chrome={webview:p.cx};
+ const r=await R.pontDemander('hote.info',{}); assert.strictEqual(r.x,1);
+});
+ta('pont : délai dépassé',async()=>{
+ const p=pontFictif(()=>null); sb.chrome={webview:p.cx}; let msg=''; try{ await R.pontDemander('vues.liste',{},30); }catch(e){ msg=e.message; } assert(/pas répondu/.test(msg));
+});
+ta('pont : sans connexion, refus clair',async()=>{ sb.chrome=undefined; let msg=''; try{ await R.pontDemander('vues.liste',{}); }catch(e){ msg=e.message; } assert(/connexion directe/.test(msg)); });
+t('avertissements du plugin repris dans la lecture',()=>{ const d=exemple(); d.avertissements=['Unité non convertie : X']; const r=R.check(d); assert(r.ok); assert(r.avertissements.indexOf('Unité non convertie : X')>=0); });
+t('fiche : hôte conservé avec l ouvrage',()=>{ const d=doc(); const p=R.plan(d,['type|Cotes|b'],[d.elements[0].uid],[],{}); assert.strictEqual(R.fiche(p.lignes[0],d,'x','autocad').hote,'autocad'); assert.strictEqual(R.fiche(p.lignes[0],d,'x').hote,'revit'); });
+chaine.then(()=>{ console.log(n+' tests, '+bad+' echec(s)'); process.exit(bad?1:0); });

@@ -10,9 +10,10 @@ namespace Bina.Revit
        Lecture seule. Règles : unités converties (m, m2, m3, deg, kN…), champ vide = absent, rien d'inventé. */
     public class ElementsExtracteur
     {
-        readonly Document doc; readonly View vue; readonly Rapport rap;
+        readonly Document doc; readonly IList<View> vues; readonly Rapport rap;
         readonly HashSet<string> specsIgnorees = new HashSet<string>();
-        public ElementsExtracteur(Document d, View v, Rapport r) { doc = d; vue = v; rap = r; }
+        public ElementsExtracteur(Document d, View v, Rapport r) : this(d, new List<View> { v }, r) { }
+        public ElementsExtracteur(Document d, IList<View> v, Rapport r) { doc = d; vues = v; rap = r; }
 
         public static bool VueAcceptee(View v)
         {
@@ -26,6 +27,8 @@ namespace Bina.Revit
                 default: return false;
             }
         }
+
+        public static string TypeDeVueTexte(ViewType t) { return TypeDeVue(t); }
 
         static string TypeDeVue(ViewType t)
         {
@@ -46,16 +49,20 @@ namespace Bina.Revit
             string nomProjet = Noms.Nettoyer(pi != null ? pi.Name : "");
             if (nomProjet.Length == 0) nomProjet = Noms.Nettoyer(doc.Title);
             ech.ProjetNom = nomProjet;
-            ech.VueNom = Noms.Nettoyer(vue.Name);
-            ech.VueType = TypeDeVue(vue.ViewType);
+            ech.VueNom = Noms.Nettoyer(string.Join(" + ", vues.Select(v => v.Name)));
+            ech.VueType = vues.Count == 1 ? TypeDeVue(vues[0].ViewType) : "autre";
             string batDefaut = Noms.Nettoyer(pi != null ? pi.BuildingName : "");
 
             var elements = new List<Element>();
-            foreach (Element e in new FilteredElementCollector(doc, vue.Id).WhereElementIsNotElementType())
+            var dejaVus = new HashSet<string>(StringComparer.Ordinal);
+            foreach (View vue in vues)
             {
-                if (e.Category == null || e.Category.CategoryType != CategoryType.Model) continue;
-                if (e is RevitLinkInstance) { rap.Dire("Une maquette liée (« " + Etiquette(e) + " ») est dans la vue : ses éléments ne sont pas lus (ouvrez-la séparément)."); continue; }
-                elements.Add(e);
+                foreach (Element e in new FilteredElementCollector(doc, vue.Id).WhereElementIsNotElementType())
+                {
+                    if (e.Category == null || e.Category.CategoryType != CategoryType.Model) continue;
+                    if (e is RevitLinkInstance) { rap.Dire("Une maquette liée (« " + Etiquette(e) + " ») est dans la vue : ses éléments ne sont pas lus (ouvrez-la séparément)."); continue; }
+                    if (dejaVus.Add(e.UniqueId)) elements.Add(e);
+                }
             }
             var ids = new HashSet<string>(elements.Select(x => x.UniqueId), StringComparer.Ordinal);
             var noms = LireNomenclatures(ids);
