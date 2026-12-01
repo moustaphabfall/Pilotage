@@ -23,7 +23,7 @@ const jeu=JSON.parse(fs.readFileSync(path.join(__dirname,'..','demo','jeu-demons
  }
  const aller=async p=>{ await p.evaluate(()=>showPage('chantiers')); await p.waitForTimeout(500); };
  let {p,errs}=await neuf(1100); await aller(p);
- ok(await p.evaluate(()=>!!document.querySelector('.tab[data-page="chantiers"]')&&/Tous les chantiers/.test(document.querySelector('.tab[data-page="chantiers"]').textContent)),'entrée de menu « Tous les chantiers »');
+ ok(await p.evaluate(()=>{ const t=document.querySelector('.tab[data-page="chantiers"]'), d=document.querySelector('.tab[data-page="dashboard"]'); return !!t&&/Dashboard/.test(t.textContent)&&!/Tous les chantiers/.test(document.getElementById('tabMenu').innerText)&&getComputedStyle(d).display==='none'; }),'menu EG : « Dashboard » seul, plus de « Tableau de bord » ni de « Tous les chantiers »');
  const cartes=await p.evaluate(()=>[...document.querySelectorAll('.chxCard')].map(c=>c.innerText));
  ok(cartes.length===3,'trois cartes (archivé masqué, projet non autorisé absent) : '+cartes.length);
  ok(!cartes.some(t=>/NON autorisé/.test(t))&&!(await p.evaluate(()=>/NON autorisé/.test(document.body.innerText))),'un projet non autorisé n’apparaît jamais');
@@ -47,8 +47,8 @@ const jeu=JSON.parse(fs.readFileSync(path.join(__dirname,'..','demo','jeu-demons
  ok(await p.evaluate(()=>/50 %/.test(document.querySelector('.chxCard[data-chid="P4"]').innerText)),'calcul à la demande d’un projet sans résumé');
  /* bascule rapide depuis n'importe quelle page */
  await p.evaluate(()=>{ window.__sw=[]; showPage('planif'); }); await p.waitForTimeout(300);
- ok(await p.evaluate(()=>{ const s=document.getElementById('chSwitch'); return s&&!s.hidden&&/Résidence A/.test(s.innerText); }),'bouton de bascule visible dans l’en-tête');
- await p.click('#chSwitch'); await p.waitForTimeout(200);
+ ok(await p.evaluate(()=>!document.getElementById('chSwitch')&&!document.getElementById('pjBackBtn')),'plus de bouton de workspace ni de retour dans l’en-tête');
+ await p.evaluate(()=>window.chFeuilleBascule()); await p.waitForTimeout(200);
  ok(await p.evaluate(()=>document.querySelectorAll('#chxSheet [data-chs]').length===3&&/Bureaux B/.test(document.getElementById('chxSheet').innerText)&&!/Ancien C/.test(document.getElementById('chxSheet').innerText)),'feuille de bascule : projets accessibles non archivés');
  ok(await p.evaluate(()=>[...document.querySelectorAll('#chxSheet [data-chs]')].every(b=>b.getBoundingClientRect().height>=44)),'cibles de 44 px au moins');
  await p.click('#chxSheet [data-chs="P2"]'); await p.waitForTimeout(500);
@@ -115,7 +115,7 @@ const jeu=JSON.parse(fs.readFileSync(path.join(__dirname,'..','demo','jeu-demons
   await p.evaluate(()=>{ document.querySelectorAll('.chxCard [data-chx="plier"]').forEach(b=>b.click()); }); await p.waitForTimeout(150); r=await mes(); ok(r[0],'cartes dépliées sans défilement horizontal à '+w);
   ok(await p.evaluate(()=>[...document.querySelectorAll('.chxCard [data-chx]')].every(b=>{ const k=b.getBoundingClientRect(); return k.width>=44&&k.height>=44; })),'cibles de 44 px à '+w);
   ok(await p.evaluate(()=>{ const c=document.querySelector('.chxCard'); return c.getBoundingClientRect().right<=innerWidth+1; }),'carte lisible dans la largeur à '+w);
-  await p.click('#chSwitch'); await p.waitForTimeout(150); r=await mes(); ok(r[0],'feuille de bascule sans défilement horizontal à '+w); ok(await p.evaluate(()=>{ const b=document.querySelector('#chxSheet .chxBox'); return b.getBoundingClientRect().right<=innerWidth+1; }),'feuille dans la largeur à '+w); await p.keyboard.press('Escape');
+  await p.evaluate(()=>window.chFeuilleBascule()); await p.waitForTimeout(150); r=await mes(); ok(r[0],'feuille de bascule sans défilement horizontal à '+w); ok(await p.evaluate(()=>{ const b=document.querySelector('#chxSheet .chxBox'); return b.getBoundingClientRect().right<=innerWidth+1; }),'feuille dans la largeur à '+w); await p.keyboard.press('Escape');
   await p.evaluate(()=>{ document.querySelector('[data-chx="export_tous"]').click(); }); await p.waitForTimeout(250); r=await mes(); ok(r[0]&&r[1],'fenêtre d’export sans défilement horizontal à '+w);
   ok(errs.length===0,'aucune erreur de page à '+w+' '+errs.join('|')); await p.close();
  }

@@ -24,7 +24,7 @@ const jeu=JSON.parse(fs.readFileSync(path.join(__dirname,'..','demo','jeu-demons
  let {p,errs}=await neuf(1100); await p.waitForTimeout(2200);
  ok(await p.evaluate(()=>!!document.querySelector('.tab[data-page="demarches"]')),'onglet Démarches présent');
  /* ---------- tableau de bord ---------- */
- ok(await p.evaluate(()=>!!document.querySelector('#page-dashboard #dmDashBloc')),'bloc « Démarches administratives » sur le tableau de bord');
+ ok(await p.evaluate(()=>!!document.querySelector('#page-chantiers #dmDashBloc')),'bloc « Démarches administratives » sur le Dashboard');
  ok(await p.evaluate(()=>document.querySelector('#dmDashWrap .chxB').hidden),'bloc replié par défaut');
  ok(await p.evaluate(()=>/1 en retard/.test(document.querySelector('#dmDashWrap .chxDmH').innerText)),'alerte de retard visible même replié');
  await p.evaluate(()=>{ document.querySelector('#dmDashWrap [data-chx="dem_plier"]').click(); }); await p.waitForTimeout(150);
@@ -53,7 +53,7 @@ const jeu=JSON.parse(fs.readFileSync(path.join(__dirname,'..','demo','jeu-demons
  await p.evaluate(()=>{ closeModal(); });
  /* ---------- droits : le rôle sans accès ne voit ni bloc, ni pastilles, ni colonnes ---------- */
  await p.evaluate(()=>{ window.pgCan=k=>k!=='demarches'; }); await p.evaluate(()=>showPage('dashboard')); await p.waitForTimeout(2000);
- ok(await p.evaluate(()=>!document.querySelector('#dmDashBloc')),'sans droit : pas de bloc sur le tableau de bord');
+ ok(await p.evaluate(()=>!document.querySelector('#dmDashBloc')),'sans droit : pas de bloc sur le Dashboard');
  await p.evaluate(()=>showPage('chantiers')); await p.waitForTimeout(700); ok(await p.evaluate(()=>!/démarche/.test(document.getElementById('chxWrap').innerText)),'sans droit : pas de pastilles de démarches sur les cartes');
  await p.evaluate(()=>{ document.querySelector('[data-chx="export_tous"]').click(); }); await p.waitForTimeout(250); c=await csv(); ok(c&&!/Démarches/.test(c),'sans droit : pas de colonnes démarches'); await p.evaluate(()=>{ closeModal(); });
  await p.evaluate(()=>{ delete window.pgCan; });
@@ -70,21 +70,15 @@ const jeu=JSON.parse(fs.readFileSync(path.join(__dirname,'..','demo','jeu-demons
  await p.evaluate(()=>{ const r=dcDemo.retirer(); window.__ret=r; });
  ok(await p.evaluate(()=>state.demarches.length===1&&state.demarches[0].id==='REEL'),'retrait propre : seules les démarches de démonstration partent');
  ok(errs.length===0,'aucune erreur de page (démo) '+errs.join('|')); await p.close();
- /* ---------- calculer tous les résumés (super administrateur) ---------- */
- ({p,errs}=await neuf(1100,false)); await p.evaluate(()=>showPage('chantiers')); await p.waitForTimeout(700); ok(await p.evaluate(()=>!document.querySelector('[data-chx="calc_tous"]')),'bouton absent pour un non super administrateur'); await p.close();
- ({p,errs}=await neuf(1100,true)); await p.evaluate(()=>{ window.PILOTAGE_RESUMES.doc=async(id,pth)=>{ if(id!=='P4') return null; if(pth==='pilotage/meta') return {n:1}; if(pth==='pilotage/p0') return {s:JSON.stringify({projet:{nom:'Hôtel D'},metiers:[{id:'m1',nom:'Gros œuvre'}],tasks:[{id:'x',niveau:'RDC',metierId:'m1',etat:'fait',pct:100},{id:'y',niveau:'RDC',metierId:'m1',etat:'afaire'}],demarches:[{id:'d',statut:'afaire',echeance:'2020-01-01'}]})}; return null; }; showPage('chantiers'); });
- await p.waitForTimeout(700); ok(await p.evaluate(()=>!!document.querySelector('[data-chx="calc_tous"]')),'bouton « Calculer tous les résumés » pour le super administrateur');
- await p.evaluate(()=>{ document.querySelector('[data-chx="calc_tous"]').click(); }); await p.waitForTimeout(1500);
- ok(await p.evaluate(()=>{ const e=window.__ecrits.filter(x=>x[0]==='P4')[0]; return e&&e[1].total.n===2&&e[1].dem&&e[1].dem.retard===1; }),'résumé de chaque autre projet calculé puis enregistré (avec compteurs de démarches)');
- ok(await p.evaluate(()=>/50 %/.test(document.querySelector('.chxCard[data-chid="P4"]').innerText)&&/résumé\(s\) calculé\(s\)/.test(document.getElementById('chxWrap').innerText)),'résultat affiché sur la page');
- ok(errs.length===0,'aucune erreur de page (calcul) '+errs.join('|')); await p.close();
+ /* ---------- plus de bouton « Recalculer tous les chantiers » (même pour le super administrateur) ---------- */
+ ({p,errs}=await neuf(1100,true)); await p.evaluate(()=>{ showPage('chantiers'); }); await p.waitForTimeout(700); ok(await p.evaluate(()=>!document.querySelector('[data-chx="calc_tous"]')&&!/Recalculer tous/.test(document.getElementById('chxWrap').innerText)&&/Actualiser/.test(document.getElementById('chxWrap').innerText)),'bouton « Recalculer tous les chantiers » retiré, « Actualiser » gardé'); ok(errs.length===0,'aucune erreur de page '+errs.join('|')); await p.close();
  /* ---------- téléphone, tablette, bureau ---------- */
  for(const w of [390,820,1100]){
   ({p,errs}=await neuf(w,true)); await p.waitForTimeout(2200); await p.evaluate(()=>{ document.querySelector('#dmDashWrap [data-chx="dem_plier"]').click(); }); await p.waitForTimeout(200);
   const mes=()=>p.evaluate(()=>[document.documentElement.scrollWidth<=innerWidth]); let r=await mes(); ok(r[0],'tableau de bord (bloc ouvert) sans défilement horizontal à '+w);
   ok(await p.evaluate(()=>{ const b=document.querySelector('#dmDashWrap'); return b.getBoundingClientRect().right<=innerWidth+1; }),'bloc dans la largeur à '+w);
   await p.evaluate(()=>showPage('chantiers')); await p.waitForTimeout(600); r=await mes(); ok(r[0],'page des chantiers sans défilement horizontal à '+w);
-  ok(await p.evaluate(()=>[...document.querySelectorAll('.chxCard [data-chx],[data-chx="calc_tous"]')].every(b=>{ const k=b.getBoundingClientRect(); return k.width>=44&&k.height>=44; })),'cibles de 44 px à '+w);
+  ok(await p.evaluate(()=>[...document.querySelectorAll('.chxCard [data-chx]')].every(b=>{ const k=b.getBoundingClientRect(); return k.width>=44&&k.height>=44; })),'cibles de 44 px à '+w);
   ok(errs.length===0,'aucune erreur de page à '+w+' '+errs.join('|')); await p.close();
  }
  await b.close(); console.log(n+' tests, '+bad+' echec(s)'); process.exit(bad?1:0);
