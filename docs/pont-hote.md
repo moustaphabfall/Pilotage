@@ -6,16 +6,24 @@ Bina n'est plus lié à Revit. Un **hôte** est un logiciel qui fournit des ouvr
 
 Où : onglet **Missions**, mission de dimensionnement, liste « Ouvrages à dimensionner » : bouton **Importer depuis {hôte}** ; quand des ouvrages importés ont des résultats, des cases à cocher et le bouton **Renvoyer le dimensionnement à {hôte}**. Les ouvrages importés portent le badge de l'hôte.
 
-## Deux voies, un seul format
+## Trois chemins, un seul format
 
-- **Avec pont** : l'application tourne dans la fenêtre Bina du plugin (WebView2). Elle parle au plugin par messages JSON. Rien à exporter à la main.
-- **Sans pont** (navigateur normal) : l'application retombe sur les fichiers `bina-revit-elements` et `bina-revit-resultats` (voir `docs/plugin-revit-elements.md`). Les boutons de fichier du plugin restent disponibles.
+1. **Passerelle locale** (chemin principal). Au démarrage de Revit, le plugin lance un petit service d'écoute sur `127.0.0.1` seulement (jamais le réseau). L'application, où qu'elle tourne (fenêtre du plugin, une autre fenêtre web, un navigateur), le trouve toute seule.
+2. **Pont de la fenêtre Bina** du plugin (WebView2), second chemin. Mêmes messages.
+3. **Fichier** (`bina-revit-elements`, `bina-revit-resultats`), secours : les boutons « par fichier » du plugin et « Utiliser un fichier » de l'application.
 
-Les deux voies transportent exactement les mêmes documents.
+Les trois transportent exactement les mêmes documents.
 
-## Détection
+## Passerelle locale
 
-La page est dans une fenêtre hôte si `window.chrome.webview.postMessage` existe **et** si le plugin a annoncé `window.binaHote = { id, nom, protocole, version_plugin }` (script injecté à la création du document, seulement pour l'origine configurée). Si plusieurs hôtes sont joignables, la page hôte annonce `window.binaHotes = [ {id, nom}, … ]` : l'application les liste tous et demande de choisir. Sinon, l'hôte par défaut (Revit) est proposé, sans pont.
+- **Ports** : le plugin prend le premier port libre entre **47800 et 47819**. Plusieurs Revit ouverts = plusieurs ports. L'application interroge les 20 ports (`GET /ping`, 1,2 s au plus) et liste tous les hôtes trouvés (nom, version, maquette) pour en choisir un.
+- **`GET /ping`** : avec une origine autorisée, rend `{ bina, passerelle, hote, nom, protocole, version_outil, version_plugin, document, processus, port, jeton }`. Sans en-tête `Origin` (adresse tapée dans un navigateur) : un simple message « Passerelle Bina active », sans jeton. Origine refusée : 403.
+- **`POST /pont`** : corps = un message du tableau ci-dessous, en-tête `Authorization: Bearer <jeton>` (le jeton du ping). Réponse : l'enveloppe `{ id, ok, data | erreur }`. Jeton absent ou faux : 401 ; l'application refait un ping (le plugin a peut-être redémarré) et réessaie une fois.
+- **`OPTIONS`** : réponse de pré-vérification (CORS) avec `Access-Control-Allow-Origin` (l'origine exacte), `Access-Control-Allow-Headers: Content-Type, Authorization`, `Access-Control-Allow-Private-Network: true` (page https qui appelle une adresse locale), `Vary: Origin`.
+- **Sécurité** : écoute `127.0.0.1` uniquement (vérifié par test : pas de réponse sur l'adresse réseau de la machine) ; l'en-tête `Origin` doit être EXACTEMENT une adresse autorisée (par défaut `https://been11.com` et `https://www.been11.com`, plus l'adresse et la liste `origines` de `%AppData%\Bina\config.json`) ; l'en-tête `Host` doit être `127.0.0.1:<port>` ou `localhost:<port>` (refus d'un site tiers dont le nom pointerait vers l'ordinateur) ; jeton aléatoire de 48 signes à chaque lancement de Revit, comparé en temps constant, écrit avec le port dans `%AppData%\Bina\passerelle-<processus>.json` (supprimé à la fermeture de Revit) ; messages de 64 Mo au plus ; **la confirmation d'écriture est affichée par Revit, jamais par la page**.
+- **Limite honnête du jeton** : la page l'obtient par le ping, donc il protège surtout contre les requêtes qui n'ont pas la bonne origine ; la vraie barrière est l'origine, le nom d'hôte et la confirmation dans Revit.
+- Le navigateur peut demander « autoriser l'accès aux appareils du réseau local » à la première utilisation (nouveaux Chrome et Edge) : il faut accepter.
+- Le bouton **« État de la connexion Bina »** de Revit montre : service actif ou arrêté (et pourquoi), port, adresses autorisées, jeton, nombre et type de la dernière demande.
 
 ## Messages (protocole 1.0)
 

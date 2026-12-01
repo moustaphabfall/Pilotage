@@ -3,7 +3,10 @@
 const fs=require('fs'), vm=require('vm'), path=require('path'), assert=require('assert');
 const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
 const m=/<script id="revitEchangeJs">([\s\S]*?)<\/script>/.exec(html); if(!m){ console.error('script revitEchangeJs introuvable'); process.exit(1); }
-const sb={console,setTimeout,clearTimeout}; sb.window=sb; vm.createContext(sb); vm.runInContext(m[1],sb,{timeout:3000});
+/* le navigateur ajoute l'en-tête Origin ; ici on l'ajoute à la main */
+const PAGE={origine:'https://been11.com'};
+const fetchPage=(u,o)=>fetch(u,Object.assign({},o||{},{headers:Object.assign({Origin:PAGE.origine},(o&&o.headers)||{})}));
+const sb={console,setTimeout,clearTimeout,fetch:fetchPage,AbortController,Promise}; sb.window=sb; vm.createContext(sb); vm.runInContext(m[1],sb,{timeout:3000});
 const R=sb.RevitEchange; let n=0, bad=0;
 function t(nom,fn){ n++; try{ fn(); }catch(e){ bad++; console.error('ECHEC : '+nom+' -> '+(e&&e.message)); } }
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -208,4 +211,90 @@ ta('pont : délai dépassé',async()=>{
 ta('pont : sans connexion, refus clair',async()=>{ sb.chrome=undefined; let msg=''; try{ await R.pontDemander('vues.liste',{}); }catch(e){ msg=e.message; } assert(/connexion directe/.test(msg)); });
 t('avertissements du plugin repris dans la lecture',()=>{ const d=exemple(); d.avertissements=['Unité non convertie : X']; const r=R.check(d); assert(r.ok); assert(r.avertissements.indexOf('Unité non convertie : X')>=0); });
 t('fiche : hôte conservé avec l ouvrage',()=>{ const d=doc(); const p=R.plan(d,['type|Cotes|b'],[d.elements[0].uid],[],{}); assert.strictEqual(R.fiche(p.lignes[0],d,'x','autocad').hote,'autocad'); assert.strictEqual(R.fiche(p.lignes[0],d,'x').hote,'revit'); });
+
+
+/* ---------- nom du projet : accord entre l'hôte et la mission ---------- */
+t('noms de projet : comparaison tolérante (casse, accents, espaces, tirets)',()=>{
+ const c=R.nomProjetCle; assert.strictEqual(c('Mise en conformité'),c('MISE  EN-CONFORMITE')); assert.strictEqual(c('Résidence_Les.Tilleuls'),c('residence les tilleuls')); assert.notStrictEqual(c('Tour A'),c('Tour B'));
+});
+t('noms de projet identiques : rien à demander, le nom de la mission est gardé',()=>{ const d=R.nomProjetDecision('MISE EN CONFORMITE','Mise en conformité',[]); assert.strictEqual(d.ok,true); assert.strictEqual(d.nom,'Mise en conformité'); assert.strictEqual(d.raison,'identique'); });
+t('noms de projet différents ou vides : question avec les deux noms',()=>{
+ let d=R.nomProjetDecision('Exemple Revit','Mise en conformité',[]); assert.strictEqual(d.ok,false); assert.strictEqual(d.options.mission,'Mise en conformité'); assert.strictEqual(d.options.revit,'Exemple Revit');
+ d=R.nomProjetDecision('','Mise en conformité',[]); assert.strictEqual(d.ok,false); assert.strictEqual(d.options.revit,'');
+ d=R.nomProjetDecision('Exemple Revit','',[]); assert.strictEqual(d.ok,false); assert.strictEqual(d.options.mission,'');
+ d=R.nomProjetDecision('','',[]); assert.strictEqual(d.ok,false);
+});
+t('alias mémorisé : la même paire de noms n est plus redemandée, une autre paire l est',()=>{
+ let al=R.aliasAjouter([], 'Exemple Revit','Mise en conformité','Résidence X');
+ const d=R.nomProjetDecision('EXEMPLE-REVIT','mise en conformite',al); assert.strictEqual(d.ok,true); assert.strictEqual(d.nom,'Résidence X'); assert.strictEqual(d.raison,'alias');
+ assert.strictEqual(R.nomProjetDecision('Exemple Revit','Autre mission',al).ok,false); assert.strictEqual(R.nomProjetDecision('Autre revit','Mise en conformité',al).ok,false);
+ al=R.aliasAjouter(al,'Exemple Revit','Mise en conformité','Résidence Y'); assert.strictEqual(al.length,1); assert.strictEqual(R.nomProjetDecision('Exemple Revit','Mise en conformité',al).nom,'Résidence Y');
+});
+t('ouvrages importés sous un autre nom de projet : repérés par la mission',()=>{
+ const tasks=[{id:'T1',quoi:'P1',mbf:{projet:'Exemple Revit'}},{id:'T2',quoi:'P2',mbf:{projet:'Mise en conformité'},missionId:'M1'},{id:'T3',quoi:'P3',mbf:{projet:'Mise en conformité'}},{id:'T4',quoi:'Autre',mbf:{projet:'X'}}];
+ const m={id:'M1',projet:'Mise en conformité',ouvrages:[{taskId:'T1',hote:{id:'revit'}},{taskId:'T2',hote:{id:'revit'}},{taskId:'T3',hote:{id:'revit'}},{taskId:'T4'},{taskId:'T9',hote:{id:'revit'}}]};
+ const o=R.orphelins(tasks,m); assert.strictEqual(JSON.stringify(o.map(x=>x.id)),'["T1","T3"]'); assert.strictEqual(o[0].projet,'Exemple Revit');
+ assert.strictEqual(R.orphelins(tasks,{id:'M2',projet:'',ouvrages:m.ouvrages}).length,0);
+});
+/* ---------- passerelle locale (service simulé, vrai HTTP sur 127.0.0.1) ---------- */
+const sim=require('./lib/passerelle-sim.js');
+const brut=(url,opt)=>fetch(url,opt);
+ta('passerelle : ping avec la bonne origine donne l hôte et le jeton ; sans origine, aucun jeton',async()=>{
+ const S=await sim.demarrer({origines:['https://been11.com']});
+ try{
+  const a=await brut('http://127.0.0.1:'+S.port+'/ping',{headers:{Origin:'https://been11.com'}}); const j=await a.json(); assert.strictEqual(a.status,200); assert.strictEqual(j.hote,'revit'); assert.strictEqual(j.jeton,'jeton-sim');
+  assert.strictEqual(a.headers.get('access-control-allow-origin'),'https://been11.com'); assert.strictEqual(a.headers.get('access-control-allow-private-network'),'true');
+  const b=await brut('http://127.0.0.1:'+S.port+'/ping'); const t=await b.text(); assert.strictEqual(b.status,200); assert(t.indexOf('jeton-sim')<0);
+ } finally{ await S.fermer(); }
+});
+ta('passerelle : mauvaise origine refusée, jamais de jeton ni de données',async()=>{
+ const S=await sim.demarrer({origines:['https://been11.com']});
+ try{
+  for(const o of ['https://evil.example','http://been11.com','https://been11.com.evil.example']){
+   const a=await brut('http://127.0.0.1:'+S.port+'/ping',{headers:{Origin:o}}); assert.strictEqual(a.status,403,o); assert.strictEqual(a.headers.get('access-control-allow-origin'),null); assert((await a.text()).indexOf('jeton-sim')<0);
+   const p=await brut('http://127.0.0.1:'+S.port+'/pont',{method:'POST',headers:{Origin:o,Authorization:'Bearer jeton-sim','Content-Type':'application/json'},body:'{"id":1,"type":"vues.liste"}'}); assert.strictEqual(p.status,403,o);
+  }
+  assert.strictEqual(S.etat.demandes.length,0);
+ } finally{ await S.fermer(); }
+});
+ta('passerelle : jeton faux refusé',async()=>{
+ const S=await sim.demarrer({origines:['https://been11.com']});
+ try{ for(const j of ['','Bearer x','Bearer jeton-sim2']){ const p=await brut('http://127.0.0.1:'+S.port+'/pont',{method:'POST',headers:{Origin:'https://been11.com',Authorization:j,'Content-Type':'application/json'},body:'{"id":1,"type":"vues.liste"}'}); assert.strictEqual(p.status,401); } assert.strictEqual(S.etat.demandes.length,0); } finally{ await S.fermer(); }
+});
+ta('passerelle : la page trouve Revit, lit les vues puis les éléments',async()=>{
+ sb.chrome=undefined; sb.binaHote=undefined;
+ const S=await sim.demarrer({origines:['https://been11.com'],doc:exemple()});
+ try{
+  const r=await R.rechercherHotes(); assert.strictEqual(r.hotes.length,1); const h=r.hotes[0]; assert.strictEqual(h.id,'revit'); assert.strictEqual(h.via,'local'); assert.strictEqual(h.port,S.port); assert(/Revit 2025/.test(h.libelle)&&/Maquette test/.test(h.libelle));
+  const v=await R.pontDemander('vues.liste',{},5000,h); assert.strictEqual(v.vues.length,3);
+  const e=await R.pontDemander('elements.lire',{vues:['v-n1']},5000,h); assert(R.check(e).ok); assert.strictEqual(S.etat.demandes.length,2);
+ } finally{ await S.fermer(); }
+});
+ta('passerelle : rien d ouvert = aucun hôte, raison « absent »',async()=>{
+ const r=await R.rechercherHotes(); assert.strictEqual(r.hotes.length,0); assert.strictEqual(JSON.stringify(r.raisons),'["absent"]');
+});
+ta('passerelle : adresse non autorisée = raison « origine » ; plugin trop ancien = raison « ancien »',async()=>{
+ const S=await sim.demarrer({origines:['https://autre.example']});
+ try{ const r=await R.rechercherHotes(); assert.strictEqual(r.hotes.length,0); assert.strictEqual(JSON.stringify(r.raisons),'["origine"]'); } finally{ await S.fermer(); }
+ const S2=await sim.demarrer({origines:['https://been11.com'],ancien:true});
+ try{ const r=await R.rechercherHotes(); assert.strictEqual(r.hotes.length,0); assert.strictEqual(JSON.stringify(r.raisons),'["ancien"]'); } finally{ await S2.fermer(); }
+});
+ta('passerelle : deux Revit ouverts = deux hôtes listés, noms distincts',async()=>{
+ const A=await sim.demarrer({origines:['https://been11.com'],processus:1,info:{document:'Maquette A'}}), B=await sim.demarrer({origines:['https://been11.com'],processus:2,info:{document:'Maquette B'}});
+ try{ const r=await R.rechercherHotes(); assert.strictEqual(r.hotes.length,2); assert.notStrictEqual(r.hotes[0].cle,r.hotes[1].cle); assert.notStrictEqual(r.hotes[0].libelle,r.hotes[1].libelle); } finally{ await A.fermer(); await B.fermer(); }
+});
+ta('passerelle : jeton changé (plugin redémarré) = nouvelle clé reprise automatiquement',async()=>{
+ let courant='nouveau';
+ const S=await sim.demarrer({origines:['https://been11.com'],jeton:'ancien',jetonCourant:()=>courant,info:{}});
+ try{ courant='ancien'; const h=(await R.rechercherHotes()).hotes[0]; assert.strictEqual(h.jeton,'ancien'); h.jeton='perime'; const v=await R.pontDemander('vues.liste',{},5000,h); assert(v.vues.length>0); assert.strictEqual(h.jeton,'ancien'); } finally{ await S.fermer(); }
+});
+ta('passerelle : service arrêté pendant l usage = message clair',async()=>{
+ const S=await sim.demarrer({origines:['https://been11.com']}); const h=(await R.rechercherHotes()).hotes[0]; await S.fermer();
+ let msg=''; try{ await R.pontDemander('vues.liste',{},3000,h); }catch(e){ msg=e.message; } assert(/ne répond plus/.test(msg));
+});
+ta('passerelle : la fenêtre intégrée est préférée, sans balayage des ports',async()=>{
+ const p=pontFictif(()=>null); sb.chrome={webview:p.cx}; sb.binaHote={id:'revit'};
+ const S=await sim.demarrer({origines:['https://been11.com']});
+ try{ const r=await R.rechercherHotes(); assert.strictEqual(r.hotes.length,1); assert.strictEqual(r.hotes[0].via,'webview'); } finally{ await S.fermer(); sb.chrome=undefined; sb.binaHote=undefined; }
+});
 chaine.then(()=>{ console.log(n+' tests, '+bad+' echec(s)'); process.exit(bad?1:0); });
