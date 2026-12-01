@@ -50,6 +50,7 @@ namespace Bina.Revit.Core
         public string VueNom;
         public string VueType;  /* plan, coupe, elevation, 3d, autre */
         public List<ElementRevit> Elements = new List<ElementRevit>();
+        public List<string> Avertissements = new List<string>();  /* notes du plugin (unités non converties, éléments ignorés) montrées par l'application */
     }
 
     public static class ElementsControle
@@ -118,6 +119,12 @@ namespace Bina.Revit.Core
             if (!string.IsNullOrWhiteSpace(d.VueNom)) vue.Add("\"nom\":" + JsonEcriture.Texte(d.VueNom));
             if (!string.IsNullOrWhiteSpace(d.VueType)) vue.Add("\"type\":" + JsonEcriture.Texte(d.VueType));
             if (vue.Count > 0) sb.Append("\"vue\":{").Append(string.Join(",", vue)).Append("},\n");
+            if (d.Avertissements.Count > 0)
+            {
+                sb.Append("\"avertissements\":[");
+                for (int i = 0; i < d.Avertissements.Count && i < 50; i++) sb.Append(i > 0 ? "," : "").Append(JsonEcriture.Texte(d.Avertissements[i]));
+                sb.Append("],\n");
+            }
             sb.Append("\"elements\":[\n");
             for (int i = 0; i < d.Elements.Count; i++)
             {

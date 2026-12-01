@@ -57,14 +57,15 @@ Limites : 20 000 éléments, 600 caractéristiques par élément, textes de 500 
 
 ### Ce que fait l'application du fichier
 
-1. Écran Études > **Depuis Revit**, en trois étapes : choisir les caractéristiques (liste cochable, recherche, groupes ; le choix est **enregistré** comme profil d'import et repris à l'importation suivante), choisir les éléments (recherche, filtres catégorie, niveau, bâtiment, tout cocher ou décocher), valider puis importer.
+0. Où : onglet Missions, mission de dimensionnement, bouton **Importer depuis {hôte}** (voir `docs/pont-hote.md`). Avec le pont, l'application demande elle-même la liste des vues puis les éléments ; sans pont, elle lit ce fichier.
+1. Parcours en quatre étapes, une par écran, chacune avec « Valider » : choisir les vues ; puis : choisir les paramètres présents dans les ouvrages de ces vues (liste cochable, recherche, groupes ; le choix est **enregistré** comme profil d'import par hôte et repris à l'importation suivante) ; choisir les ouvrages (recherche, filtres catégorie, niveau, bâtiment, tout cocher ou décocher) ; valider puis importer.
 2. Rien n'est écrit avant « J'accepte ». La fenêtre de validation montre les nouveaux ouvrages, les mises à jour avec **avant et après**, les inchangés.
-3. Chaque élément devient un ouvrage de l'étude, rattaché à son bâtiment, son niveau et au type d'ouvrage déduit de la catégorie (poteau, poutre, dalle, semelle, pieu, voile). Les caractéristiques choisies et l'`UniqueId` sont conservés avec l'ouvrage.
+3. Chaque élément devient un ouvrage de l'étude et un ouvrage de la mission (badge de l'hôte), rattaché à son bâtiment, son niveau et au type d'ouvrage déduit de la catégorie (poteau, poutre, dalle, semelle, pieu, voile). Les caractéristiques choisies et l'`UniqueId` sont conservés avec l'ouvrage.
 4. **Réimportation** : un ouvrage dont l'`UniqueId` existe déjà (importé ici, ou venu de la descente de charge) est mis à jour, jamais dupliqué. Les données de calcul d'un ouvrage déjà calculé ne sont pas touchées.
 5. À la création de la fiche de calcul, largeur, hauteur, longueur ou épaisseur lues dans Revit (si choisies) remplacent les valeurs par défaut.
 6. Aucune donnée de ce flux n'est envoyée à l'IA.
 
-Pont direct : si l'application tourne dans une fenêtre intégrée à Revit, la page hôte peut exposer `window.binaRevit.elements()` (rend le texte JSON de ce fichier, ou une promesse de ce texte) ; l'écran propose alors « Lire la vue Revit ouverte ». Sans pont, on passe par le fichier. Ce pont n'est pas fourni par le plugin actuel.
+Pont direct : voir `docs/pont-hote.md`. Le champ facultatif racine `avertissements` (liste de textes) transporte les notes du plugin (unités non converties, éléments ignorés) ; l'application les montre.
 
 ## Fichier de résultats (Bina vers Revit)
 
@@ -92,7 +93,7 @@ Un couple (`uid`, `parametre`) n'apparaît qu'une fois.
 
 Résultats proposés par l'application (seulement s'ils sont calculés) : poutre (armatures inférieures et supérieures maximales), poteau (armatures nécessaires et retenues, élancement), dalle (armatures en travée sens x et y, sur appui), semelle (largeur, longueur, hauteur, armatures sens x et y). Le choix des résultats est enregistré.
 
-### Ce que fait le plugin du fichier (bouton « Appliquer les résultats de Bina »)
+### Ce que fait le plugin (bouton « Appliquer un fichier de résultats », ou message `resultats.appliquer` du pont)
 
 1. Lit et contrôle le fichier. Refuse tout nom qui ne commence pas par `Bina_`.
 2. Cherche chaque élément par son `UniqueId`. Introuvable ou verrouillé par un autre utilisateur (travail partagé) : listé, jamais ignoré en silence.
