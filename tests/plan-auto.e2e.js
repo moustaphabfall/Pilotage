@@ -15,6 +15,7 @@ const LEC=(cotes)=>({message:'ok',lecture:Object.assign({niveaux:[{nom:'RDC',cot
     if(window.__mode==='boom') return Promise.reject(new Error('réseau'));
     if(window.__mode==='ko') return Promise.resolve({resp:{ok:false},j:{}});
     return Promise.resolve({resp:{ok:true},j:{data:window.__lec}}); };
+   /* le dépôt demande « traiter maintenant ou plus tard » : le test répond « maintenant » */ setInterval(function(){ var b=document.querySelector('#depDlg [data-dta="apres"]'); if(b) b.click(); },100);
    window.__lec=null; window.deposer=function(k){ var c=document.createElement('canvas'); c.width=800; c.height=600; var g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,800,600); g.fillStyle='#000'; g.fillRect(40+k*7,40,300,200); var src=c.toDataURL('image/png'); openPlanForm(src,800,600,'Plan RDC '+k); var f=document.querySelector('#modalBody input[type=text]'); savePlan(); return src; };
   });
   return {p,errs};
