@@ -27,11 +27,9 @@ const vis=p=>p.evaluate(()=>[...document.querySelectorAll('#tabMenu .tab')].filt
    await p.evaluate(()=>showPage('refac')); await p.waitForTimeout(1900);
    ok(await p.evaluate(()=>{ const r=document.querySelector('#consWrap details.cnR'); return r&&!r.open; }),tg+' : Consultation fermée à l’arrivée (décision du propriétaire)');
    ok(await p.evaluate(()=>!document.querySelector('#consWrap #cnDate,#consWrap #cnProj,#consWrap .cnP')),tg+' : plus de projection dans Consultation');
-   ok(await p.evaluate(()=>{ const d=document.querySelector('#sitWrap details#cnProj'); return d&&/Projection/.test(d.querySelector('summary').textContent)&&!d.open&&!!d.querySelector('#cnDate'); }),tg+' : Projection dans Situations, repliée, avec sa date');
-   await p.click('#sitWrap #cnProj>summary',{timeout:4000}); await p.waitForTimeout(300);
-   ok(await p.evaluate(()=>{ const d=document.querySelector('#sitWrap #cnProj'); return d.open&&d.querySelector('.pl-rib-body').getBoundingClientRect().height>40&&!!d.querySelector('[data-cn=csv]'); }),tg+' : la flèche de Projection l’ouvre, contenu visible');
-   await p.evaluate(()=>{ const i=document.getElementById('cnDate'); i.value='2027-03-31'; i.dispatchEvent(new Event('change',{bubbles:true})); }); await p.waitForTimeout(300);
-   ok(await p.evaluate(()=>{ const d=document.querySelector('#sitWrap #cnProj'); return d.open&&document.getElementById('cnDate').value==='2027-03-31'; }),tg+' : la date choisie est gardée, section toujours ouverte');
+   ok(await p.evaluate(()=>!document.querySelector('#sitWrap #cnProj,#sitWrap #cnDate')&&!/Projection/.test(document.getElementById('sitWrap').querySelector('summary').textContent)),tg+' : plus de ruban Projection séparé');
+   ok(await p.evaluate(()=>{ const s=document.querySelector('#sitWrap #sitRib>summary'); const b=document.querySelector('#sitWrap [data-sa=moteur]'); return s&&/Situations/.test(s.textContent)&&b&&b.getBoundingClientRect().height>=44; }),tg+' : un seul ruban « Situations » avec le gros bouton « Situation »');
+   ok(await p.evaluate(()=>{ const r=document.querySelector('#sitWrap .sitTab tbody tr[data-id]'); return !!r&&/CERENN/.test(r.textContent)&&!!document.querySelector('#sitWrap .sitBd'); }),tg+' : tableau des situations : une ligne par devis, état en pastille');
    ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),tg+' : pas de défilement horizontal');
   }
   ok(errs.length===0,tg+' : aucune erreur de page '+errs.join('|'));

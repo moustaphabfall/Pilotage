@@ -21,7 +21,7 @@ const PDF='data:application/pdf;base64,JVBERi0xLjQKJSVFT0YK';
  const titre=p=>p.evaluate(()=>{ const t=document.querySelector('#dvlPage'); return t?t.querySelector('.dvlKind')&&t.querySelector('.dvlKind').innerText:''; });
  const clic=(p,a)=>p.click('#dvlPage [data-dvl="'+a+'"]');
  const prompt=p=>p.evaluate(()=>{ const o=document.getElementById('miniPromptOverlay'); return o&&o.style.display==='flex'?document.getElementById('miniPromptMsg').innerText:''; });
- const nbFin=p=>p.evaluate(()=>(state.finDocs||[]).length);
+ const nbFin=p=>p.evaluate(()=>(state.finDocs||[]).filter(d=>d.type!=='situation').length);
  /* 1. dépôt d'un devis : question simple, Oui ouvre la page */
  let {p,errs}=await neuf(1100);
  await dep(p); await p.waitForTimeout(800);
