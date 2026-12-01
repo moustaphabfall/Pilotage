@@ -22,7 +22,8 @@ const LEC=(avecLeg)=>({message:'Plan lu.',lecture:Object.assign({niveaux:[{nom:'
  }
  const etat=p=>p.evaluate(()=>({zones:state.zonesChantier.filter(z=>z.plp).length,circ:state.zonesChantier.filter(z=>z.plp&&z.circulation).length,taches:state.tasks.filter(t=>t.pastille).length,aValider:(function(){ var d=window.__plpState.draft; return d.pieces.concat(d.pastilles).filter(e=>e.statut==='non_verifie').length; })()}));
  async function lire(p){ await p.evaluate(()=>window.deposer(1)); await p.waitForTimeout(500); await p.evaluate(()=>{ [...document.querySelectorAll('button')].filter(x=>/^(Plus tard|Fermer)$/.test(x.innerText.trim())&&x.offsetParent).forEach(x=>x.click()); var c=document.getElementById('calWin'); if(c) c.style.display='none'; }); await p.waitForTimeout(200); const id=await p.evaluate(()=>state.plans[state.plans.length-1].id); await p.evaluate(i=>plpOpen({planId:i}),id); await p.waitForTimeout(400); await p.click('[data-pl="lire_app"]'); await p.waitForTimeout(1500); }
- async function echelle(p){ await p.click('.plpSec[data-plp-sec="plp.rapide"] [data-pl="echelle_prop"]'); await p.waitForTimeout(300); }
+ /* l'échelle est automatique : plus de bouton « Je prends cette échelle » (test adapté) */
+ async function echelle(p){ await p.waitForTimeout(100); }
  const txt=p=>p.evaluate(()=>document.querySelector('.plpRoot').innerText);
  for(const w of [1100,820,390]){
   const leg=true; let {p,errs}=await neuf(w,leg); await lire(p);
@@ -38,7 +39,7 @@ const LEC=(avecLeg)=>({message:'Plan lu.',lecture:Object.assign({niveaux:[{nom:'
   /* pliage */
   await p.click('.plpGrp[data-grp="ouv"] .plpArw'); let h1=await p.evaluate(()=>document.querySelector('.plpGrp[data-grp="ouv"] .plpNB').hidden); ok(h1===true,'groupe replié par le petite flèche'); await p.click('.plpGrp[data-grp="ouv"] .plpArw');
   if(SHOT) await p.screenshot({path:SHOT+'/plan-legende-avant-'+w+'.png',fullPage:false});
-  ok(await p.evaluate(()=>!!document.querySelector('.plpSec[data-plp-sec="plp.rapide"] [data-pl="echelle_prop"]')),'échelle proposée visible dans la création rapide'); await echelle(p);
+  ok(await p.evaluate(()=>!document.querySelector('[data-pl="echelle_prop"],[data-pl="calib_start"]')),'plus aucun bouton d’échelle à l’écran'); await echelle(p);
   /* accepter un par un */
   await p.click('.plpRp [data-pl="rp_ok"]:not([disabled])'); await p.waitForTimeout(200); e=await etat(p); ok(e.aValider===6,'un accepté : six restent'); ok(e.zones===0,'accepter ne crée toujours rien');
   /* Je décris ma méthode : fenêtre de validation commune */

@@ -22,8 +22,11 @@ const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
   ok(await p.evaluate(()=>document.querySelector('.page.active').id==='page-refac'),tg+' : ancien lien mène à Finance');
   ok(await p.evaluate(()=>document.getElementById('page-refac').firstElementChild.id==='consWrap'),tg+' : Consultation = première section de Finance');
   ok(await p.evaluate(()=>!document.querySelector('#consWrap .dimEye')),tg+' : aucun œil dans Consultation');
+  await p.waitForTimeout(1800);
+  ok(await p.evaluate(()=>!document.querySelector('#consWrap details.cnR').open),tg+' : Consultation fermée à l’arrivée (règle des rubans fermés)');
   await p.click('#consWrap details.cnR>summary',{timeout:4000}); await p.waitForTimeout(300);
   ok(await p.evaluate(()=>document.querySelector('#consWrap details.cnR').open&&document.querySelectorAll('#consWrap details.cnL').length===2),tg+' : la flèche de Consultation ouvre la section');
+  ok(await p.evaluate(()=>!document.querySelector('#consWrap #cnDate,#consWrap #cnProj')&&!!document.querySelector('#sitWrap #cnProj')),tg+' : projection absente de Consultation, présente dans Situations');
   ok(await p.evaluate(()=>document.querySelectorAll('#consWrap details.cnL').length===2&&/Sans lot/.test(document.querySelector('#consWrap details.cnL:last-of-type summary').textContent)),tg+' : groupes par lot, « Sans lot » gardé');
   await p.click('#consWrap details.cnL>summary',{timeout:4000}); await p.waitForTimeout(300);
   /* flèche et titre : le contenu s'affiche vraiment */

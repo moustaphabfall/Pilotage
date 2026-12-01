@@ -15,6 +15,7 @@ const LEC=(cotes)=>({message:'ok',lecture:Object.assign({niveaux:[{nom:'RDC',cot
     if(window.__mode==='boom') return Promise.reject(new Error('réseau'));
     if(window.__mode==='ko') return Promise.resolve({resp:{ok:false},j:{}});
     return Promise.resolve({resp:{ok:true},j:{data:window.__lec}}); };
+   /* le dépôt demande « traiter maintenant ou plus tard » : le test répond « maintenant » */ setInterval(function(){ var b=document.querySelector('#depDlg [data-dta="apres"]'); if(b) b.click(); },100);
    window.__lec=null; window.deposer=function(k){ var c=document.createElement('canvas'); c.width=800; c.height=600; var g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,800,600); g.fillStyle='#000'; g.fillRect(40+k*7,40,300,200); var src=c.toDataURL('image/png'); openPlanForm(src,800,600,'Plan RDC '+k); var f=document.querySelector('#modalBody input[type=text]'); savePlan(); return src; };
   });
   return {p,errs};
@@ -48,10 +49,10 @@ const LEC=(cotes)=>({message:'ok',lecture:Object.assign({niveaux:[{nom:'RDC',cot
  /* 7. annulation */
  await p.evaluate(()=>{ window.__mode='pend'; }); await p.evaluate(()=>window.deposer(5)); await p.waitForTimeout(1500); e=await etat(p); ok(e.jobs.slice(-1)[0]==='cours'&&e.temp===1,'en cours : image temporaire présente'); await p.click('#plpAutoBadge [data-plpb="cancel"]'); await p.waitForTimeout(500); e=await etat(p); ok(e.temp===0,'image effacée après annulation'); ok(e.jobs.pop()==='echec','annulation : rien de bloquant');
  ok(errs.length===0,'aucune erreur de page '+errs.join('|')); await p.close();
- /* 8. échelle introuvable : pièces sans cotes, demande de calibrage */
+ /* 8. échelle introuvable (test adapté : l'échelle est automatique, jamais demandée) : échelle par défaut « à confirmer », rien ne bloque */
  ({p,errs}=await neuf(820)); await set(p,LEC(false)); await p.evaluate(()=>window.deposer(1)); await p.waitForTimeout(2500); e=await etat(p);
- ok(e.jobs.includes('calib'),'demande de calibrage '+JSON.stringify(e.jobs)); ok(e.zones===3&&e.taches===0,'pièces créées, pastilles en attente d’échelle ('+e.zones+','+e.taches+')'); ok(/calibrez/i.test(e.badge),'message de calibrage');
- const sc=await p.evaluate(()=>state.zonesChantier.filter(z=>z.plp).every(z=>!z.plp.polygone_cm)); ok(sc,'aucune cote inventée');
+ ok(e.jobs.includes('ok')&&!e.jobs.includes('calib'),'plus de demande de calibrage '+JSON.stringify(e.jobs)); ok(e.zones===3&&e.taches>0,'pièces et pastilles créées sans attendre une échelle ('+e.zones+','+e.taches+')'); ok(!/calibrez/i.test(e.badge),'aucun message de calibrage');
+ const sc=await p.evaluate(()=>{ const d=window.__plpState.draft, k=Object.keys(d.plans)[0]; return !!(d.plans[k].echelle&&d.plans[k].echelle.methode==='defaut'&&d.plans[k].echelle.aConfirmer); }); ok(sc,'échelle par défaut marquée à confirmer');
  /* après calibrage, les pastilles sont créées */
  await p.evaluate(()=>{ const d=window.__plpState.draft, k=Object.keys(d.plans)[0]; d.plans[k].cm_par_px=1; window.__plpState.draft=d; });
  await p.evaluate(()=>{ plpOpen({}); }); await p.waitForTimeout(200); await p.evaluate(()=>{ const d=window.__plpState.draft; Object.keys(d.plans).forEach(k=>PlanLecture.recalculer(d,k)); }); await p.evaluate(()=>{ window.dcAutoTest=1; });

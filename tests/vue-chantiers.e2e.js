@@ -32,20 +32,19 @@ const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
   ok(/SS2/.test(v.txt)&&/51%/.test(v.txt)&&/prévu 100% · fin 05\/11/.test(v.txt)&&/aucun ouvrage/.test(v.txt),w+' px : la miniature montre niveaux, %, prévu et fin');
   ok(await p.evaluate(()=>{ const x=document.querySelector('.chxCard[data-chid="P3"] .chxVue').getBoundingClientRect(); return x.height>=44&&x.width<=document.documentElement.clientWidth; }),w+' px : miniature tactile et dans l’écran');
   ok(await p.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),w+' px : pas de défilement horizontal');
-  ok(await p.evaluate(()=>[...document.querySelectorAll('.chxCard .chxBl')].filter(x=>/Workspace/.test(x.innerText)).length>=3&&![...document.querySelectorAll('.chxRoot .chxBl')].some(x=>/Ouvrir le chantier/.test(x.innerText))),w+' px : bouton nommé Workspace');
+  ok(await p.evaluate(()=>![...document.querySelectorAll('.chxRoot .chxBl')].some(x=>/Workspace/.test(x.innerText))&&document.querySelectorAll('.chxCard .chxTitle[aria-label^="Ouvrir le chantier"]').length>=3),w+' px : plus de bouton Workspace, titre de carte cliquable');
   /* œil */
   await p.evaluate(()=>document.querySelector('.chxCard[data-chid="P3"] [data-chx="vueplier"]').click()); await p.waitForTimeout(150);
   ok(await p.evaluate(()=>!document.querySelector('.chxCard[data-chid="P3"] .chxVue')&&document.querySelector('.chxCard[data-chid="P3"] [data-chx="vueplier"]').getAttribute('aria-pressed')==='false'),w+' px : œil cache la miniature');
   await p.evaluate(()=>document.querySelector('.chxCard[data-chid="P3"] [data-chx="vueplier"]').click()); await p.waitForTimeout(150);
   /* zoom */
   await p.evaluate(()=>document.querySelector('.chxCard[data-chid="P3"] .chxVue').click()); await p.waitForTimeout(300);
-  ok(await p.evaluate(()=>{ const m=document.getElementById('modalBody')||document.getElementById('overlay'); return /Éco Tour/.test(m.innerText)&&/SS2/.test(m.innerText)&&/Workspace/.test(m.innerText)&&/Retour/.test(m.innerText); }),w+' px : zoom avec Retour et Workspace');
+  ok(await p.evaluate(()=>{ const m=document.getElementById('modalBody')||document.getElementById('overlay'); return /Éco Tour/.test(m.innerText)&&/SS2/.test(m.innerText)&&!/Workspace/.test(m.innerText)&&/Retour/.test(m.innerText); }),w+' px : zoom avec Retour, sans Workspace');
   ok(await p.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),w+' px : zoom sans défilement horizontal');
   await p.evaluate(()=>{ [...document.querySelectorAll('#overlay [data-chx="ex_retour"]')][0].click(); }); await p.waitForTimeout(200);
   ok(await p.evaluate(()=>!document.getElementById('overlay').classList.contains('open')),w+' px : Retour ferme le zoom');
-  await p.evaluate(()=>document.querySelector('.chxCard[data-chid="P3"] .chxVue').click()); await p.waitForTimeout(300);
-  await p.evaluate(()=>{ document.querySelector('#overlay [data-chx="zoom_ouvrir"]').click(); }); await p.waitForTimeout(300);
-  ok(await p.evaluate(()=>(window.__sw||[]).join()==='P3'),w+' px : Workspace ouvre le chantier');
+  await p.evaluate(()=>document.querySelector('.chxCard[data-chid="P3"] .chxTitle').click()); await p.waitForTimeout(300);
+  ok(await p.evaluate(()=>(window.__sw||[]).join()==='P3'),w+' px : le titre de la carte ouvre le chantier');
   /* boutons : Actualiser et Recalculer distincts, aide, bouton seul à droite */
   ok(await p.evaluate(()=>{ const t=document.querySelector('.chxRoot').innerText; return /Actualiser/.test(t)&&!/Recalculer tous les chantiers/.test(t)&&!/Calculer tous les résumés/.test(t)&&/relit les résumés enregistrés/.test(t); }),w+' px : boutons et aide');
   ok(await p.evaluate(()=>!document.querySelector('[data-chx="calc_tous"]')),w+' px : plus de bouton Recalculer tous');
