@@ -1,0 +1,170 @@
+/* Tests de l'échange de paramètres Revit ⇄ Bina (formats bina-revit-elements et bina-revit-resultats) : lit <script id="revitEchangeJs"> de index.html, sans navigateur.
+   Lancer : node tests/revit-echange.test.js */
+const fs=require('fs'), vm=require('vm'), path=require('path'), assert=require('assert');
+const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
+const m=/<script id="revitEchangeJs">([\s\S]*?)<\/script>/.exec(html); if(!m){ console.error('script revitEchangeJs introuvable'); process.exit(1); }
+const sb={console}; sb.window=sb; vm.createContext(sb); vm.runInContext(m[1],sb,{timeout:3000});
+const R=sb.RevitEchange; let n=0, bad=0;
+function t(nom,fn){ n++; try{ fn(); }catch(e){ bad++; console.error('ECHEC : '+nom+' -> '+(e&&e.message)); } }
+const clone=o=>JSON.parse(JSON.stringify(o));
+const eq=(a,b,m)=>assert.strictEqual(JSON.stringify(a),JSON.stringify(b),m);
+const exemple=()=>JSON.parse(fs.readFileSync(path.join(__dirname,'..','plugins','revit','exemple','exemple-elements.json'),'utf8'));
+const ko=(doc,re)=>{ const r=R.check(doc); assert(!r.ok,'attendu refus'); assert(r.erreurs.some(e=>re.test(e)),'message attendu '+re+' dans '+JSON.stringify(r.erreurs)); return r; };
+/* ---------- lecture et contrôle ---------- */
+t('fichier exemple du plugin valide',()=>{ const r=R.check(exemple()); assert(r.ok,JSON.stringify(r.erreurs)); assert.strictEqual(r.stats.elements,4); assert.strictEqual(r.stats.categories,3); });
+t('lecture texte, BOM accepté',()=>{ assert(R.read('﻿'+JSON.stringify(exemple())).ok); });
+t('JSON illisible',()=>{ const r=R.read('{pas du json'); assert(!r.ok); assert(/JSON/.test(r.erreurs[0])); });
+t('pas un objet',()=>{ ko([],/objet JSON/); ko(null,/objet JSON/); });
+t('mauvais format',()=>{ const d=exemple(); d.format='bina-descente-charge'; ko(d,/format attendu/); });
+t('version absente ou majeure inconnue',()=>{ const d=exemple(); delete d.version; ko(d,/version/i); const e=exemple(); e.version='2.0'; ko(e,/non prise en charge/); });
+t('version mineure plus récente = avertissement',()=>{ const d=exemple(); d.version='1.9'; const r=R.check(d); assert(r.ok); assert(r.avertissements.some(a=>/1\.9/.test(a))); });
+t('nom du projet obligatoire',()=>{ const d=exemple(); d.projet.nom=' '; ko(d,/nom du projet/); });
+t('liste d éléments absente ou vide',()=>{ const d=exemple(); delete d.elements; ko(d,/elements/); const e=exemple(); e.elements=[]; ko(e,/aucun élément/); });
+t('uid obligatoire et unique',()=>{ const d=exemple(); d.elements[0].uid=''; ko(d,/identifiant Revit \(uid\) absent/); const e=exemple(); e.elements[1].uid=e.elements[0].uid; ko(e,/en double/); });
+t('catégorie obligatoire',()=>{ const d=exemple(); d.elements[0].categorie=''; ko(d,/catégorie absente/); });
+t('valeur absente refusée : un champ vide ne s écrit pas',()=>{ const d=exemple(); d.elements[0].parametres[0].valeur=null; ko(d,/valeur absente/); const e=exemple(); e.elements[0].parametres[1].valeur=''; ko(e,/valeur absente/); });
+t('nombre invalide, texte pour un nombre',()=>{ const d=exemple(); d.elements[0].parametres[0].valeur='abc'; ko(d,/doit être un nombre/); });
+t('nombre avec virgule accepté',()=>{ const d=exemple(); d.elements[0].parametres[0].valeur='3,25'; const r=R.check(d); assert(r.ok); assert.strictEqual(r.doc.elements[0].parametres[0].valeur,3.25); });
+t('oui_non doit être booléen',()=>{ const d=exemple(); d.elements[2].parametres[4].valeur='oui'; ko(d,/vrai ou faux/); });
+t('portée et genre inconnus',()=>{ const d=exemple(); d.elements[0].parametres[0].portee='autre'; ko(d,/portée inconnue/); const e=exemple(); e.elements[0].parametres[0].genre='couleur'; ko(e,/genre inconnu/); });
+t('caractéristique en double refusée, même nom en instance et type permis',()=>{ const d=exemple(); d.elements[0].parametres.push(clone(d.elements[0].parametres[2])); ko(d,/en double/); const e=exemple(); const p=clone(e.elements[0].parametres[2]); p.portee='instance'; e.elements[0].parametres.push(p); assert(R.check(e).ok); });
+t('genre absent déduit de la valeur avec avertissement',()=>{ const d=exemple(); delete d.elements[0].parametres[0].genre; const r=R.check(d); assert(r.ok); assert(r.avertissements.some(a=>/sans genre/.test(a))); });
+t('trop d éléments',()=>{ const d=exemple(); const e=d.elements[0]; d.elements=[]; for(let i=0;i<R.MAXE+1;i++){ const c=clone(e); c.uid='u'+i; d.elements.push(c); } ko(d,/Trop d’éléments/); });
+t('rien d inventé : seuls les champs du fichier sont repris',()=>{ const r=R.check(exemple()); const e=r.doc.elements[3]; assert.strictEqual(e.batiment,''); const cs=R.caracsDe(e,r.doc); assert(!cs['identite|Identité|Bâtiment']); assert(cs['identite|Identité|Catégorie']); });
+t('nettoyage des textes',()=>{ const d=exemple(); d.elements[0].nom='  P1 \n\t'; const r=R.check(d); assert.strictEqual(r.doc.elements[0].nom,'P1'); });
+/* ---------- caractéristiques et profil ---------- */
+const doc=()=>R.check(exemple()).doc;
+t('catalogue regroupé, identité en premier',()=>{ const cat=R.catalogue(doc()); assert.strictEqual(cat[0].portee,'identite'); const g=R.groupes(cat); assert.strictEqual(g[0].portee,'identite'); assert(g.some(x=>x.titre==='Cotes')); assert.strictEqual(g[g.length-1].portee,'nomenclature'); });
+t('catalogue : compte les éléments et garde l unité',()=>{ const cat=R.catalogue(doc()); const b=cat.find(c=>c.nom==='b'); assert.strictEqual(b.n,3); assert.strictEqual(b.unite,'m'); assert.strictEqual(b.portee,'type'); });
+t('profil par défaut = les caractéristiques d identité',()=>{ const c=R.profilCles(null); assert(c.length>=5); assert(c.every(k=>/^identite\|Identité\|/.test(k))); });
+t('profil enregistré et réutilisé, absents signalés',()=>{
+ const cat=R.catalogue(doc()); const cles=['identite|Identité|Catégorie',cat.find(c=>c.nom==='b').cle,'instance|Cotes|Disparu'];
+ const p=R.profilFabrique(cles,cat); eq(R.profilCles(p),cles);
+ const ab=R.profilAbsentes(p,cat); assert.strictEqual(ab.length,1); assert.strictEqual(ab[0].nom,'Disparu');
+ const p2=JSON.parse(JSON.stringify(p)); eq(R.profilCles(p2),cles);
+});
+/* ---------- éléments : options et filtres ---------- */
+t('options de filtre avec comptes',()=>{ const o=R.options(doc()); eq(o.categories.map(x=>x.v+':'+x.n),['Ossature:1','Planchers:1','Poteaux porteurs:2']); assert.strictEqual(o.batiments.find(x=>x.v==='').n,1); });
+t('filtre par catégorie, niveau, bâtiment, recherche sans accent ni casse',()=>{
+ const d=doc();
+ assert.strictEqual(R.filtrer(d,{categories:new Set(['Poteaux porteurs'])}).length,2);
+ assert.strictEqual(R.filtrer(d,{niveaux:new Set(['RDC']),batiments:new Set(['Bâtiment A'])}).length,3);
+ assert.strictEqual(R.filtrer(d,{q:'POUTRE beton'}).length,1);
+ assert.strictEqual(R.filtrer(d,{q:'plancher'}).length,1);
+ assert.strictEqual(R.filtrer(d,{q:'zzz'}).length,0);
+ assert.strictEqual(R.filtrer(d,{q:''}).length,4);
+});
+t('type d ouvrage d après la catégorie',()=>{ const T=R.typeOuvrage; assert.strictEqual(T({categorie:'Poteaux porteurs',famille:'',type:''}),'poteau'); assert.strictEqual(T({categorie:'Ossature',famille:'',type:''}),'poutre'); assert.strictEqual(T({categorie:'Structural Framing',famille:'',type:''}),'poutre'); assert.strictEqual(T({categorie:'Planchers',famille:'',type:''}),'dalle'); assert.strictEqual(T({categorie:'Fondations',famille:'Pieu foré',type:''}),'pieu'); assert.strictEqual(T({categorie:'Fondations',famille:'Semelle isolée',type:''}),'semelle'); assert.strictEqual(T({categorie:'Murs',famille:'',type:''}),'voile'); assert.strictEqual(T({categorie:'Mobilier',famille:'',type:''}),null); });
+/* ---------- plan d import, réimport sans doublon ---------- */
+t('plan : tout est nouveau au premier import, noms uniques',()=>{
+ const d=doc(); const cles=['identite|Identité|Catégorie','type|Cotes|b'];
+ const p=R.plan(d,cles,d.elements.map(e=>e.uid),[],{nomsPris:['P1']});
+ assert.strictEqual(p.nouveaux,4); assert.strictEqual(p.maj,0);
+ const noms=p.lignes.map(l=>l.nom); assert.strictEqual(new Set(noms.map(R.key)).size,4);
+ assert.notStrictEqual(p.lignes[0].nom,'P1'); assert(/P1 - RDC/.test(p.lignes[0].nom));
+});
+t('plan : seuls les éléments cochés',()=>{ const d=doc(); const p=R.plan(d,['identite|Identité|Catégorie'],[d.elements[0].uid],[],{}); assert.strictEqual(p.lignes.length,1); assert.strictEqual(p.lignes[0].uid,d.elements[0].uid); });
+t('plan : seules les caractéristiques cochées sont gardées',()=>{ const d=doc(); const p=R.plan(d,['type|Cotes|b','identite|Identité|Niveau','instance|Cotes|Disparu'],[d.elements[0].uid],[],{}); eq(p.lignes[0].caracs.map(c=>c.nom).sort(),['Niveau','b']); });
+function existantsDe(p,d){ return p.lignes.map(l=>({id:'T-'+l.uid,nom:l.nom,uid:l.uid,caracs:R.fiche(l,d,'2026-12-01').caracs})); }
+t('réimport identique : aucun nouveau, aucun doublon, tout inchangé',()=>{
+ const d=doc(), cles=['identite|Identité|Catégorie','type|Cotes|b','type|Cotes|h'], sel=d.elements.map(e=>e.uid);
+ const p1=R.plan(d,cles,sel,[],{}); const ex=existantsDe(p1,d);
+ const p2=R.plan(d,cles,sel,ex,{nomsPris:ex.map(x=>x.nom)});
+ assert.strictEqual(p2.nouveaux,0); assert.strictEqual(p2.maj,0); assert.strictEqual(p2.inchanges,4);
+ eq(p2.lignes.map(l=>l.nom),p1.lignes.map(l=>l.nom));
+});
+t('réimport avec une valeur modifiée : mise à jour avec avant/après, même ouvrage',()=>{
+ const d=doc(), cles=['type|Cotes|b','type|Cotes|h'], sel=d.elements.map(e=>e.uid);
+ const ex=existantsDe(R.plan(d,cles,sel,[],{}),d);
+ const d2=clone(d); d2.elements[0].parametres.find(p=>p.nom==='b').valeur=0.35;
+ const p=R.plan(d2,cles,sel,ex,{nomsPris:ex.map(x=>x.nom)});
+ assert.strictEqual(p.nouveaux,0); assert.strictEqual(p.maj,1); assert.strictEqual(p.inchanges,3);
+ const l=p.lignes.find(x=>x.statut==='maj'); assert.strictEqual(l.existantId,'T-'+d.elements[0].uid); assert.strictEqual(l.diff.length,1);
+ assert.strictEqual(l.diff[0].nom,'b'); assert(/0,3/.test(l.diff[0].avant)); assert(/0,35/.test(l.diff[0].apres));
+ assert.strictEqual(l.nom,ex[0].nom);
+});
+t('réimport avec un nouveau choix de caractéristiques : ajouts et retraits montrés',()=>{
+ const d=doc(), sel=d.elements.map(e=>e.uid);
+ const ex=existantsDe(R.plan(d,['type|Cotes|b','type|Cotes|h'],sel,[],{}),d);
+ const p=R.plan(d,['type|Cotes|b','identite|Identité|Niveau'],sel,ex,{nomsPris:ex.map(x=>x.nom)});
+ const l=p.lignes[0]; assert.strictEqual(l.statut,'maj'); assert(l.diff.some(x=>x.nom==='Niveau'&&x.avant===null)); assert(l.diff.some(x=>x.nom==='h'&&x.apres===null));
+});
+t('réimport : un ouvrage venu de la descente de charge (même UniqueId) est reconnu',()=>{
+ const d=doc(); const ex=[{id:'T-9',nom:'Mon P1',uid:d.elements[0].uid,caracs:[]}];
+ const p=R.plan(d,['identite|Identité|Catégorie'],[d.elements[0].uid],ex,{}); assert.strictEqual(p.nouveaux,0); assert.strictEqual(p.maj,1); assert.strictEqual(p.lignes[0].nom,'Mon P1');
+});
+t('fiche conservée avec l ouvrage : UniqueId, projet, valeurs, unités',()=>{
+ const d=doc(); const p=R.plan(d,['type|Cotes|b','identite|Identité|Projet'],[d.elements[0].uid],[],{}); const f=R.fiche(p.lignes[0],d,'2026-12-01');
+ assert.strictEqual(f.uid,d.elements[0].uid); assert.strictEqual(f.projet,'Exemple Revit'); assert.strictEqual(f.id_revit,1001); const b=f.caracs.find(c=>c.nom==='b'); assert.strictEqual(b.valeur,0.3); assert.strictEqual(b.unite,'m'); assert.strictEqual(f.version,'1.0');
+});
+t('fiche identique après aller-retour JSON',()=>{ const d=doc(); const p=R.plan(d,['type|Cotes|b'],[d.elements[0].uid],[],{}); const f=R.fiche(p.lignes[0],d,'x'); eq(JSON.parse(JSON.stringify(f)),f); });
+/* ---------- préremplissage des fiches de calcul ---------- */
+t('préremplissage poteau : b, h, L en cm et m, seulement ce qui est importé',()=>{
+ const d=doc(); const p=R.plan(d,['type|Cotes|b','type|Cotes|h','instance|Contraintes|Hauteur non connectée'],[d.elements[0].uid],[],{});
+ const task={revitV1:R.fiche(p.lignes[0],d,'x'),dimPT:{b_cm:30,h_cm:30,L_m:5,forme:'rect'}}; const fait=R.prefill(task,'dimPT'); eq(fait.sort(),['L_m','b_cm','h_cm']); assert.strictEqual(task.dimPT.b_cm,30); assert.strictEqual(task.dimPT.L_m,3);
+ const p2=R.plan(d,['type|Cotes|b'],[d.elements[0].uid],[],{}); const t2={revitV1:R.fiche(p2.lignes[0],d,'x'),dimPT:{b_cm:99,h_cm:77,L_m:5,forme:'rect'}}; R.prefill(t2,'dimPT'); assert.strictEqual(t2.dimPT.b_cm,30); assert.strictEqual(t2.dimPT.h_cm,77); assert.strictEqual(t2.dimPT.L_m,5);
+});
+t('préremplissage poutre et dalle',()=>{
+ const d=doc(); const pp=R.plan(d,['type|Cotes|b','type|Cotes|h','instance|Cotes|Longueur'],[d.elements[2].uid],[],{});
+ const t1={revitV1:R.fiche(pp.lignes[0],d,'x'),dimPC:{b_cm:20,h_cm:50,travees:[{portee_m:6}]}}; R.prefill(t1,'dimPC'); assert.strictEqual(t1.dimPC.b_cm,25); assert.strictEqual(t1.dimPC.h_cm,45); assert.strictEqual(t1.dimPC.travees[0].portee_m,5);
+ const pd=R.plan(d,['type|Construction|Épaisseur'],[d.elements[3].uid],[],{}); const t2={revitV1:R.fiche(pd.lignes[0],d,'x'),dimDL:{h_cm:30}}; R.prefill(t2,'dimDL'); assert.strictEqual(t2.dimDL.h_cm,20);
+});
+t('préremplissage : sans fiche Revit, rien ne change ; valeur hors bornes ignorée',()=>{
+ const t1={dimPT:{b_cm:30}}; eq(R.prefill(t1,'dimPT'),[]); assert.strictEqual(t1.dimPT.b_cm,30);
+ const t2={revitV1:{caracs:[{cle:'x',nom:'b',portee:'type',valeur:0.01,unite:'m'}]},dimPT:{b_cm:30,h_cm:30,L_m:3}}; R.prefill(t2,'dimPT'); assert.strictEqual(t2.dimPT.b_cm,30);
+});
+/* ---------- résultats vers Revit ---------- */
+const tasks=()=>[
+ {id:'T-1',quoi:'P1',niveau:'RDC',revitV1:{uid:'u-p1'},dimPT:{resultats:{AsTotal_cm2:11.0671,AsReelle_cm2:11.3097,lambda:20.4697}}},
+ {id:'T-2',quoi:'PX1',niveau:'RDC',revitV1:{uid:'u-x1'},dimPC:{resultats:{ferraillage:{travees:[{ferrInf:{As:4.8345}},{ferrInf:{As:2.2201}}],appuis:[{i:0,ferrSup:{As:3.1}},{i:1,ferrSup:{As:6.6554}},{i:2}]}}}},
+ {id:'T-3',quoi:'Semelle',niveau:'F',descenteV2:{origine:'Revit',id_externe:'u-s1'},dimSM:{resultats:{A:1.5,B:1.5,Ht:0.4,Ax_cm2:6.9223,Ay_cm2:6.7623}}},
+ {id:'T-4',quoi:'Sans Revit',niveau:'RDC',dimPT:{resultats:{AsTotal_cm2:5}}},
+ {id:'T-5',quoi:'Pas calculé',niveau:'RDC',revitV1:{uid:'u-5'},dimPT:{resultats:null}},
+ {id:'T-6',quoi:'Valeur cassée',niveau:'RDC',revitV1:{uid:'u-6'},dimPT:{resultats:{AsTotal_cm2:NaN,AsReelle_cm2:'x'}}}
+];
+t('résultats disponibles : seulement calculés, finis, et d ouvrages Revit',()=>{
+ const T=tasks();
+ assert.strictEqual(R.resultatsOuvrage(T[0]).length,3); assert.strictEqual(R.resultatsOuvrage(T[1]).length,2); assert.strictEqual(R.resultatsOuvrage(T[2]).length,5);
+ assert.strictEqual(R.resultatsOuvrage(T[3]).length,0); assert.strictEqual(R.resultatsOuvrage(T[4]).length,0); assert.strictEqual(R.resultatsOuvrage(T[5]).length,0);
+ eq(R.ouvragesAvecResultats(T).map(x=>x.id),['T-1','T-2','T-3']);
+});
+t('valeurs : maximum des travées et des appuis, arrondi',()=>{ const r=R.resultatsOuvrage(tasks()[1]); assert.strictEqual(r.find(x=>x.id==='pc_asinf').valeur,4.83); assert.strictEqual(r.find(x=>x.id==='pc_assup').valeur,6.66); });
+t('catalogue de résultats avec comptes',()=>{ const c=R.resultatsCatalogue(tasks()); assert.strictEqual(c.find(x=>x.id==='pt_asnec').n,1); assert(!c.find(x=>x.id==='dl_astx')); });
+t('export : format, UniqueId, paramètre réservé, valeur, unité',()=>{
+ const T=tasks(); const d=R.exporterResultats({tasks:T,choix:['pt_asnec','pt_asret','sm_a'],ouvrageIds:['T-1','T-3'],projetNom:'Exemple Revit',date:'2026-12-01T10:00:00Z'});
+ assert.strictEqual(d.format,'bina-revit-resultats'); assert.strictEqual(d.version,'1.0'); assert.strictEqual(d.lignes.length,3);
+ const l=d.lignes.find(x=>x.parametre==='Bina_As_requise_cm2'); eq(l,{uid:'u-p1',ouvrage:'P1',parametre:'Bina_As_requise_cm2',valeur:11.07,unite:'cm2'});
+ assert.strictEqual(d.lignes.find(x=>x.parametre==='Bina_Semelle_A_m').uid,'u-s1');
+ eq(R.verifierResultats(d),[]);
+});
+t('export : seuls les résultats et ouvrages choisis',()=>{ const d=R.exporterResultats({tasks:tasks(),choix:['pt_elanc'],ouvrageIds:['T-1'],projetNom:'X'}); assert.strictEqual(d.lignes.length,1); assert.strictEqual(d.lignes[0].parametre,'Bina_Elancement'); assert(!('unite' in d.lignes[0])); });
+t('export : un ouvrage sans UniqueId Revit n est jamais exporté',()=>{ const d=R.exporterResultats({tasks:tasks(),choix:['pt_asnec'],ouvrageIds:['T-4'],projetNom:'X'}); assert.strictEqual(d.lignes.length,0); assert(R.verifierResultats(d).length>0); });
+t('contrôle des résultats : paramètre non réservé, valeur invalide, doublon',()=>{
+ const base=()=>R.exporterResultats({tasks:tasks(),choix:['pt_asnec'],ouvrageIds:['T-1'],projetNom:'X'});
+ let d=base(); d.lignes[0].parametre='Largeur'; assert(R.verifierResultats(d).some(e=>/Bina_/.test(e)));
+ d=base(); d.lignes[0].parametre='Bina_é'; assert(R.verifierResultats(d).length);
+ d=base(); d.lignes[0].valeur=true; assert(R.verifierResultats(d).length);
+ d=base(); d.lignes[0].valeur=Infinity; assert(R.verifierResultats(d).length);
+ d=base(); d.lignes.push(clone(d.lignes[0])); assert(R.verifierResultats(d).some(e=>/deux fois/.test(e)));
+ d=base(); d.lignes[0].uid=''; assert(R.verifierResultats(d).length);
+});
+t('exemple de résultats du plugin conforme',()=>{ const d=JSON.parse(fs.readFileSync(path.join(__dirname,'..','plugins','revit','exemple','exemple-resultats.json'),'utf8')); eq(R.verifierResultats(d),[]); });
+t('tous les noms de paramètres du catalogue sont réservés et uniques',()=>{ const noms=R.RESULTATS.map(x=>x.param); assert(noms.every(x=>/^Bina_[A-Za-z0-9_]{1,56}$/.test(x))); assert.strictEqual(new Set(noms).size,noms.length); assert.strictEqual(new Set(R.RESULTATS.map(x=>x.id)).size,noms.length); });
+/* ---------- textes français et anglais ---------- */
+t('chaque texte de l écran a sa version anglaise',()=>{
+ const u=/<script id="revitEchangeUiJs">([\s\S]*?)<\/script>/.exec(html)[1];
+ const en=vm.runInNewContext('('+/var EN_=(\{[\s\S]*?\});\n var T=/.exec(u)[1]+')');
+ const manque=new Set(); let k;
+ const rx=/T\('((?:[^'\\]|\\.)*)'\)/g; while((k=rx.exec(u))){ const s=k[1].replace(/\\'/g,"'"); if(!en[s]) manque.add(s); }
+ const rb=/btn\('[a-z]+','((?:[^'\\]|\\.)*)'/g; while((k=rb.exec(u))){ const s=k[1].replace(/\\'/g,"'"); if(!en[s]) manque.add(s); }
+ const rs=/sec\('[a-z.]+','((?:[^'\\]|\\.)*)'/g; while((k=rs.exec(u))){ const s=k[1].replace(/\\'/g,"'"); if(!en[s]) manque.add(s); }
+ const re2=/entete\('((?:[^'\\]|\\.)*)'/g; while((k=re2.exec(u))){ const s=k[1].replace(/\\'/g,"'"); if(!en[s]) manque.add(s); }
+ const rn=/note\('((?:[^'\\]|\\.)*)'/g; while((k=rn.exec(u))){ const s=k[1].replace(/\\'/g,"'"); if(!en[s]) manque.add(s); }
+ R.RESULTATS.forEach(x=>{ if(!en[x.libelle]) manque.add(x.libelle); });
+ assert.strictEqual(manque.size,0,'sans anglais : '+Array.from(manque).join(' | '));
+});
+t('aucune référence de source dans les textes',()=>{
+ const u=/<script id="revitEchangeUiJs">([\s\S]*?)<\/script>/.exec(html)[1]+m[1];
+ assert(!/(Pratique de l|Maîtrise p\.|classeur|Concrete Centre|guide p\.|p\.\d{2,3})/i.test(u));
+});
+console.log(n+' tests, '+bad+' echec(s)'); process.exit(bad?1:0);

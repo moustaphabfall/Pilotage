@@ -2,6 +2,8 @@
 
 Ce document est le contrat entre l'application et les plugins (Revit en priorité, puis Robot Structural Analysis et AutoCAD). Un plugin écrit **un fichier JSON** ; l'application le lit (écran « Descente de charge » > « Depuis un plugin »), le contrôle, montre le découpage Projet > Bâtiment > Niveau > Ouvrage et crée les ouvrages en bibliothèque. L'agent IA de l'application produit le même format.
 
+Pour l'échange de paramètres Revit ⇄ Bina (éléments de la vue, caractéristiques, résultats renvoyés), voir `docs/plugin-revit-elements.md` : autre format, cette descente de charge reste inchangée.
+
 Le contrôle est fait par le même code que celui de l'application (module `DcExchange`, tests dans `tests/descente.test.js`).
 
 ## Règles générales
