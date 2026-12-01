@@ -4,6 +4,7 @@ Le plugin ajoute dans Revit un onglet **Bina**.
 
 | Panneau | Bouton | Ce qu'il fait | Modifie le modèle ? |
 |---|---|---|---|
+| Bina | **État de la connexion Bina** | Montre si la passerelle locale tourne : port, adresse autorisée, jeton, dernière demande. | Non |
 | Bina | **Bina** | Ouvre l'application Bina dans une fenêtre de Revit (WebView2), reliée au plugin par un pont de messages. L'application liste les vues, lit les ouvrages des vues choisies, et peut écrire les résultats de calcul. Plus rien à exporter à la main. Détail : `docs/pont-hote.md`. | Seulement les paramètres `Bina_…`, après confirmation dans Revit, en une transaction annulable |
 | Par fichier (secours) | **Exporter vers Bina** | Écrit un fichier du modèle pour la descente de charge (Descente de charge > Depuis un plugin). Format : `docs/plugin-echange.md`. | Non |
 | Par fichier (secours) | **Lire la vue pour Bina** | Écrit un fichier avec les éléments visibles de la vue active et toutes leurs caractéristiques. Format : `docs/plugin-revit-elements.md`. | Non |
@@ -13,12 +14,16 @@ Les boutons « fichier » servent quand la fenêtre Bina n'est pas utilisable (p
 
 > État : le code est écrit et **compile** (contre l'API de Revit 2023 et 2025) mais **n'a pas été essayé dans Revit**. Premier essai à faire par vous. Si la compilation ou l'essai signale une erreur, envoyez le message.
 
-## Ce que le pont exige
+## La passerelle : comment l'application trouve Revit
 
-- **WebView2 Runtime** de Microsoft sur le poste (déjà là sur Windows 11 et avec Microsoft 365, sinon gratuit sur developer.microsoft.com/microsoft-edge/webview2). Sans lui : message, et les boutons « fichier » restent utilisables.
-- Les fichiers `Microsoft.Web.WebView2.*.dll` et `WebView2Loader.dll` à côté du plugin : le script d'installation copie tout le dossier de compilation.
-- Un accès Internet à l'adresse de l'application. Adresse par défaut `https://been11.com/` ; pour une autre (test local), créez `%AppData%\Bina\config.json` avec `{ "url": "https://…" }` (https, ou http en local seulement).
-- Seule cette adresse peut parler au plugin ; tout autre site s'ouvre dans votre navigateur.
+Au démarrage de Revit, le plugin lance un petit service **sur cet ordinateur seulement** (adresse 127.0.0.1, ports 47800 à 47819). L'application Bina, ouverte n'importe où (fenêtre du plugin, une autre fenêtre web, un navigateur), le trouve toute seule : « Revit est connecté : voici vos vues ouvertes ». Rien à exporter, rien à configurer.
+
+- **Comment savoir qu'elle marche** : dans Revit, onglet Bina, bouton **État de la connexion Bina** : « ACTIVE », le port, l'adresse de l'application autorisée, la dernière demande. Dans un navigateur de cet ordinateur, l'adresse `http://127.0.0.1:47800/ping` doit répondre « Passerelle Bina active » (essayez 47801, 47802… s'il y a plusieurs Revit).
+- **Si l'application dit « Revit n'est pas détecté »** : vérifier que Revit est ouvert avec le plugin Bina (onglet Bina présent), cliquer **Rechercher Revit**, ouvrir **Pourquoi ?** pour la cause probable. Si l'état de la connexion dit « ARRÊTÉE », lire la raison (souvent un pare-feu ou un antivirus ; fermer et rouvrir Revit). Le navigateur peut demander « autoriser l'accès aux appareils du réseau local » : accepter.
+- **Adresse de l'application** : par défaut `https://been11.com` (et `www`). Pour une autre adresse, créer `%AppData%\Bina\config.json` avec `{ "url": "https://…", "origines": ["https://autre.example"] }` puis rouvrir Revit. Seules ces adresses peuvent parler au plugin.
+- **Écriture** : la page ne peut jamais écrire seule. Revit affiche lui-même la liste de ce qui sera écrit et demande confirmation.
+- Second chemin : le bouton **Bina** ouvre l'application dans une fenêtre de Revit (WebView2 Runtime de Microsoft requis, déjà là sur Windows 11 et avec Microsoft 365, sinon gratuit). Les fichiers `Microsoft.Web.WebView2.*.dll` et `WebView2Loader.dll` doivent être à côté du plugin (le script d'installation copie tout le dossier).
+- Secours : les boutons « par fichier ».
 
 ## Ce qui est exporté
 
@@ -86,19 +91,20 @@ Ce qui est lu : pour chaque élément visible (catégories modèle seulement) : 
 
 Dans l'ordre :
 
-1. Compiler et installer (voir plus haut), rouvrir Revit. Onglet Bina : un bouton « Bina » et trois boutons « fichier ». Vérifier que le dossier d'installation contient `WebView2Loader.dll`.
-2. Cliquer **Bina**. La fenêtre doit afficher l'application. Si elle affiche un message sur WebView2, installer le Runtime (lien dans le message) puis réessayer.
-3. Dans Bina : Missions > mission de dimensionnement > **Importer depuis Revit**. Étape 1 : les vues du projet doivent apparaître, vues ouvertes en premier, la vue active cochée. Cocher un plan et la 3D.
-4. Valider : l'étape 2 doit lister les paramètres (identité, cotes, matériau, nomenclatures). Cocher longueur, largeur, hauteur, matériau, niveau. Valider, choisir les ouvrages, valider, accepter. Vérifier valeurs, unités (m, m², m³), niveau, bâtiment, matériau, badge R.
-5. Fermer la fenêtre, la rouvrir : le choix de paramètres doit être repris.
-6. Dans Revit, changer une dimension d'un poteau, réimporter : l'application montre l'ancienne et la nouvelle valeur, sans doublon.
-7. Choisir une vue en coupe, une vue 3D, une vue sans éléments : pas d'erreur. Fermer une vue ouverte entre-temps puis « Actualiser la liste ».
-8. Calculer un poteau ou une poutre importé, cocher les ouvrages dans la mission, **Renvoyer le dimensionnement à Revit**, choisir les résultats, « Envoyer à Revit ».
-9. Revit doit afficher la fenêtre de confirmation avec tous les éléments et valeurs. Annuler une première fois : l'application dit « Annulé dans Revit », rien ne change. Recommencer et confirmer : les paramètres `Bina_…` apparaissent dans les propriétés (groupe Données) et dans une nomenclature.
-10. Ctrl+Z : tout disparaît en un coup. Aucun paramètre d'origine n'a changé.
-11. Travail partagé : un élément pris par un collègue est listé comme non écrit ; un élément supprimé est listé comme introuvable.
-12. Secours par fichier : **Lire la vue pour Bina** puis dans un navigateur normal le même parcours ; **Appliquer un fichier de résultats** avec le fichier produit.
-13. Couper Internet puis cliquer Bina : message clair, les boutons « fichier » marchent.
+1. Compiler et installer (voir plus haut), rouvrir Revit. Onglet Bina : « Bina », « État de la connexion Bina » et trois boutons « fichier ».
+2. Cliquer **État de la connexion Bina**. Attendu : « ACTIVE », un port entre 47800 et 47819, l'adresse de l'application dans la liste, « aucune » demande. Si c'est « ARRÊTÉE », noter la raison et me l'envoyer.
+3. Dans un navigateur de l'ordinateur, ouvrir `http://127.0.0.1:<port>/ping` : doit afficher « Passerelle Bina active sur cet ordinateur. ».
+4. Ouvrir l'application **n'importe où** (navigateur, ou votre fenêtre Bina actuelle), Missions > mission de dimensionnement > **Importer depuis Revit**. Attendu, sans fichier : « Revit est connecté : voici vos vues ouvertes », vues ouvertes d'abord, vue active cochée. Revenir à l'état de la connexion : « Dernière demande : vues.liste ».
+5. Fermer Revit : l'application dit « Revit n'est pas détecté… » avec le gros bouton **Rechercher Revit** ; rouvrir Revit et cliquer le bouton : connecté.
+6. Cocher un plan et la 3D, **Valider** : les paramètres listés (identité, cotes, matériau, nomenclatures). Cocher longueur, largeur, hauteur, matériau, niveau, valider, choisir les ouvrages, valider.
+7. **Nom du projet** : si le nom du projet Revit n'est pas celui de la mission, l'application demande « Quel est le vrai nom du projet ? ». Choisir, valider, accepter. Vérifier valeurs, unités, niveau, bâtiment, badge R, et que l'écran **Ouvrages du projet** (filtre Projet de la mission) affiche les ouvrages importés.
+8. Dans Revit, changer une dimension d'un poteau, réimporter : ancienne et nouvelle valeur montrées, pas de doublon, la question du nom ne revient pas.
+9. Deux Revit ouverts en même temps : l'application liste les deux (version et maquette) pour choisir.
+10. Calculer un poteau ou une poutre importé, cocher les ouvrages dans la mission, **Renvoyer le dimensionnement à Revit**, choisir les résultats, « Envoyer à Revit ». **Revit affiche la confirmation** avec tous les éléments et valeurs. Annuler une première fois : « Annulé dans Revit ». Recommencer et confirmer : paramètres `Bina_…` présents (propriétés, groupe Données) et dans une nomenclature.
+11. Ctrl+Z : tout disparaît en un coup. Aucun paramètre d'origine n'a changé.
+12. Travail partagé : un élément pris par un collègue est listé comme non écrit ; un élément supprimé est listé comme introuvable.
+13. Secours : **Lire la vue pour Bina** puis, dans l'application, « Plus d'options » > « Utiliser un fichier » ; **Appliquer un fichier de résultats**.
+14. Adresse d'application différente : l'application dit que Revit « n'accepte pas l'adresse » (ligne Pourquoi ?) ; ajouter l'adresse dans `config.json`, rouvrir Revit.
 
 ## Tests (sans Revit)
 
@@ -106,7 +112,7 @@ Dans l'ordre :
 
 Ils vérifient l'écriture et la lecture des fichiers (point décimal, champs absents, noms uniques, lecteur JSON, contrôle, noms de paramètres réservés, plan d'écriture avec éléments introuvables ou verrouillés, texte de confirmation) et que les fichiers `exemple/exemple-revit.json` et `exemple/exemple-elements.json` sont identiques à ce que le plugin écrit. Les fichiers d'exemple sont aussi contrôlés par les tests de l'application (`node tests/descente.test.js`, `node tests/revit-echange.test.js`, `node tests/revit-echange.e2e.js`). Le pont est décrit dans `docs/pont-hote.md`.
 
-Ce qui n'est pas testé sans Revit : la fenêtre WebView2 réelle et le pont (la page est testée avec un faux plugin qui répond comme lui), la liste réelle des vues, la lecture des éléments, paramètres et nomenclatures, la conversion d'unités par l'API, la création des paramètres partagés, la transaction et le Ctrl+Z, le travail partagé, la fenêtre de confirmation. Le plugin complet (fenêtre WebView2 comprise) a été compilé contre l'API de Revit 2023 (.NET Framework 4.8) et 2025 (.NET 8) ; la partie sans Revit est couverte par `dotnet test` (messages du pont, adresses autorisées, fichiers).
+Ce qui n'est pas testé sans Revit : la fenêtre WebView2 réelle et le pont (la page est testée avec un faux plugin qui répond comme lui), la liste réelle des vues, la lecture des éléments, paramètres et nomenclatures, la conversion d'unités par l'API, la création des paramètres partagés, la transaction et le Ctrl+Z, le travail partagé, la fenêtre de confirmation. La passerelle locale (service d'écoute, origine, jeton, en-têtes de pré-vérification, refus d'une mauvaise adresse, écoute limitée à la boucle locale) est testée sans Revit avec de vrais échanges réseau. Le plugin complet (fenêtre WebView2 comprise) a été compilé contre l'API de Revit 2023 (.NET Framework 4.8) et 2025 (.NET 8) ; la partie sans Revit est couverte par `dotnet test` (messages du pont, adresses autorisées, fichiers).
 
 ## Limites connues du format version 1
 

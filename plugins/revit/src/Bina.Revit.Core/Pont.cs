@@ -155,6 +155,25 @@ namespace Bina.Revit.Core
             return uri.Scheme == Uri.UriSchemeHttp && (uri.Host == "localhost" || uri.Host == "127.0.0.1");
         }
 
+        /* Adresses de page autorisées à parler à la passerelle locale : celles par défaut, l'adresse configurée, et la liste facultative « origines » du fichier de réglage. */
+        public static List<string> LireOrigines(string json)
+        {
+            var res = new List<string>(ContratPasserelle.OriginesParDefaut);
+            if (string.IsNullOrWhiteSpace(json)) return res;
+            try
+            {
+                var o = JsonLecture.Obj(JsonLecture.Lire(json));
+                string u = JsonLecture.Txt(JsonLecture.Champ(o, "url"));
+                if (UrlAcceptee(u)) Ajouter(res, Origine(u));
+                var l = JsonLecture.Tab(JsonLecture.Champ(o, "origines"));
+                if (l != null) foreach (object x in l) { string t = x as string; if (UrlAcceptee(t)) Ajouter(res, Origine(t)); }
+            }
+            catch (FormatException) { }
+            return res;
+        }
+
+        static void Ajouter(List<string> l, string o) { if (!string.IsNullOrEmpty(o) && !l.Contains(o)) l.Add(o); }
+
         /* Origine (schéma + hôte + port) : la page n'est écoutée et la navigation permise que pour cette origine. */
         public static string Origine(string u)
         {

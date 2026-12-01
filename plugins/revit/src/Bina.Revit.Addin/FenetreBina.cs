@@ -14,11 +14,10 @@ namespace Bina.Revit
 {
     /* Fenêtre qui ouvre l'application Bina dans Revit (WebView2) et la relie au plugin par le pont de messages JSON.
        Exige le « WebView2 Runtime » de Microsoft sur le poste (déjà là sur Windows 11 et avec Microsoft 365 ; sinon installation gratuite). */
-    public class FenetreBina : Form, IFenetrePont
+    public class FenetreBina : Form
     {
         static FenetreBina ouverte;
         readonly WebView2 web = new WebView2();
-        readonly PontRevit pont;
         readonly string url, origine;
 
         class Poignee : IWin32Window { public IntPtr Handle { get; set; } }
@@ -37,7 +36,6 @@ namespace Bina.Revit
             url = adresse; origine = ConfigPlugin.Origine(adresse);
             Text = "Bina"; StartPosition = FormStartPosition.CenterScreen; Width = 1280; Height = 860; MinimumSize = new Size(480, 480);
             web.Dock = DockStyle.Fill; Controls.Add(web);
-            pont = new PontRevit(this);
             Load += async (s, e) => await Demarrer();
         }
 
@@ -56,7 +54,7 @@ namespace Bina.Revit
                 c.WebMessageReceived += (s, e) =>
                 {
                     if (!ConfigPlugin.MemeOrigine(e.Source, origine)) return;
-                    pont.Recevoir(e.WebMessageAsJson);
+                    Recevoir(e.WebMessageAsJson);
                 };
                 c.NavigationStarting += (s, e) =>
                 {
@@ -72,7 +70,14 @@ namespace Bina.Revit
             }
         }
 
-        public void Repondre(string json)
+        void Recevoir(string json)
+        {
+            LecturePont l = PontMessages.Lire(json);
+            if (!l.Ok) { Repondre(PontMessages.Erreur(l.Id, l.Erreur)); return; }
+            PontRevit.Instance.Soumettre(l.Requete).ContinueWith(t => Repondre(t.IsFaulted ? PontMessages.Erreur(l.Id, "Revit n'a pas pu faire cette demande.") : t.Result));
+        }
+
+        void Repondre(string json)
         {
             if (IsDisposed || web.CoreWebView2 == null) return;
             if (InvokeRequired) BeginInvoke(new Action(() => web.CoreWebView2.PostWebMessageAsJson(json)));

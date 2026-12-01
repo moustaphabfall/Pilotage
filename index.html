@@ -24394,7 +24394,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
   if(!d._pd){ d._pd=1; d.addEventListener('pointerdown',e=>{ rowDrag(e); colDragStart(e); dopenLong(e); }); }
   const minW=cs.reduce((a,k)=>a+cw(k),0)+34+58;
   d.innerHTML='<div class="pjd-in"><div class="pjd-head">'+modeSw()+'<h1>Ouvrages du projet</h1><div class="pjd-sub">'+esc(pn)+' · '+R.length+' ouvrage'+(R.length>1?'s':'')+'</div>'
-   +(FL.metLock?('<div class="pjd-bar"><button type="button" class="pjd-chip" data-chip="met"><em>Mode dimensionnement · Métier :</em> '+esc(FL.metLockNom)+' <span data-x="metlock" title="Retirer">✕</span></button>'+(FL.projLock?('<button type="button" class="pjd-chip" style="pointer-events:none;"><em>Projet :</em> '+esc(FL.projLock)+'</button>'):'')+'<button type="button" class="pjd-lnk" data-act="addOuvrage" style="font-weight:600;">＋ Ouvrage à dimensionner</button></div>'):'')
+   +(FL.metLock?('<div class="pjd-bar"><button type="button" class="pjd-chip" data-chip="met"><em>Mode dimensionnement · Métier :</em> '+esc(FL.metLockNom)+' <span data-x="metlock" title="Retirer">✕</span></button>'+(FL.projLock?('<button type="button" class="pjd-chip" style="pointer-events:none;"><em>Projet :</em> '+esc(FL.projLock)+'</button>'):'')+'<button type="button" class="pjd-lnk" data-act="addOuvrage" style="font-weight:600;">＋ Ouvrage à dimensionner</button>'+(FL.projLock&&window.hoteOrphelinsHtml?window.hoteOrphelinsHtml(FL.projLock):'')+'</div>'):'')
    +'<div class="pjd-bar">'+chips.map(c=>'<button type="button" class="pjd-chip" data-chip="'+c[0]+'"><em>'+c[1]+' :</em> '+esc(c[2])+' <span data-x="'+c[0]+'" title="Retirer">✕</span></button>').join('')
    +'<button type="button" class="pjd-lnk" data-act="filt">+ Filtre</button>'+(chips.length?'<button type="button" class="pjd-lnk" data-act="reset">Réinitialiser</button>':'')+'<span class="pjd-sp"></span><button type="button" class="pjd-lnk" data-act="addOuvrage" title="Créer un ouvrage">+ Ouvrage</button><button type="button" class="pjd-lnk" data-act="traitplan" title="Traiter un plan : pièces, circulations et ouvrages">Traiter un plan</button><button type="button" class="pjd-lnk" data-act="depots" title="Dépôts de plan en cours : reprendre, reporter ou clôturer">Dépôts en cours ('+((window.pdDepots&&window.pdDepots.compte())||0)+')</button>'+'<button type="button" class="pjd-lnk" data-act="descente" title="Descente de charge : depuis un plugin ou avec l’agent IA">Descente de charge</button><button type="button" class="pjd-lnk" data-act="lirePlan" title="Lire un plan avec l’agent IA : pièces et pastilles">'+(window.plpEntryIc?window.plpEntryIc():'')+'Lire le plan avec l’agent IA</button><button type="button" class="pjd-lnk" data-act="mbf" title="Exporter le projet en fichier .mbf (blocs A · E · T · C)">Exporter .mbf</button><button type="button" class="pjd-lnk" data-act="props">Propriétés</button></div>'
    +selBar()
@@ -24488,6 +24488,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
    if(k==='reset'){ FL={niv:[],met:[],etat:[],bat:[],coord:[],lot:[],from:'',to:'',metLock:FL.metLock,metLockNom:FL.metLockNom,projLock:FL.projLock}; after(); }
    else if(k==='addOuvrage'){ pjAjouterOuvrage(a); }
    else if(k==='descente'){ if(window.dcV2Open) window.dcV2Open(); }
+   else if(k==='hoteRattacher'){ if(window.hoteRattacherOuvrir) window.hoteRattacherOuvrir('',FL.projLock); }
    else if(k==='lirePlan'){ if(window.plpOpen) window.plpOpen({}); }
    else if(k==='depots'){ if(window.depotsOuvrirListe) window.depotsOuvrirListe(); }
    else if(k==='traitplan'){ if(window.docTrait) window.docTrait.choisirPlan(); }
@@ -56102,15 +56103,60 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
  enregistrerHote({id:'revit',nom:'Revit',badge:'R',capacites:['vues','elements','resultats'],formats:{elements:FORMAT,resultats:FORMAT_R}});
  function connexion(){ try{ var c=root.chrome; return c&&c.webview&&typeof c.webview.postMessage==='function'?c.webview:null; }catch(_){ return null; } }
  function hoteInfo(id){ var h=HOTES[id]; return h?{id:h.id,nom:h.nom,badge:h.badge,capacites:h.capacites.slice(),formats:h.formats}:{id:id,nom:id,badge:String(id).charAt(0).toUpperCase(),capacites:[],formats:{}}; }
- /* hôtes ouverts et joignables : annoncés par la page hôte (binaHote, ou binaHotes s'il y en a plusieurs) ET connexion disponible */
+ /* Trois chemins vers un hôte : (1) la passerelle locale (service d'écoute du plugin sur 127.0.0.1, ports 47800 à 47819), indépendante de la fenêtre ;
+    (2) le pont de la fenêtre intégrée du plugin (WebView2) ; (3) le fichier. Voir docs/pont-hote.md. */
+ var PORT_MIN=47800, PORT_MAX=47819, DERNIERS=[];
+ function hoteWebview(x){
+  var h=hoteInfo(x.id); if(x.nom&&!HOTES[x.id]) h.nom=clean(x.nom); h.pont=true; h.via='webview'; h.cle=x.id+':webview'; h.version_plugin=x.version_plugin||''; h.libelle=h.nom; return h;
+ }
+ /* hôtes annoncés par la fenêtre intégrée (binaHote, ou binaHotes s'il y en a plusieurs) ET connexion de fenêtre disponible */
  function hotesDetectes(){
   var out=[], vus={}, cx=connexion(); if(!cx) return out;
   var liste=[]; if(Array.isArray(root.binaHotes)) liste=root.binaHotes.slice(); if(root.binaHote&&typeof root.binaHote==='object') liste.push(root.binaHote);
-  liste.forEach(function(x){ if(!x||!x.id||vus[x.id]) return; vus[x.id]=1; var h=hoteInfo(x.id); if(x.nom&&!HOTES[x.id]) h.nom=clean(x.nom); h.pont=true; h.version_plugin=x.version_plugin||''; out.push(h); });
+  liste.forEach(function(x){ if(!x||!x.id||vus[x.id]) return; vus[x.id]=1; out.push(hoteWebview(x)); });
   return out;
  }
- /* hôtes proposés : ceux qui sont détectés, sinon l'hôte par défaut (sans pont : on passe par le fichier) */
- function hotesProposes(){ var d=hotesDetectes(); if(d.length) return d; var h=hoteInfo(ORDRE_HOTES[0]); h.pont=false; return [h]; }
+ /* hôtes proposés sans interroger le réseau : derniers trouvés, sinon ceux de la fenêtre, sinon l'hôte par défaut (sans connexion : on passe par le fichier) */
+ function hotesProposes(){ var d=hotesDetectes(); if(d.length) return d; if(DERNIERS.length) return DERNIERS.slice(); var h=hoteInfo(ORDRE_HOTES[0]); h.pont=false; h.via=''; h.cle=h.id+':fichier'; h.libelle=h.nom; return [h]; }
+ function delaiFetch(url,init,ms){
+  var c=typeof AbortController!=='undefined'?new AbortController():null, t=null; init=Object.assign({cache:'no-store'},init||{});
+  if(c){ init.signal=c.signal; t=setTimeout(function(){ c.abort(); },ms); }
+  return root.fetch(url,init).then(function(r){ if(t) clearTimeout(t); return r; },function(e){ if(t) clearTimeout(t); throw e; });
+ }
+ /* interroge un port : rend {port,etat:'ok'|'origine'|'ancien'|'rien'|'autre',info?} ; ne lève jamais */
+ function pingPort(p){
+  if(typeof root.fetch!=='function') return Promise.resolve({port:p,etat:'rien'});
+  return delaiFetch('http://127.0.0.1:'+p+'/ping',{method:'GET',mode:'cors'},1200).then(function(r){
+   if(r.status===403) return {port:p,etat:'origine'};
+   if(!r.ok) return {port:p,etat:'autre'};
+   return r.json().then(function(j){
+    if(!j||j.bina!==true) return {port:p,etat:'autre'};
+    if(!j.passerelle||!j.jeton||!j.hote||!/^1\./.test(String(j.protocole||''))) return {port:p,etat:'ancien'};
+    return {port:p,etat:'ok',info:j};
+   });
+  }).catch(function(){ return {port:p,etat:'rien'}; });
+ }
+ function hoteLocal(r){
+  var j=r.info, h=hoteInfo(j.hote); if(j.nom&&!HOTES[j.hote]) h.nom=clean(j.nom);
+  h.pont=true; h.via='local'; h.port=r.port; h.jeton=String(j.jeton); h.cle=j.hote+':'+r.port; h.version_plugin=clean(j.version_plugin); h.version_outil=clean(j.version_outil); h.document=clean(j.document); h.processus=j.processus;
+  h.libelle=h.nom+(h.version_outil?' '+h.version_outil:'')+(h.document?' — '+h.document:'');
+  return h;
+ }
+ /* cherche les hôtes ouverts : fenêtre intégrée d'abord ; sinon passerelle locale sur tous les ports. Rend {hotes:[],raisons:[codes]} ; codes : absent, origine, ancien */
+ function rechercherHotes(){
+  var w=hotesDetectes(); if(w.length){ DERNIERS=w.slice(); return Promise.resolve({hotes:w,raisons:[]}); }
+  var tous=[]; for(var p=PORT_MIN;p<=PORT_MAX;p++) tous.push(pingPort(p));
+  return Promise.all(tous).then(function(L){
+   var hotes=[], c={ok:0,origine:0,ancien:0,rien:0,autre:0};
+   L.forEach(function(r){ c[r.etat]++; if(r.etat==='ok') hotes.push(hoteLocal(r)); });
+   var raisons=[]; if(!hotes.length){ if(c.origine) raisons.push('origine'); if(c.ancien) raisons.push('ancien'); if(!c.origine&&!c.ancien) raisons.push('absent'); }
+   var vus={}; var unique=hotes.filter(function(h){ var k=h.id+':'+h.processus; if(h.processus&&vus[k]) return false; vus[k]=1; return true; });
+   var par={}; unique.forEach(function(h){ par[h.libelle]=(par[h.libelle]||0)+1; });
+   var n={}; unique.forEach(function(h){ if(par[h.libelle]>1){ n[h.libelle]=(n[h.libelle]||0)+1; h.libelle=h.libelle+' ('+n[h.libelle]+')'; } });
+   DERNIERS=unique.slice();
+   return {hotes:unique,raisons:raisons};
+  });
+ }
  var PONT_N=0, PONT_ATTENTE={}, PONT_CX=null;
  function pontEcouter(){
   var cx=connexion(); if(!cx||PONT_CX===cx) return; PONT_CX=cx;
@@ -56121,8 +56167,20 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
    if(m.ok) w.ok(m.data); else w.ko(new Error(clean(m.erreur)||'Le logiciel a refusé la demande.'));
   });
  }
- /* envoie une demande à l'hôte ; rend une promesse. Types : hote.info, vues.liste, elements.lire, resultats.appliquer */
- function pontDemander(type,donnees,delaiMs){
+ function pontLocal(hote,type,donnees,delai,retente){
+  var id=++PONT_N, msg={id:id,type:type}; Object.keys(donnees||{}).forEach(function(k){ msg[k]=donnees[k]; });
+  return delaiFetch('http://127.0.0.1:'+hote.port+'/pont',{method:'POST',mode:'cors',headers:{'Content-Type':'application/json','Authorization':'Bearer '+hote.jeton},body:JSON.stringify(msg)},delai).then(function(r){
+   if(r.status===401){
+    if(retente) throw new Error('Le plugin a refusé la clé de connexion. Cliquez sur « Rechercher '+hote.nom+' ».');
+    return pingPort(hote.port).then(function(p){ if(p.etat!=='ok') throw new Error(hote.nom+' ne répond plus. Vérifiez qu’il est ouvert.'); hote.jeton=String(p.info.jeton); return pontLocal(hote,type,donnees,delai,true); });
+   }
+   if(r.status===403) throw new Error(hote.nom+' n’accepte pas l’adresse de cette application.');
+   return r.json().then(function(m){ if(m&&m.ok) return m.data; throw new Error(clean(m&&m.erreur)||'Le logiciel a refusé la demande.'); });
+  },function(e){ throw new Error(e&&e.name==='AbortError'?'Le logiciel n’a pas répondu à temps.':hote.nom+' ne répond plus. Vérifiez qu’il est ouvert.'); });
+ }
+ /* envoie une demande à l'hôte ; rend une promesse. Types : hote.info, vues.liste, elements.lire, resultats.appliquer. hote : l'hôte joint (passerelle locale ou fenêtre) */
+ function pontDemander(type,donnees,delaiMs,hote){
+  if(hote&&hote.via==='local') return pontLocal(hote,type,donnees,delaiMs||120000,false);
   return new Promise(function(ok,ko){
    var cx=connexion(); if(!cx){ ko(new Error('Pas de connexion directe avec le logiciel.')); return; }
    pontEcouter(); var id=++PONT_N, msg={id:id,type:type};
@@ -56239,6 +56297,30 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
   if(!profil||!Array.isArray(profil.items)) return [];
   var idx={}; cat.forEach(function(c){ idx[c.cle]=1; });
   return profil.items.filter(function(i){ return !idx[i.cle]; });
+ }
+ /* ---------- nom du projet : celui de l'hôte et celui de la mission doivent être d'accord ---------- */
+ /* comparaison tolérante : casse, accents, espaces, tirets et ponctuation */
+ function nomProjetCle(s){ return key(s).replace(/[-–—_.,;:'’()\/\s]+/g,' ').trim(); }
+ /* aliases : [{revit,mission,nom}] (noms normalisés) ; rend {ok:true,nom,raison} s'il n'y a rien à demander, sinon {ok:false,options:{mission,revit}} */
+ function nomProjetDecision(nomHote,nomMission,aliases){
+  var h=clean(nomHote), m=clean(nomMission), kh=nomProjetCle(h), km=nomProjetCle(m);
+  if(kh&&km&&kh===km) return {ok:true,nom:m,raison:'identique'};
+  var al=(aliases||[]).filter(function(a){ return a&&a.revit===kh&&a.mission===km; })[0];
+  if(al&&clean(al.nom)) return {ok:true,nom:clean(al.nom),raison:'alias'};
+  return {ok:false,options:{mission:m,revit:h}};
+ }
+ function aliasAjouter(aliases,nomHote,nomMission,choisi){
+  var kh=nomProjetCle(nomHote), km=nomProjetCle(nomMission), out=(aliases||[]).filter(function(a){ return !(a.revit===kh&&a.mission===km); });
+  out.push({revit:kh,mission:km,nom:clean(choisi)}); return out;
+ }
+ /* ouvrages déjà importés dont le projet n'est pas celui de la mission : [{id,nom,projet}] ; tasks : ouvrages du projet, mission : {projet,ouvrages:[{taskId,hote}]} */
+ function orphelins(tasks,mission){
+  var out=[], p=clean(mission&&mission.projet); if(!p) return out;
+  ((mission&&mission.ouvrages)||[]).forEach(function(o){
+   if(!o.hote||!o.taskId) return; var t=(tasks||[]).filter(function(x){ return x.id===o.taskId; })[0]; if(!t) return;
+   var cur=(t.mbf&&t.mbf.projet)||''; if(cur!==p||t.missionId!==mission.id) out.push({id:t.id,nom:t.quoi,projet:cur,missionId:mission.id});
+  });
+  return out;
  }
  /* ---------- éléments : options, filtres ---------- */
  function compter(doc,champ){
@@ -56403,7 +56485,7 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
   });
   return {format:FORMAT_R,version:VERSION_R,source:{outil:'Bina',version_app:o.versionApp||''},date_export:o.date||new Date().toISOString(),projet:{nom:clean(o.projetNom)||'Projet'},lignes:lignes};
  }
- root.RevitEchange={enregistrerHote:enregistrerHote,hoteInfo:hoteInfo,hotesDetectes:hotesDetectes,hotesProposes:hotesProposes,pontDemander:pontDemander,FORMAT:FORMAT,VERSION:VERSION,FORMAT_R:FORMAT_R,VERSION_R:VERSION_R,MAXE:MAXE,PROFIL_DEFAUT:PROFIL_DEFAUT,RESULTATS:RESULTATS,clean:clean,key:key,num:num,fmtNum:fmtNum,fmtVal:fmtVal,check:check,read:read,caracsDe:caracsDe,catalogue:catalogue,groupes:groupes,profilCles:profilCles,profilFabrique:profilFabrique,profilAbsentes:profilAbsentes,options:options,filtrer:filtrer,typeOuvrage:typeOuvrage,plan:plan,fiche:fiche,prefill:prefill,uidRevit:uidRevit,resultatsOuvrage:resultatsOuvrage,resultatsCatalogue:resultatsCatalogue,ouvragesAvecResultats:ouvragesAvecResultats,verifierResultats:verifierResultats,exporterResultats:exporterResultats};
+ root.RevitEchange={nomProjetCle:nomProjetCle,nomProjetDecision:nomProjetDecision,aliasAjouter:aliasAjouter,orphelins:orphelins,rechercherHotes:rechercherHotes,pingPort:pingPort,PORT_MIN:PORT_MIN,PORT_MAX:PORT_MAX,enregistrerHote:enregistrerHote,hoteInfo:hoteInfo,hotesDetectes:hotesDetectes,hotesProposes:hotesProposes,pontDemander:pontDemander,FORMAT:FORMAT,VERSION:VERSION,FORMAT_R:FORMAT_R,VERSION_R:VERSION_R,MAXE:MAXE,PROFIL_DEFAUT:PROFIL_DEFAUT,RESULTATS:RESULTATS,clean:clean,key:key,num:num,fmtNum:fmtNum,fmtVal:fmtVal,check:check,read:read,caracsDe:caracsDe,catalogue:catalogue,groupes:groupes,profilCles:profilCles,profilFabrique:profilFabrique,profilAbsentes:profilAbsentes,options:options,filtrer:filtrer,typeOuvrage:typeOuvrage,plan:plan,fiche:fiche,prefill:prefill,uidRevit:uidRevit,resultatsOuvrage:resultatsOuvrage,resultatsCatalogue:resultatsCatalogue,ouvragesAvecResultats:ouvragesAvecResultats,verifierResultats:verifierResultats,exporterResultats:exporterResultats};
 })(typeof window!=='undefined'?window:this);
 </script>
 <style id="revitEchangeCss">
@@ -56431,13 +56513,16 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
 (function(){
  'use strict';
  var RE=window.RevitEchange, UI=window.dcV2&&window.dcV2.ui, X=window.DcExchange; if(!RE||!UI||!X) return;
- var esc=UI.esc, sec=UI.sec, btn=UI.btn, row=UI.row;
- var EN_={"Importer depuis {hote}":"Import from {hote}","Renvoyer le dimensionnement à {hote}":"Send the sizing back to {hote}","Importer depuis un logiciel":"Import from a software","Renvoyer le dimensionnement":"Send the sizing back","Importé de {hote}":"Imported from {hote}","Choisir le logiciel":"Choose the software","Plusieurs logiciels sont ouverts. Choisissez celui d’où importer.":"Several programs are open. Choose the one to import from.","Les vues courantes de {hote}":"Current views of {hote}","Vues":"Views","Paramètres":"Parameters","Ouvrages":"Work items","Import":"Import","Cochez les vues dont vous voulez importer les ouvrages.":"Tick the views whose work items you want to import.","Vues ouvertes":"Open views","Autres vues du projet":"Other views of the project","Lecture de la liste des vues dans {hote}…":"Reading the list of views in {hote}…","Lecture des ouvrages des vues dans {hote}…":"Reading the work items of the views in {hote}…","Pas de connexion directe avec {hote} : utilisez le fichier écrit par le plugin (bouton « Lire la vue pour Bina »). Ouvrez Bina depuis {hote} pour éviter cette étape.":"No direct link with {hote}: use the file written by the plugin (« Lire la vue pour Bina » button). Open Bina from {hote} to skip this step.","Choisir un fichier":"Choose a file","Exemple":"Example","Actualiser la liste":"Refresh the list","Valider":"Validate","Aucune vue ne correspond.":"No view matches.","Lecture impossible : voici pourquoi.":"Cannot read: here is why.","À savoir":"Good to know","Aucun problème trouvé.":"No problem found.","Lu":"Read","élément(s)":"element(s)","catégorie(s)":"category(ies)","caractéristique(s)":"characteristic(s)","Paramètres présents dans les ouvrages de ces vues":"Parameters present in the work items of these views","Chercher un paramètre":"Search a parameter","Chercher un ouvrage":"Search a work item","Tout cocher":"Tick all","Tout décocher":"Untick all","Profil par défaut":"Default profile","Précédent":"Back","coché(es) sur":"ticked out of","Votre choix est enregistré : il sera réutilisé à la prochaine importation. Vous pouvez le modifier ici.":"Your choice is saved: it will be reused next time. You can change it here.","Ce paramètre du profil enregistré n’existe pas dans ces vues":"This parameter of the saved profile does not exist in these views","Profil enregistré":"Saved profile","éléments":"elements","Filtrer par catégorie":"Filter by category","Filtrer par niveau":"Filter by level","Filtrer par bâtiment":"Filter by building","(sans niveau)":"(no level)","(sans bâtiment)":"(no building)","Aucun filtre : tous les ouvrages sont montrés. Cochez pour restreindre.":"No filter: all work items are shown. Tick to narrow down.","affichés":"shown","au total":"in total","Seuls les premiers ouvrages sont montrés : affinez la recherche ou les filtres. « Tout cocher » vaut pour tous les ouvrages filtrés.":"Only the first work items are shown: refine the search or filters. « Tick all » applies to all filtered work items.","Rien ne correspond.":"Nothing matches.","Choisir les ouvrages à importer":"Choose the work items to import","Voici ce qui est à valider":"Here is what needs your validation","Rien n’est écrit avant « J’accepte ».":"Nothing is written before « I accept ».","nouveau(x) ouvrage(s)":"new work item(s)","mis à jour":"updated","inchangé(s)":"unchanged","paramètre(s) retenu(s)":"parameter(s) kept","Nouveaux ouvrages":"New work items","Ouvrages mis à jour : ce qui change":"Updated work items: what changes","Ouvrages inchangés":"Unchanged work items","était":"was","devient":"becomes","ajouté":"added","retiré":"removed","Les ouvrages déjà calculés gardent leurs données de calcul ; seuls les paramètres venus de {hote} sont mis à jour. Un même élément n’est jamais créé deux fois.":"Work items already calculated keep their calculation data; only the parameters coming from {hote} are updated. The same element is never created twice.","Les fiches de calcul des nouveaux ouvrages reprennent la largeur, la hauteur, la longueur ou l’épaisseur lues dans {hote}, si vous les avez choisies.":"The calculation sheets of new work items reuse the width, height, length or thickness read from {hote}, if you chose them.","Aucun paramètre n’est coché : rien à importer.":"No parameter is ticked: nothing to import.","Aucun ouvrage n’est coché : rien à importer.":"No work item is ticked: nothing to import.","J’accepte":"I accept","Je modifie":"I change","Annuler":"Cancel","Importé":"Imported","ouvrage(s) créé(s)":"work item(s) created","ouvrage(s) mis à jour":"work item(s) updated","Terminer":"Done","Retour":"Back","Importation impossible ici : l’application n’est pas prête.":"Cannot import here: the application is not ready.","Rien à importer.":"Nothing to import.","sans type d’ouvrage connu : à choisir dans la fiche.":"without a known work type: to choose in the sheet.","Fichier trop gros (plus de 60 Mo).":"File too big (over 60 MB).","Lecture du fichier impossible.":"Cannot read the file.","Choisir les résultats à renvoyer":"Choose the results to send back","Résultats à renvoyer":"Results to send back","Ouvrages choisis dans la mission":"Work items selected in the mission","Voici ce qui sera envoyé à {hote}":"Here is what will be sent to {hote}","valeur(s) sur":"value(s) on","ouvrage(s)":"work item(s)","valeur(s)":"value(s)","Paramètres créés dans {hote} : seulement des paramètres réservés qui commencent par Bina_. Les paramètres d’origine de {hote} ne sont jamais modifiés.":"Parameters created in {hote}: only reserved parameters starting with Bina_. {hote}’s original parameters are never modified.","Envoyer à {hote}":"Send to {hote}","Produire un fichier à la place":"Produce a file instead","Confirmez dans {hote} : une fenêtre y montre tout ce qui sera écrit.":"Confirm in {hote}: a window there shows everything that will be written.","Envoyé à {hote}":"Sent to {hote}","Annulé dans {hote} : rien n’a été écrit.":"Cancelled in {hote}: nothing was written.","valeur(s) écrite(s) sur":"value(s) written on","élément(s) (un seul Ctrl+Z annule tout)":"element(s) (a single Ctrl+Z undoes everything)","non écrit(s) :":"not written:","Fichier produit":"File produced","Dans {hote} : onglet Bina, bouton « Appliquer un fichier de résultats », puis choisissez ce fichier. {hote} montre la liste de ce qui sera écrit et demande confirmation. Un seul Ctrl+Z annule tout.":"In {hote}: Bina tab, « Appliquer un fichier de résultats » button, then choose this file. {hote} shows the list of what will be written and asks for confirmation. A single Ctrl+Z undoes everything.","Rien à renvoyer : cochez au moins un résultat.":"Nothing to send: tick at least one result.","Aucun ouvrage sélectionné : cochez d’abord des ouvrages dans la liste de la mission.":"No work item selected: tick work items in the mission list first.","Le fichier n’a pas pu être produit :":"The file could not be produced:","L’envoi a échoué :":"Sending failed:","Cet écran n’est pas encore disponible en arabe.":"This screen is not yet available in Arabic.","Mission introuvable.":"Mission not found.","Un fichier de ce type contient tout le modèle : il reste sur votre appareil.":"A file of this type holds the whole model: it stays on your device.","Projet":"Project","Bâtiment":"Building","Niveau":"Level","Catégorie":"Category","Famille":"Family","Type":"Type","Nom":"Name","Identifiant Revit":"Revit identifier","Identité":"Identity","Poutre : armatures inférieures (maximum des travées)":"Beam: bottom reinforcement (maximum of the spans)","Poutre : armatures supérieures (maximum des appuis)":"Beam: top reinforcement (maximum of the supports)","Poteau : armatures nécessaires":"Column: required reinforcement","Poteau : armatures retenues":"Column: reinforcement provided","Poteau : élancement":"Column: slenderness","Dalle : armatures en travée, sens x":"Slab: span reinforcement, x direction","Dalle : armatures en travée, sens y":"Slab: span reinforcement, y direction","Dalle : armatures sur appui":"Slab: support reinforcement","Semelle : largeur A":"Footing: width A","Semelle : longueur B":"Footing: length B","Semelle : hauteur":"Footing: height","Semelle : armatures sens x":"Footing: reinforcement x direction","Semelle : armatures sens y":"Footing: reinforcement y direction","ex.":"e.g.","autres":"others","Oui":"Yes","Non":"No","bâtiment(s)":"building(s)","niveau(x)":"level(s)","Sélectionner cet ouvrage pour le renvoi":"Select this work item to send back","plan":"plan","coupe":"section","elevation":"elevation","3d":"3D","autre":"other","type":"type","nomenclature":"schedule"};
+ var esc=UI.esc, sec=UI.sec, row=UI.row;
+ /* le nom du logiciel ({hote}) est remplacé AVANT de passer le texte au composant commun */
+ var btn=function(ic,label,act,o){ return UI.btn(ic,T(label),act,o); };
+ var EN_={"Quel est le vrai nom du projet ?":"What is the real name of the project?","Le projet lu dans {hote} et celui de la mission n’ont pas le même nom. Choisissez le vrai nom : les ouvrages importés porteront ce nom, et la mission aussi.":"The project read from {hote} and the mission’s project do not have the same name. Choose the real name: imported work items and the mission will carry it.","Le nom de la mission":"The mission’s name","Le nom de {hote}":"{hote}’s name","Un autre nom":"Another name","par défaut":"default","Nom du projet":"Project name","L’autre nom est retenu pour les prochains imports : la question ne revient pas pour la même paire de noms.":"The chosen name is remembered for the next imports: the question does not come back for the same pair of names.","Écrivez le nom du projet.":"Write the project name.","ouvrage(s) déjà importé(s) seront rattachés au projet":"already imported work item(s) will be attached to the project","ouvrage(s) rattaché(s) au projet":"work item(s) attached to the project","Rattacher les ouvrages importés à ce projet":"Attach the imported work items to this project","Ces ouvrages viennent de {hote} sous un autre nom de projet. Ils seront rattachés au projet ci-dessus et à la mission.":"These work items come from {hote} under another project name. They will be attached to the project above and to the mission.","Projet actuel":"Current project","Rien n’est changé avant « J’accepte ».":"Nothing changes before « I accept ».","ouvrage(s) existent sous un autre nom de projet":"work item(s) exist under another project name","Les rattacher":"Attach them","Recherche de {hote} en cours…":"Looking for {hote}…","{hote} n’est pas détecté. Vérifiez que {hote} est ouvert avec le plugin Bina, puis cliquez sur Rechercher {hote}.":"{hote} was not found. Check that {hote} is open with the Bina plugin, then click Look for {hote}.","Rechercher {hote}":"Look for {hote}","Pourquoi ?":"Why?","Plus d’options":"More options","Utiliser un fichier":"Use a file","{hote} est connecté : voici vos vues ouvertes.":"{hote} is connected: here are your open views.","Vous utilisez un fichier écrit par le plugin Bina (bouton « Lire la vue pour Bina » dans {hote}).":"You are using a file written by the Bina plugin (« Lire la vue pour Bina » button in {hote}).","Plusieurs logiciels sont connectés. Choisissez celui d’où importer.":"Several programs are connected. Choose the one to import from.","{hote} n’est peut-être pas ouvert, ou le plugin Bina n’est pas installé. Le service de connexion du plugin est peut-être arrêté : dans {hote}, le bouton « État de la connexion Bina » le dit. Un pare-feu ou un antivirus peut aussi le bloquer, ou le navigateur a refusé l’accès à cet ordinateur.":"{hote} may not be open, or the Bina plugin is not installed. The plugin’s connection service may be stopped: in {hote}, the « État de la connexion Bina » button tells. A firewall or antivirus may also block it, or the browser refused access to this computer.","{hote} répond, mais n’accepte pas l’adresse de cette application. Ajoutez-la dans le fichier de réglage du plugin (le bouton « État de la connexion Bina » montre où).":"{hote} answers but does not accept this application’s address. Add it to the plugin settings file (the « État de la connexion Bina » button shows where).","Le plugin Bina installé dans {hote} est trop ancien pour cette application : mettez-le à jour.":"The Bina plugin installed in {hote} is too old for this application: update it.","Importer depuis {hote}":"Import from {hote}","Renvoyer le dimensionnement à {hote}":"Send the sizing back to {hote}","Importer depuis un logiciel":"Import from a software","Renvoyer le dimensionnement":"Send the sizing back","Importé de {hote}":"Imported from {hote}","Choisir le logiciel":"Choose the software","Les vues courantes de {hote}":"Current views of {hote}","Vues":"Views","Paramètres":"Parameters","Ouvrages":"Work items","Import":"Import","Cochez les vues dont vous voulez importer les ouvrages.":"Tick the views whose work items you want to import.","Vues ouvertes":"Open views","Autres vues du projet":"Other views of the project","Lecture de la liste des vues dans {hote}…":"Reading the list of views in {hote}…","Lecture des ouvrages des vues dans {hote}…":"Reading the work items of the views in {hote}…","Pas de connexion directe avec {hote} : utilisez le fichier écrit par le plugin (bouton « Lire la vue pour Bina »). Ouvrez Bina depuis {hote} pour éviter cette étape.":"No direct link with {hote}: use the file written by the plugin (« Lire la vue pour Bina » button). Open Bina from {hote} to skip this step.","Choisir un fichier":"Choose a file","Exemple":"Example","Actualiser la liste":"Refresh the list","Valider":"Validate","Aucune vue ne correspond.":"No view matches.","Lecture impossible : voici pourquoi.":"Cannot read: here is why.","À savoir":"Good to know","Aucun problème trouvé.":"No problem found.","Lu":"Read","élément(s)":"element(s)","catégorie(s)":"category(ies)","caractéristique(s)":"characteristic(s)","Paramètres présents dans les ouvrages de ces vues":"Parameters present in the work items of these views","Chercher un paramètre":"Search a parameter","Chercher un ouvrage":"Search a work item","Tout cocher":"Tick all","Tout décocher":"Untick all","Profil par défaut":"Default profile","Précédent":"Back","coché(es) sur":"ticked out of","Votre choix est enregistré : il sera réutilisé à la prochaine importation. Vous pouvez le modifier ici.":"Your choice is saved: it will be reused next time. You can change it here.","Ce paramètre du profil enregistré n’existe pas dans ces vues":"This parameter of the saved profile does not exist in these views","Profil enregistré":"Saved profile","éléments":"elements","Filtrer par catégorie":"Filter by category","Filtrer par niveau":"Filter by level","Filtrer par bâtiment":"Filter by building","(sans niveau)":"(no level)","(sans bâtiment)":"(no building)","Aucun filtre : tous les ouvrages sont montrés. Cochez pour restreindre.":"No filter: all work items are shown. Tick to narrow down.","affichés":"shown","au total":"in total","Seuls les premiers ouvrages sont montrés : affinez la recherche ou les filtres. « Tout cocher » vaut pour tous les ouvrages filtrés.":"Only the first work items are shown: refine the search or filters. « Tick all » applies to all filtered work items.","Rien ne correspond.":"Nothing matches.","Choisir les ouvrages à importer":"Choose the work items to import","Voici ce qui est à valider":"Here is what needs your validation","Rien n’est écrit avant « J’accepte ».":"Nothing is written before « I accept ».","nouveau(x) ouvrage(s)":"new work item(s)","mis à jour":"updated","inchangé(s)":"unchanged","paramètre(s) retenu(s)":"parameter(s) kept","Nouveaux ouvrages":"New work items","Ouvrages mis à jour : ce qui change":"Updated work items: what changes","Ouvrages inchangés":"Unchanged work items","était":"was","devient":"becomes","ajouté":"added","retiré":"removed","Les ouvrages déjà calculés gardent leurs données de calcul ; seuls les paramètres venus de {hote} sont mis à jour. Un même élément n’est jamais créé deux fois.":"Work items already calculated keep their calculation data; only the parameters coming from {hote} are updated. The same element is never created twice.","Les fiches de calcul des nouveaux ouvrages reprennent la largeur, la hauteur, la longueur ou l’épaisseur lues dans {hote}, si vous les avez choisies.":"The calculation sheets of new work items reuse the width, height, length or thickness read from {hote}, if you chose them.","Aucun paramètre n’est coché : rien à importer.":"No parameter is ticked: nothing to import.","Aucun ouvrage n’est coché : rien à importer.":"No work item is ticked: nothing to import.","J’accepte":"I accept","Je modifie":"I change","Annuler":"Cancel","Importé":"Imported","ouvrage(s) créé(s)":"work item(s) created","ouvrage(s) mis à jour":"work item(s) updated","Terminer":"Done","Retour":"Back","Importation impossible ici : l’application n’est pas prête.":"Cannot import here: the application is not ready.","Rien à importer.":"Nothing to import.","sans type d’ouvrage connu : à choisir dans la fiche.":"without a known work type: to choose in the sheet.","Fichier trop gros (plus de 60 Mo).":"File too big (over 60 MB).","Lecture du fichier impossible.":"Cannot read the file.","Choisir les résultats à renvoyer":"Choose the results to send back","Résultats à renvoyer":"Results to send back","Ouvrages choisis dans la mission":"Work items selected in the mission","Voici ce qui sera envoyé à {hote}":"Here is what will be sent to {hote}","valeur(s) sur":"value(s) on","ouvrage(s)":"work item(s)","valeur(s)":"value(s)","Paramètres créés dans {hote} : seulement des paramètres réservés qui commencent par Bina_. Les paramètres d’origine de {hote} ne sont jamais modifiés.":"Parameters created in {hote}: only reserved parameters starting with Bina_. {hote}’s original parameters are never modified.","Envoyer à {hote}":"Send to {hote}","Produire un fichier à la place":"Produce a file instead","Confirmez dans {hote} : une fenêtre y montre tout ce qui sera écrit.":"Confirm in {hote}: a window there shows everything that will be written.","Envoyé à {hote}":"Sent to {hote}","Annulé dans {hote} : rien n’a été écrit.":"Cancelled in {hote}: nothing was written.","valeur(s) écrite(s) sur":"value(s) written on","élément(s) (un seul Ctrl+Z annule tout)":"element(s) (a single Ctrl+Z undoes everything)","non écrit(s) :":"not written:","Fichier produit":"File produced","Dans {hote} : onglet Bina, bouton « Appliquer un fichier de résultats », puis choisissez ce fichier. {hote} montre la liste de ce qui sera écrit et demande confirmation. Un seul Ctrl+Z annule tout.":"In {hote}: Bina tab, « Appliquer un fichier de résultats » button, then choose this file. {hote} shows the list of what will be written and asks for confirmation. A single Ctrl+Z undoes everything.","Rien à renvoyer : cochez au moins un résultat.":"Nothing to send: tick at least one result.","Aucun ouvrage sélectionné : cochez d’abord des ouvrages dans la liste de la mission.":"No work item selected: tick work items in the mission list first.","Le fichier n’a pas pu être produit :":"The file could not be produced:","L’envoi a échoué :":"Sending failed:","Cet écran n’est pas encore disponible en arabe.":"This screen is not yet available in Arabic.","Mission introuvable.":"Mission not found.","Un fichier de ce type contient tout le modèle : il reste sur votre appareil.":"A file of this type holds the whole model: it stays on your device.","Projet":"Project","Bâtiment":"Building","Niveau":"Level","Catégorie":"Category","Famille":"Family","Type":"Type","Nom":"Name","Identifiant Revit":"Revit identifier","Identité":"Identity","Poutre : armatures inférieures (maximum des travées)":"Beam: bottom reinforcement (maximum of the spans)","Poutre : armatures supérieures (maximum des appuis)":"Beam: top reinforcement (maximum of the supports)","Poteau : armatures nécessaires":"Column: required reinforcement","Poteau : armatures retenues":"Column: reinforcement provided","Poteau : élancement":"Column: slenderness","Dalle : armatures en travée, sens x":"Slab: span reinforcement, x direction","Dalle : armatures en travée, sens y":"Slab: span reinforcement, y direction","Dalle : armatures sur appui":"Slab: support reinforcement","Semelle : largeur A":"Footing: width A","Semelle : longueur B":"Footing: length B","Semelle : hauteur":"Footing: height","Semelle : armatures sens x":"Footing: reinforcement x direction","Semelle : armatures sens y":"Footing: reinforcement y direction","ex.":"e.g.","autres":"others","Oui":"Yes","Non":"No","bâtiment(s)":"building(s)","niveau(x)":"level(s)","Sélectionner cet ouvrage pour le renvoi":"Select this work item to send back","plan":"plan","coupe":"section","elevation":"elevation","3d":"3D","autre":"other","type":"type","nomenclature":"schedule"};
  var T0=function(s){ try{ if(window.dimLang&&window.dimLang()==='en'&&EN_[s]) return EN_[s]; return window.dimT?window.dimT(s):s; }catch(_){ return s; } };
  var AFF_MAX=300, MAXO=60e6;
- var HS=window.__hoteEchangeState=window.__hoteEchangeState||{mode:'import',missionId:'',hote:null,hotes:[],etape:1,pont:false,vues:null,vuesSel:new Set(),vuesErr:'',occupe:false,doc:null,verdict:null,cat:[],cles:new Set(),sel:new Set(),q1:'',q2:'',fCat:new Set(),fNiv:new Set(),fBat:new Set(),msg:'',msgKo:false,rapport:null,rv:{choix:new Set(),ouv:new Set(),etape:'choix',msg:'',fichier:null,envoi:false}};
+ var HS=window.__hoteEchangeState=window.__hoteEchangeState||{projetNom:'',nomAQuestionner:false,nomChoix:'mission',nomAutre:'',rat:null,recherche:'idle',raisons:[],modeFichier:false,mode:'import',missionId:'',hote:null,hotes:[],etape:1,pont:false,vues:null,vuesSel:new Set(),vuesErr:'',occupe:false,doc:null,verdict:null,cat:[],cles:new Set(),sel:new Set(),q1:'',q2:'',fCat:new Set(),fNiv:new Set(),fBat:new Set(),msg:'',msgKo:false,rapport:null,rv:{choix:new Set(),ouv:new Set(),etape:'choix',msg:'',fichier:null,envoi:false}};
  var SELMISSION={};
- function nomHote(){ return HS.hote?HS.hote.nom:'Revit'; }
+ function hoteCourant(){ return HS.hote||RE.hotesProposes()[0]; }
+ function nomHote(){ return hoteCourant().nom; }
  var T=function(s){ return String(T0(s)).split('{hote}').join(nomHote()); };
  function racine(){ var mb=document.getElementById('modalBody'); return mb&&mb.querySelector('.rvRoot'); }
  function appState(){ try{ return (typeof state!=='undefined')?state:window.state; }catch(_){ return window.state; } }
@@ -56454,13 +56539,13 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
  function titreGroupe(g){ return g.portee==='identite'?T('Identité'):(g.titre||'—'); }
  function etiquettePortee(p){ return p==='type'?'type':(p==='nomenclature'?'nomenclature':''); }
  /* ---------- profil et choix enregistrés, par logiciel ---------- */
- function profil(){ var S=appState()||{}; var p=S.hoteProfils&&S.hoteProfils[HS.hote.id]; return p||(HS.hote.id==='revit'?S.revitProfil:null)||null; }
- function profilSauver(){ var S=appState(); if(!S) return; S.hoteProfils=S.hoteProfils||{}; S.hoteProfils[HS.hote.id]=RE.profilFabrique(Array.from(HS.cles),HS.cat); if(HS.hote.id==='revit') S.revitProfil=S.hoteProfils.revit; try{ persist(); }catch(_){ } }
- function choixResultats(){ var S=appState()||{}; var c=S.hoteResultatsChoix&&S.hoteResultatsChoix[HS.hote.id]; return Array.isArray(c)?c:(HS.hote.id==='revit'&&Array.isArray(S.revitResultatsChoix)?S.revitResultatsChoix:null); }
- function choixResultatsSauver(a){ var S=appState(); if(!S) return; S.hoteResultatsChoix=S.hoteResultatsChoix||{}; S.hoteResultatsChoix[HS.hote.id]=a; if(HS.hote.id==='revit') S.revitResultatsChoix=a; try{ persist(); }catch(_){ } }
+ function profil(){ var S=appState()||{}; var p=S.hoteProfils&&S.hoteProfils[hoteCourant().id]; return p||(hoteCourant().id==='revit'?S.revitProfil:null)||null; }
+ function profilSauver(){ var S=appState(); if(!S) return; S.hoteProfils=S.hoteProfils||{}; S.hoteProfils[hoteCourant().id]=RE.profilFabrique(Array.from(HS.cles),HS.cat); if(hoteCourant().id==='revit') S.revitProfil=S.hoteProfils.revit; try{ persist(); }catch(_){ } }
+ function choixResultats(){ var S=appState()||{}; var c=S.hoteResultatsChoix&&S.hoteResultatsChoix[hoteCourant().id]; return Array.isArray(c)?c:(hoteCourant().id==='revit'&&Array.isArray(S.revitResultatsChoix)?S.revitResultatsChoix:null); }
+ function choixResultatsSauver(a){ var S=appState(); if(!S) return; S.hoteResultatsChoix=S.hoteResultatsChoix||{}; S.hoteResultatsChoix[hoteCourant().id]=a; if(hoteCourant().id==='revit') S.revitResultatsChoix=a; try{ persist(); }catch(_){ } }
  /* ---------- étape 0 : choix du logiciel (seulement s'il y en a plusieurs) ---------- */
  function etape0(){
-  return entete('Choisir le logiciel','retourMission')+note('Plusieurs logiciels sont ouverts. Choisissez celui d’où importer.')+row(HS.hotes.slice(0,3).map(function(h){ return btn('plug',h.nom,'rv_hote',{attr:'data-id="'+esc(h.id)+'"'}); }));
+  return entete('Choisir le logiciel','retourMission')+etapes(1)+note('Plusieurs logiciels sont connectés. Choisissez celui d’où importer.')+row(HS.hotes.slice(0,9).map(function(h){ return btn('plug',h.libelle||h.nom,'rv_hote',{attr:'data-id="'+esc(h.cle)+'"'}); }))+row([btn('sync','Rechercher {hote}','rv_chercher')],true);
  }
  /* ---------- étape 1 : vues ---------- */
  function libType(t){ return T(t||'autre'); }
@@ -56468,24 +56553,40 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
   var det=[libType(v.type),v.niveau].filter(Boolean).join(' · ');
   return '<label class="rvRow"><input type="checkbox" class="rvCk" data-rv-v="'+esc(v.id)+'"'+(HS.vuesSel.has(v.id)?' checked':'')+'><span class="rvTx"><b>'+esc(v.nom)+'</b><small>'+esc(det)+'</small></span></label>';
  }
+ var RAISONS={absent:'{hote} n’est peut-être pas ouvert, ou le plugin Bina n’est pas installé. Le service de connexion du plugin est peut-être arrêté : dans {hote}, le bouton « État de la connexion Bina » le dit. Un pare-feu ou un antivirus peut aussi le bloquer, ou le navigateur a refusé l’accès à cet ordinateur.',origine:'{hote} répond, mais n’accepte pas l’adresse de cette application. Ajoutez-la dans le fichier de réglage du plugin (le bouton « État de la connexion Bina » montre où).',ancien:'Le plugin Bina installé dans {hote} est trop ancien pour cette application : mettez-le à jour.'};
+ function pourquoiHtml(){
+  var L=(HS.raisons&&HS.raisons.length?HS.raisons:['absent']).map(function(c){ return '<li>'+esc(T(RAISONS[c]||RAISONS.absent))+'</li>'; }).join('');
+  return sec('rv.pourquoi','Pourquoi ?','<ul class="dcUl">'+L+'</ul>',{gen:true});
+ }
+ function plusHtml(){
+  return sec('rv.plus','Plus d’options',row([btn('upload','Utiliser un fichier','rv_choisir'),btn('book','Exemple','rv_exemple')])+'<input type="file" accept=".json,application/json" hidden data-rv-file="elements">',{gen:true});
+ }
  function etape1(){
   var h=entete(T('Les vues courantes de {hote}'),'retourMission')+etapes(1);
-  if(HS.pont){
-   h+=note('Cochez les vues dont vous voulez importer les ouvrages.');
-   if(HS.occupe) return h+'<p class="dcNote" role="status">'+T(HS.vues?'Lecture des ouvrages des vues dans {hote}…':'Lecture de la liste des vues dans {hote}…')+'</p><progress class="dcProg" aria-label="'+esc(T('Lecture des ouvrages des vues dans {hote}…'))+'"></progress>';
-   if(HS.vuesErr) h+='<p class="dcErr" role="alert">'+esc(HS.vuesErr)+'</p>';
-   var V=HS.vues||[], ouv=V.filter(function(v){ return v.ouverte; }), aut=V.filter(function(v){ return !v.ouverte; });
-   h+=sec('rv.vo','Vues ouvertes',ouv.length?ouv.map(ligneVue).join(''):'<p class="dcNote">'+T('Aucune vue ne correspond.')+'</p>');
-   if(aut.length) h+=sec('rv.va','Autres vues du projet',aut.map(ligneVue).join(''),{gen:true});
-   h+=row([btn('check','Tout cocher','rv_v_tout'),btn('close','Tout décocher','rv_v_rien'),btn('sync','Actualiser la liste','rv_v_maj')]);
-   h+=row([btn('check','Valider','rv_vers2',{primary:1,disabled:!HS.vuesSel.size||HS.occupe})],true);
+  if(HS.modeFichier){
+   h+=note('Vous utilisez un fichier écrit par le plugin Bina (bouton « Lire la vue pour Bina » dans {hote}).');
+   h+=row([btn('upload','Choisir un fichier','rv_choisir'),btn('book','Exemple','rv_exemple'),btn('sync','Rechercher {hote}','rv_chercher')])+'<input type="file" accept=".json,application/json" hidden data-rv-file="elements">'+msgHtml();
+   if(HS.verdict&&!HS.verdict.ok) h+=verdictHtml();
+   if(HS.doc){ h+=resume()+(HS.vues&&HS.vues.length?HS.vues.map(ligneVue).join(''):'')+(HS.verdict&&HS.verdict.avertissements.length?verdictHtml():''); }
+   h+=row([btn('check','Valider','rv_vers2',{primary:1,disabled:!HS.doc||!HS.vuesSel.size})],true);
    return h;
   }
-  h+=note('Pas de connexion directe avec {hote} : utilisez le fichier écrit par le plugin (bouton « Lire la vue pour Bina »). Ouvrez Bina depuis {hote} pour éviter cette étape.');
-  h+=row([btn('upload','Choisir un fichier','rv_choisir'),btn('book','Exemple','rv_exemple')])+'<input type="file" accept=".json,application/json" hidden data-rv-file="elements">'+msgHtml();
-  if(HS.verdict&&!HS.verdict.ok) h+=verdictHtml();
-  if(HS.doc){ h+=resume()+(HS.vues&&HS.vues.length?HS.vues.map(ligneVue).join(''):'')+(HS.verdict&&HS.verdict.avertissements.length?verdictHtml():''); }
-  h+=row([btn('check','Valider','rv_vers2',{primary:1,disabled:!HS.doc||!HS.vuesSel.size})],true);
+  if(HS.recherche==='cours'&&!HS.hote) return h+'<p class="dcNote" role="status">'+T('Recherche de {hote} en cours…')+'</p><progress class="dcProg" aria-label="'+esc(T('Recherche de {hote} en cours…'))+'"></progress>';
+  if(!HS.hote){
+   h+='<p class="dcErr" role="alert">'+T('{hote} n’est pas détecté. Vérifiez que {hote} est ouvert avec le plugin Bina, puis cliquez sur Rechercher {hote}.')+'</p>';
+   h+=row([btn('sync','Rechercher {hote}','rv_chercher',{big:1,primary:1})],true)+pourquoiHtml()+plusHtml()+msgHtml();
+   if(HS.verdict&&!HS.verdict.ok) h+=verdictHtml();
+   return h;
+  }
+  h+='<p class="dcNote dcInfo" role="status">'+T('{hote} est connecté : voici vos vues ouvertes.')+(HS.hote.document?' <b>'+esc(HS.hote.document)+'</b>':'')+'</p>';
+  if(HS.occupe) return h+'<p class="dcNote" role="status">'+T(HS.vues?'Lecture des ouvrages des vues dans {hote}…':'Lecture de la liste des vues dans {hote}…')+'</p><progress class="dcProg" aria-label="'+esc(T('Lecture des ouvrages des vues dans {hote}…'))+'"></progress>';
+  h+=note('Cochez les vues dont vous voulez importer les ouvrages.');
+  if(HS.vuesErr) h+='<p class="dcErr" role="alert">'+esc(HS.vuesErr)+'</p>';
+  var V=HS.vues||[], ouv=V.filter(function(v){ return v.ouverte; }), aut=V.filter(function(v){ return !v.ouverte; });
+  h+=sec('rv.vo','Vues ouvertes',ouv.length?ouv.map(ligneVue).join(''):'<p class="dcNote">'+T('Aucune vue ne correspond.')+'</p>');
+  if(aut.length) h+=sec('rv.va','Autres vues du projet',aut.map(ligneVue).join(''),{gen:true});
+  h+=row([btn('check','Tout cocher','rv_v_tout'),btn('close','Tout décocher','rv_v_rien'),btn('sync','Actualiser la liste','rv_v_maj')]);
+  h+=row([btn('check','Valider','rv_vers2',{primary:1,disabled:!HS.vuesSel.size||HS.occupe})],true);
   return h;
  }
  function verdictHtml(){
@@ -56560,7 +56661,38 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
   var out=[]; ouvrages().forEach(function(t){ var u=RE.uidRevit(t); if(u) out.push({id:t.id,nom:t.quoi,uid:u,caracs:(t.revitV1&&t.revitV1.caracs)||[]}); });
   return out;
  }
- function monPlan(){ return RE.plan(HS.doc,Array.from(HS.cles),Array.from(HS.sel),existants(),{nomsPris:ouvrages().map(function(t){ return t.quoi; })}); }
+ function monPlan(){
+  var p=RE.plan(HS.doc,Array.from(HS.cles),Array.from(HS.sel),existants(),{nomsPris:ouvrages().map(function(t){ return t.quoi; })});
+  p.lignes.forEach(function(l){ l.rattache=false; if(!l.existantId||!HS.projetNom) return; var t=ouvrages().find(function(x){ return x.id===l.existantId; }); if(!t) return; l.projetAvant=(t.mbf&&t.mbf.projet)||''; l.rattache=(l.projetAvant!==HS.projetNom||t.missionId!==HS.missionId); });
+  return p;
+ }
+ /* nom du projet : accord entre l'hôte et la mission ; question seulement s'il y a conflit */
+ function decisionNom(){
+  var S=appState()||{}, m=mission();
+  return RE.nomProjetDecision(HS.doc.projet.nom,m&&m.projet,S.projetAlias);
+ }
+ function preparerNom(){
+  var d=decisionNom();
+  if(d.ok){ HS.projetNom=d.nom; HS.nomAQuestionner=false; return; }
+  HS.projetNom=''; HS.nomAQuestionner=true; HS.nomAutre=''; HS.nomChoix=d.options.mission?'mission':(d.options.revit?'revit':'autre');
+ }
+ function ecranNom(){
+  var d=decisionNom(), o=d.options||{mission:'',revit:''}, c=HS.nomChoix;
+  var r=function(v,lab,sous){ return '<label class="rvRow"><input type="radio" class="rvCk" name="rvnom" data-rv-nom="'+v+'"'+(c===v?' checked':'')+'><span class="rvTx"><b>'+esc(lab)+'</b>'+(sous?'<small>'+esc(sous)+'</small>':'')+'</span></label>'; };
+  var h=entete('Quel est le vrai nom du projet ?','vers3')+etapes(4)+note('Le projet lu dans {hote} et celui de la mission n’ont pas le même nom. Choisissez le vrai nom : les ouvrages importés porteront ce nom, et la mission aussi.');
+  if(o.mission) h+=r('mission',T('Le nom de la mission')+' : '+o.mission,T('par défaut'));
+  if(o.revit) h+=r('revit',T('Le nom de {hote}')+' : '+o.revit,'');
+  h+=r('autre',T('Un autre nom'),'')+'<div class="dcFld"><input type="text" class="dcIn" data-rv-nomautre maxlength="120" value="'+esc(HS.nomAutre)+'" placeholder="'+esc(T('Nom du projet'))+'" aria-label="'+esc(T('Nom du projet'))+'"'+(c==='autre'?'':' disabled')+'></div>';
+  h+=note('L’autre nom est retenu pour les prochains imports : la question ne revient pas pour la même paire de noms.');
+  h+=msgHtml();
+  return h+row([btn('left','Précédent','rv_vers3'),btn('check','Valider','rv_nom_ok',{primary:1})]);
+ }
+ function validerNom(){
+  var d=decisionNom(), o=d.options||{}, c=HS.nomChoix, nom=c==='mission'?o.mission:(c==='revit'?o.revit:RE.clean(HS.nomAutre));
+  if(!nom){ HS.msg=T('Écrivez le nom du projet.'); HS.msgKo=true; return false; }
+  var S=appState(), m=mission(); if(S){ S.projetAlias=RE.aliasAjouter(S.projetAlias,HS.doc.projet.nom,m&&m.projet,nom); try{ persist(); }catch(_){ } }
+  HS.projetNom=nom; HS.nomAQuestionner=false; HS.msg=''; HS.msgKo=false; return true;
+ }
  function ligneP(L,avecDiff){
   var det=[L.categorie,L.niveau,L.batiment].filter(Boolean).join(' · ');
   var h='<li><b>'+esc(L.nom)+'</b> <span class="dcLvl">· '+esc(det)+'</span>';
@@ -56569,8 +56701,8 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
  }
  function listeP(arr,avecDiff){ return '<ul class="dcUl">'+arr.slice(0,200).map(function(L){ return ligneP(L,avecDiff); }).join('')+(arr.length>200?'<li class="dcNote">… '+(arr.length-200)+' '+T('autres')+'</li>':'')+'</ul>'; }
  function etape4(){
-  var p=monPlan(), N=p.lignes.filter(function(l){ return l.statut==='nouveau'; }), M=p.lignes.filter(function(l){ return l.statut==='maj'; }), I=p.lignes.filter(function(l){ return l.statut==='inchange'; });
-  var h=entete('Voici ce qui est à valider','vers3')+etapes(4);
+  var p=monPlan(), N=p.lignes.filter(function(l){ return l.statut==='nouveau'; }), M=p.lignes.filter(function(l){ return l.statut==='maj'; }), I=p.lignes.filter(function(l){ return l.statut==='inchange'; }), RT=p.lignes.filter(function(l){ return l.rattache; });
+  var h=entete('Voici ce qui est à valider','vers3')+etapes(4)+'<p class="dcNote">'+T('Projet')+' : <b>'+esc(HS.projetNom)+'</b></p>';
   h+='<p class="dcNote">'+HS.cles.size+' '+T('paramètre(s) retenu(s)')+' · '+N.length+' '+T('nouveau(x) ouvrage(s)')+' · '+M.length+' '+T('mis à jour')+' · '+I.length+' '+T('inchangé(s)')+'</p>';
   h+=note('Rien n’est écrit avant « J’accepte ».');
   if(N.length) h+=sec('rv.n','Nouveaux ouvrages',listeP(N,false));
@@ -56581,7 +56713,8 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
   if(!HS.cles.size) h+='<p class="dcErr" role="alert">'+T('Aucun paramètre n’est coché : rien à importer.')+'</p>';
   if(!HS.sel.size) h+='<p class="dcErr" role="alert">'+T('Aucun ouvrage n’est coché : rien à importer.')+'</p>';
   h+=msgHtml();
-  var rien=!HS.cles.size||!HS.sel.size||(!N.length&&!M.length);
+  if(RT.length) h+='<p class="dcNote">'+RT.length+' '+T('ouvrage(s) déjà importé(s) seront rattachés au projet')+' « '+esc(HS.projetNom)+' ».</p>';
+  var rien=!HS.cles.size||!HS.sel.size||(!N.length&&!M.length&&!RT.length);
   h+=row([btn('check','J’accepte','rv_import',{primary:1,disabled:rien}),btn('edit','Je modifie','rv_vers2'),btn('close','Annuler','rv_retourMission')]);
   return h;
  }
@@ -56603,8 +56736,8 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
    h+=note('Paramètres créés dans {hote} : seulement des paramètres réservés qui commencent par Bina_. Les paramètres d’origine de {hote} ne sont jamais modifiés.');
    if(rv.envoi) h+='<p class="dcNote" role="status">'+T('Confirmez dans {hote} : une fenêtre y montre tout ce qui sera écrit.')+'</p><progress class="dcProg"></progress>';
    if(rv.msg) h+='<p class="dcErr" role="alert">'+esc(rv.msg)+'</p>';
-   h+=row([btn('check',HS.hote.pont?'Envoyer à {hote}':'J’accepte','rv_envoyer',{primary:1,disabled:!d.lignes.length||rv.envoi}),btn('edit','Je modifie','rv_rv_modif',{disabled:rv.envoi}),btn('close','Annuler','rv_retourMission',{disabled:rv.envoi})]);
-   if(HS.hote.pont) h+=row([btn('download','Produire un fichier à la place','rv_produire',{disabled:rv.envoi})],true);
+   h+=row([btn('check',hoteCourant().pont?'Envoyer à {hote}':'J’accepte','rv_envoyer',{primary:1,disabled:!d.lignes.length||rv.envoi}),btn('edit','Je modifie','rv_rv_modif',{disabled:rv.envoi}),btn('close','Annuler','rv_retourMission',{disabled:rv.envoi})]);
+   if(hoteCourant().pont) h+=row([btn('download','Produire un fichier à la place','rv_produire',{disabled:rv.envoi})],true);
    return h;
   }
   var h2=entete('Choisir les résultats à renvoyer','retourMission');
@@ -56613,11 +56746,35 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
   if(rv.msg) h2+='<p class="dcErr" role="alert">'+esc(rv.msg)+'</p>';
   return h2+row([btn('check','Valider','rv_vers_val',{primary:1,disabled:!rv.choix.size})],true);
  }
+ /* ---------- rattacher les ouvrages importés à un projet ---------- */
+ function ecranRattacher(){
+  var R=HS.rat;
+  if(R.termine) return entete('Rattacher les ouvrages importés à ce projet','')+'<p class="dcNote dcInfo" role="status">'+esc(R.msg)+'</p>'+row([btn('check','Terminer','rv_retourRat',{primary:1})],true);
+  var h=entete('Rattacher les ouvrages importés à ce projet','retourRat')+'<p class="dcNote">'+T('Projet')+' : <b>'+esc(R.projet)+'</b></p>';
+  h+=note('Ces ouvrages viennent de {hote} sous un autre nom de projet. Ils seront rattachés au projet ci-dessus et à la mission.');
+  h+=row([btn('check','Tout cocher','rv_rat_tout'),btn('close','Tout décocher','rv_rat_rien')]);
+  h+='<p class="rvCnt" id="rvCntR" aria-live="polite">'+R.sel.size+' '+T('coché(es) sur')+' '+R.items.length+'</p>';
+  h+=R.items.slice(0,AFF_MAX).map(function(i){ return '<label class="rvRow"><input type="checkbox" class="rvCk" data-rv-t="'+esc(i.id)+'"'+(R.sel.has(i.id)?' checked':'')+'><span class="rvTx"><b>'+esc(i.nom)+'</b><small>'+esc(T('Projet actuel'))+' : '+esc(i.projet||'—')+'</small></span></label>'; }).join('');
+  h+=note('Rien n’est changé avant « J’accepte ».');
+  return h+row([btn('check','J’accepte','rv_rat_ok',{primary:1,disabled:!R.sel.size}),btn('close','Annuler','rv_retourRat')]);
+ }
+ function rattacherOk(){
+  var S=appState(), R=HS.rat; if(!S||!R) return; var n=0;
+  S.projetsMission=S.projetsMission||[]; if(!S.projetsMission.some(function(q){ return X.key(q.nom)===X.key(R.projet); })) S.projetsMission.push({id:uid('PJM'),nom:R.projet});
+  R.items.forEach(function(i){ if(!R.sel.has(i.id)) return; var t=ouvrages().find(function(x){ return x.id===i.id; }); if(!t) return; t.mbf=Object.assign({},t.mbf||{},{projet:R.projet}); t.missionId=i.missionId; n++; });
+  try{ persist(); }catch(_){ }
+  try{ if(typeof renderAll==='function') renderAll(); }catch(_){ }
+  R.termine=true; R.msg=n+' '+T('ouvrage(s) rattaché(s) au projet')+' « '+R.projet+' ».';
+  try{ if(typeof clipToast==='function') clipToast(R.msg); }catch(_){ }
+ }
+ function finRattacher(){ if(HS.missionId&&mission()) return retourMission(); if(typeof closeModal==='function') closeModal(); try{ if(window.__dbRender) window.__dbRender(); }catch(_){ } return 1; }
  function html(){
   if(ar()) return entete('Importer depuis {hote}','')+note('Cet écran n’est pas encore disponible en arabe.');
   if(HS.mode==='retour') return ecranRetour();
+  if(HS.mode==='rattacher') return ecranRattacher();
   if(HS.rapport) return termine();
   if(HS.etape===0) return etape0();
+  if(HS.etape===4&&HS.nomAQuestionner) return ecranNom();
   return HS.etape===1?etape1():(HS.etape===2?etape2():(HS.etape===3?etape3():etape4()));
  }
  function rendre(){ var r=racine(); if(!r) return; var mb=document.getElementById('modalBody'), sc=mb?mb.scrollTop:0; r.innerHTML=html(); if(mb) mb.scrollTop=sc; }
@@ -56635,7 +56792,7 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
   return true;
  }
  function lireTexte(f,cb){ if(f.size>MAXO){ cb(null,T('Fichier trop gros (plus de 60 Mo).')); return; } var r=new FileReader(); r.onload=function(){ cb(String(r.result||'')); }; r.onerror=function(){ cb(null,T('Lecture du fichier impossible.')); }; r.readAsText(f); }
- function ouvrirTexte(t,nom){ if(charger(RE.read(t),nom)){ HS.vues=vuesDeFichier(HS.doc,nom); HS.vuesSel=new Set(['fichier']); } else{ HS.vues=null; HS.vuesSel=new Set(); } rendre(); }
+ function ouvrirTexte(t,nom){ HS.modeFichier=true; HS.hote=null; if(charger(RE.read(t),nom)){ HS.vues=vuesDeFichier(HS.doc,nom); HS.vuesSel=new Set(['fichier']); } else{ HS.vues=null; HS.vuesSel=new Set(); } rendre(); }
  function exemple(){
   var els=[], niv=['RDC','R+1'], k=0;
   niv.forEach(function(n,i){
@@ -56647,7 +56804,7 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
  }
  function chargerVues(){
   HS.vues=null; HS.vuesErr=''; HS.occupe=true; rendre();
-  RE.pontDemander('vues.liste',{hote:HS.hote.id}).then(function(d){
+  RE.pontDemander('vues.liste',{hote:hoteCourant().id},120000,HS.hote).then(function(d){
    HS.vues=(d&&Array.isArray(d.vues)?d.vues:[]).filter(function(v){ return v&&v.id; }).map(function(v){ return {id:String(v.id),nom:RE.clean(v.nom)||String(v.id),type:RE.clean(v.type)||'autre',niveau:RE.clean(v.niveau),ouverte:!!v.ouverte,active:!!v.active}; });
    var gardees=Array.from(HS.vuesSel).filter(function(id){ return HS.vues.some(function(v){ return v.id===id; }); });
    HS.vuesSel=new Set(gardees.length?gardees:HS.vues.filter(function(v){ return v.active; }).map(function(v){ return v.id; }));
@@ -56656,7 +56813,7 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
  }
  function lireVuesChoisies(){
   HS.occupe=true; HS.vuesErr=''; rendre();
-  RE.pontDemander('elements.lire',{hote:HS.hote.id,vues:Array.from(HS.vuesSel)},300000).then(function(d){
+  RE.pontDemander('elements.lire',{hote:hoteCourant().id,vues:Array.from(HS.vuesSel)},300000,HS.hote).then(function(d){
    HS.occupe=false;
    if(!charger(RE.check(d),'vues')){ HS.vuesErr=(HS.verdict.erreurs[0]||T('Lecture du fichier impossible.')); rendre(); return; }
    HS.etape=2; rendre();
@@ -56665,15 +56822,15 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
  /* ---------- création dans la mission ---------- */
  function creerOuvrages(){
   var S=appState(), m=mission(); if(!S||!m||typeof taskBase!=='function'||typeof nextTaskId!=='function'){ HS.msg=T('Importation impossible ici : l’application n’est pas prête.'); HS.msgKo=true; return; }
-  var p=monPlan(); if(!p.lignes.length||(!p.nouveaux&&!p.maj)){ HS.msg=T('Rien à importer.'); HS.msgKo=true; return; }
-  var norm=X.key, doc=HS.doc, date=new Date().toISOString(), hid=HS.hote.id;
+  var p=monPlan(); if(!p.lignes.length||(!p.nouveaux&&!p.maj&&!p.lignes.some(function(l){ return l.rattache; }))){ HS.msg=T('Rien à importer.'); HS.msgKo=true; return; }
+  var norm=X.key, doc=HS.doc, date=new Date().toISOString(), hid=hoteCourant().id;
   S.batiments=Array.isArray(S.batiments)?S.batiments:[]; S.niveaux=Array.isArray(S.niveaux)?S.niveaux:[]; S.nivBat=S.nivBat||{}; S.tasks=S.tasks||[]; S.projetsMission=S.projetsMission||[];
-  var pn=doc.projet.nom; if(!S.projetsMission.some(function(q){ return norm(q.nom)===norm(pn); })) S.projetsMission.push({id:uid('PJM'),nom:pn});
+  var pn=HS.projetNom||doc.projet.nom; m.projet=pn; if(!S.projetsMission.some(function(q){ return norm(q.nom)===norm(pn); })) S.projetsMission.push({id:uid('PJM'),nom:pn});
   var projetNom=(S.projetsMission.find(function(q){ return norm(q.nom)===norm(pn); })||{nom:pn}).nom;
   S.metiers=S.metiers||[]; var met=S.metiers.find(function(x){ return /gros oeuvre/.test(norm(x.nom)); }); if(!met){ met={id:uid('met'),nom:'Gros œuvre / Structure',couleur:'#8a8a8a'}; S.metiers.push(met); }
   var L=(typeof window.L_typesStructure==='function')?window.L_typesStructure():[];
   m.batiments=Array.isArray(m.batiments)?m.batiments:[]; m.ouvrages=Array.isArray(m.ouvrages)?m.ouvrages:[];
-  var nNew=0, nUp=0, nBat=0, nNiv=0, sansType=0, ib=0;
+  var nNew=0, nUp=0, nRat=0, nBat=0, nNiv=0, sansType=0, ib=0;
   function batMission(nom){ var b=m.batiments.find(function(x){ return norm(x.nom)===norm(nom); }); if(!b){ b={id:uid('BAT'),nom:nom,niveaux:[]}; m.batiments.push(b); } return b; }
   function nivMission(b,nom){ b.niveaux=b.niveaux||[]; var n=b.niveaux.find(function(x){ return norm(x.nom)===norm(nom); }); if(!n){ n={id:uid('NIV'),nom:nom}; b.niveaux.push(n); } return n; }
   function lier(l,tid,tsId){
@@ -56684,8 +56841,9 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
   }
   p.lignes.forEach(function(l){
    var f=RE.fiche(l,doc,date,hid), ts=l.type&&X.TYPES[l.type]?L.find(function(x){ return x.nom===X.TYPES[l.type].ts; }):null;
-   if(l.statut==='inchange'){ lier(l,l.existantId,ts&&ts.id); return; }
-   if(l.statut==='maj'){ var t0=S.tasks.find(function(t){ return t.id===l.existantId; }); if(t0){ t0.revitV1=f; nUp++; lier(l,t0.id,t0.typeStructureId||(ts&&ts.id)); } return; }
+   function corriger(t){ t.mbf=Object.assign({},t.mbf||{},{projet:projetNom}); t.missionId=m.id; }
+   if(l.statut==='inchange'){ var t1=S.tasks.find(function(t){ return t.id===l.existantId; }); if(t1&&l.rattache){ corriger(t1); nRat++; } lier(l,l.existantId,ts&&ts.id); return; }
+   if(l.statut==='maj'){ var t0=S.tasks.find(function(t){ return t.id===l.existantId; }); if(t0){ t0.revitV1=f; corriger(t0); nUp++; lier(l,t0.id,t0.typeStructureId||(ts&&ts.id)); } return; }
    var bn=l.batiment||pn, bat=S.batiments.find(function(q){ return q&&norm(q.nom)===norm(bn); });
    if(!bat){ ib++; bat={id:'B'+Date.now().toString(36)+ib,nom:bn}; S.batiments.push(bat); nBat++; }
    var lib=l.niveau||'Sans niveau', exN=S.niveaux.find(function(q){ return norm(q)===norm(lib); });
@@ -56694,11 +56852,11 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
    if(!S.nivBat[lib]) S.nivBat[lib]=bat.id;
    if(!ts) sansType++;
    var t=taskBase(nextTaskId(),l.nom,lib,{etat:'afaire',pct:0,quand:(typeof todayISO==='function'?todayISO():''),dureeEstimee:1,metierId:met.id,batId:bat.id,typeStructureId:ts?ts.id:null,mbf:{projet:projetNom}});
-   t.revitV1=f; S.tasks.unshift(t); nNew++; lier(l,t.id,ts&&ts.id);
+   t.revitV1=f; t.missionId=m.id; S.tasks.unshift(t); nNew++; lier(l,t.id,ts&&ts.id);
   });
   try{ if(typeof nbApplyOrder==='function') nbApplyOrder(); }catch(_){ }
   try{ persist(); }catch(_){ }
-  var texte=nNew+' '+T('ouvrage(s) créé(s)')+(nBat?', '+nBat+' '+T('bâtiment(s)'):'')+(nNiv?', '+nNiv+' '+T('niveau(x)'):'')+' · '+nUp+' '+T('ouvrage(s) mis à jour')+'.'+(sansType?' '+sansType+' '+T('sans type d’ouvrage connu : à choisir dans la fiche.'):'');
+  var texte=nNew+' '+T('ouvrage(s) créé(s)')+(nBat?', '+nBat+' '+T('bâtiment(s)'):'')+(nNiv?', '+nNiv+' '+T('niveau(x)'):'')+' · '+nUp+' '+T('ouvrage(s) mis à jour')+(nRat?' · '+nRat+' '+T('ouvrage(s) rattaché(s) au projet'):'')+'.'+(sansType?' '+sansType+' '+T('sans type d’ouvrage connu : à choisir dans la fiche.'):'');
   HS.rapport={texte:texte,nouveaux:nNew,maj:nUp};
   try{ if(typeof renderAll==='function') renderAll(); }catch(_){ }
   try{ if(typeof clipToast==='function') clipToast(texte); }catch(_){ }
@@ -56711,10 +56869,10 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
   telecharger(nom,JSON.stringify(d,null,1)); HS.rv.fichier=nom; HS.rv.etape='fait'; HS.rv.msg=T('Fichier produit')+' : '+nom+' — '+d.lignes.length+' '+T('valeur(s)')+'.';
  }
  function envoyer(){
-  if(!HS.hote.pont){ produire(); rendre(); return; }
+  if(!hoteCourant().pont){ produire(); rendre(); return; }
   var d=verifierRenvoi(); if(!d) return;
   HS.rv.envoi=true; HS.rv.msg=''; rendre();
-  RE.pontDemander('resultats.appliquer',{hote:HS.hote.id,document:JSON.stringify(d)},1800000).then(function(r){
+  RE.pontDemander('resultats.appliquer',{hote:hoteCourant().id,document:JSON.stringify(d)},1800000,HS.hote).then(function(r){
    HS.rv.envoi=false; r=r||{};
    if(r.annule){ HS.rv.msg=(r.problemes&&r.problemes[0])||T('Annulé dans {hote} : rien n’a été écrit.'); rendre(); return; }
    var pb=(r.problemes||[]);
@@ -56728,10 +56886,11 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
   var r=racine(); if(!r||!r.contains(e.target)) return;
   var b=e.target.closest('[data-dc^="rv_"]'); if(!b||b.disabled) return; var a=b.getAttribute('data-dc');
   var A={
-   rv_hote:function(){ var h=HS.hotes.find(function(x){ return x.id===b.getAttribute('data-id'); }); if(h){ HS.hote=h; HS.pont=!!h.pont; HS.etape=1; initEtape1(); return 1; } },
+   rv_hote:function(){ var h=HS.hotes.find(function(x){ return x.cle===b.getAttribute('data-id'); }); if(h){ choisirHote(h); return 1; } },
+   rv_chercher:function(){ HS.modeFichier=false; chercher(); return 1; },
    rv_retourMission:retourMission,
    rv_choisir:function(){ var f=r.querySelector('[data-rv-file="elements"]'); if(f) f.click(); return 1; },
-   rv_exemple:function(){ if(charger(RE.check(exemple()),'exemple')){ HS.vues=vuesDeFichier(HS.doc,'exemple'); HS.vuesSel=new Set(['fichier']); } },
+   rv_exemple:function(){ HS.modeFichier=true; HS.hote=null; if(charger(RE.check(exemple()),'exemple')){ HS.vues=vuesDeFichier(HS.doc,'exemple'); HS.vuesSel=new Set(['fichier']); } },
    rv_v_tout:function(){ (HS.vues||[]).forEach(function(v){ HS.vuesSel.add(v.id); }); },
    rv_v_rien:function(){ HS.vuesSel=new Set(); },
    rv_v_maj:function(){ chargerVues(); return 1; },
@@ -56744,7 +56903,12 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
     HS.etape=2;
    },
    rv_vers3:function(){ if(!HS.cles.size) return 1; profilSauver(); HS.etape=3; },
-   rv_vers4:function(){ if(!HS.sel.size) return 1; HS.etape=4; HS.msg=''; },
+   rv_vers4:function(){ if(!HS.sel.size) return 1; HS.etape=4; HS.msg=''; preparerNom(); },
+   rv_nom_ok:function(){ if(!validerNom()) return; },
+   rv_rat_tout:function(){ HS.rat.items.forEach(function(i){ HS.rat.sel.add(i.id); }); },
+   rv_rat_rien:function(){ HS.rat.sel=new Set(); },
+   rv_rat_ok:function(){ rattacherOk(); },
+   rv_retourRat:finRattacher,
    rv_e_tout:function(){ elsFiltres().forEach(function(x){ HS.sel.add(x.uid); }); },
    rv_e_rien:function(){ elsFiltres().forEach(function(x){ HS.sel.delete(x.uid); }); },
    rv_import:function(){ creerOuvrages(); },
@@ -56763,18 +56927,30 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
   if(t.hasAttribute('data-rv-c')){ bascule(HS.cles,t.getAttribute('data-rv-c'),t.checked); var c1=document.getElementById('rvCnt1'); if(c1) c1.outerHTML=cnt1(); nx=r.querySelector('[data-dc="rv_vers3"]'); if(nx) nx.disabled=!HS.cles.size; return; }
   if(t.hasAttribute('data-rv-e')){ bascule(HS.sel,t.getAttribute('data-rv-e'),t.checked); var c2=document.getElementById('rvCnt2'); if(c2) c2.outerHTML=cnt2(); nx=r.querySelector('[data-dc="rv_vers4"]'); if(nx) nx.disabled=!HS.sel.size; return; }
   if(t.hasAttribute('data-rv-f')){ var k=t.getAttribute('data-rv-f'), set=k==='cat'?HS.fCat:(k==='niv'?HS.fNiv:HS.fBat); bascule(set,t.getAttribute('data-v'),t.checked); maj('rvL2',liste2()); var c3=document.getElementById('rvCnt2'); if(c3) c3.outerHTML=cnt2(); return; }
+  if(t.hasAttribute('data-rv-t')){ bascule(HS.rat.sel,t.getAttribute('data-rv-t'),t.checked); var cR=document.getElementById('rvCntR'); if(cR) cR.textContent=HS.rat.sel.size+' '+T('coché(es) sur')+' '+HS.rat.items.length; nx=r.querySelector('[data-dc="rv_rat_ok"]'); if(nx) nx.disabled=!HS.rat.sel.size; return; }
+  if(t.hasAttribute('data-rv-nom')){ HS.nomChoix=t.getAttribute('data-rv-nom'); var ch=r.querySelector('[data-rv-nomautre]'); if(ch){ ch.disabled=HS.nomChoix!=='autre'; if(!ch.disabled) ch.focus(); } return; }
   if(t.hasAttribute('data-rv-r')){ bascule(HS.rv.choix,t.getAttribute('data-rv-r'),t.checked); nx=r.querySelector('[data-dc="rv_vers_val"]'); if(nx) nx.disabled=!HS.rv.choix.size; return; }
  }
  function saisie(e){
-  var r=racine(); if(!r||!r.contains(e.target)) return; var q=e.target.getAttribute&&e.target.getAttribute('data-rv-q'); if(!q) return;
+  var r=racine(); if(!r||!r.contains(e.target)) return; if(e.target.hasAttribute&&e.target.hasAttribute('data-rv-nomautre')){ HS.nomAutre=e.target.value; return; }
+  var q=e.target.getAttribute&&e.target.getAttribute('data-rv-q'); if(!q) return;
   if(q==='1'){ HS.q1=e.target.value; maj('rvL1',liste1()); }
   else if(q==='2'){ HS.q2=e.target.value; maj('rvL2',liste2()); var c=document.getElementById('rvCnt2'); if(c) c.outerHTML=cnt2(); }
  }
  document.addEventListener('click',clic); document.addEventListener('change',change); document.addEventListener('input',saisie);
- function initEtape1(){
-  HS.doc=null; HS.verdict=null; HS.rapport=null; HS.msg=''; HS.vuesErr='';
-  if(HS.pont){ rendre(); chargerVues(); } else{ HS.vues=null; HS.vuesSel=new Set(); rendre(); }
+ /* recherche des logiciels ouverts : un seul trouvé = connecté tout de suite, plusieurs = choix, aucun = message simple */
+ function chercher(){
+  HS.recherche='cours'; HS.hote=null; HS.hotes=[]; HS.raisons=[]; HS.vues=null; HS.vuesSel=new Set(); HS.vuesErr=''; HS.doc=null; HS.verdict=null; HS.msg=''; HS.etape=1; HS.pont=false; rendre();
+  RE.rechercherHotes().then(function(r){
+   if(HS.mode!=='import'||HS.recherche!=='cours') return;
+   HS.recherche='fini'; HS.hotes=r.hotes; HS.raisons=r.raisons;
+   if(r.hotes.length===1) choisirHote(r.hotes[0]);
+   else if(r.hotes.length>1){ HS.etape=0; rendre(); }
+   else rendre();
+  });
  }
+ function choisirHote(h){ HS.hote=h; HS.pont=!!h.pont; HS.etape=1; HS.modeFichier=false; HS.vues=null; HS.vuesSel=new Set(); HS.doc=null; HS.verdict=null; chargerVues(); }
+ function initEtape1(){ HS.modeFichier=false; chercher(); }
  function ouvrirModal(){
   openModal('<button class="close-x" onclick="document.getElementById(\'modalBody\').classList.remove(\'fiche-wide\');closeModal()" aria-label="Fermer" title="Fermer">×</button><div class="dcV2Root rvRoot"></div>');
   var mb=document.getElementById('modalBody'); mb.classList.add('fiche-wide');
@@ -56782,19 +56958,25 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
  /* point d'entrée : bouton « Importer depuis {hôte} » de la liste d'ouvrages d'une mission de dimensionnement */
  window.hoteImportOuvrir=function(missionId){
   if(typeof openModal!=='function') return;
-  HS.mode='import'; HS.missionId=missionId; HS.hotes=RE.hotesProposes(); HS.rapport=null; HS.msg=''; HS.etape=HS.hotes.length>1?0:1;
-  HS.hote=HS.hotes.length>1?null:HS.hotes[0]; HS.pont=!!(HS.hote&&HS.hote.pont);
-  ouvrirModal();
-  if(HS.etape===1) initEtape1(); else rendre();
+  HS.mode='import'; HS.missionId=missionId; HS.rapport=null; HS.msg=''; HS.etape=1; HS.hote=null; HS.pont=false; HS.modeFichier=false;
+  ouvrirModal(); chercher();
+ };
+ window.hoteRattacherOuvrir=function(missionId,projet){
+  if(typeof openModal!=='function') return;
+  var L=window.beMissionsAll?window.beMissionsAll():[], items=[], proj=projet;
+  L.filter(function(m){ return missionId?m.id===missionId:RE.clean(m.projet)===RE.clean(projet); }).forEach(function(m){ if(!proj) proj=m.projet; items=items.concat(RE.orphelins(ouvrages(),m)); });
+  HS.mode='rattacher'; HS.missionId=missionId||''; HS.hote=RE.hotesProposes()[0]; HS.rat={projet:RE.clean(proj),items:items,sel:new Set(items.map(function(i){ return i.id; })),termine:false,msg:''};
+  ouvrirModal(); rendre();
  };
  /* point d'entrée : « Renvoyer le dimensionnement à {hôte} » pour les ouvrages cochés dans la mission */
  window.hoteRetourOuvrir=function(missionId){
   if(typeof openModal!=='function') return;
   var ids=Array.from(SELMISSION[missionId]||[]), m=(window.beMissionsAll?window.beMissionsAll():[]).find(function(x){ return x.id===missionId; });
   var tids=(m?m.ouvrages||[]:[]).filter(function(o){ return ids.indexOf(o.id)>=0&&o.taskId; }).map(function(o){ return o.taskId; });
-  HS.mode='retour'; HS.missionId=missionId; HS.hotes=RE.hotesProposes(); HS.hote=HS.hotes[0]; HS.pont=!!HS.hote.pont;
+  HS.mode='retour'; HS.missionId=missionId; HS.hotes=[]; HS.hote=RE.hotesProposes()[0]; HS.pont=!!hoteCourant().pont;
   var hid=m&&(m.ouvrages||[]).filter(function(o){ return ids.indexOf(o.id)>=0&&o.hote; }).map(function(o){ return o.hote.id; })[0];
-  if(hid){ var h=HS.hotes.find(function(x){ return x.id===hid; }); if(h){ HS.hote=h; HS.pont=!!h.pont; } else{ HS.hote=RE.hoteInfo(hid); HS.hote.pont=false; HS.pont=false; } }
+  if(hid&&hid!==hoteCourant().id){ HS.hote=RE.hoteInfo(hid); HS.hote.pont=false; HS.pont=false; }
+  RE.rechercherHotes().then(function(r){ if(HS.mode!=='retour') return; var h=r.hotes.filter(function(x){ return x.id===(hid||hoteCourant().id); })[0]; if(h){ HS.hote=h; HS.pont=true; rendre(); } });
   var cat=RE.resultatsCatalogue(ouvrages().filter(function(t){ return tids.indexOf(t.id)>=0; })), sauve=choixResultats();
   HS.rv={choix:new Set(sauve?cat.filter(function(c){ return sauve.indexOf(c.id)>=0; }).map(function(c){ return c.id; }):cat.map(function(c){ return c.id; })),ouv:new Set(tids),etape:'choix',msg:'',fichier:null,envoi:false};
   ouvrirModal(); rendre();
@@ -56815,11 +56997,19 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
   var elig=(m.ouvrages||[]).filter(eligible), sel=SELMISSION[m.id]||new Set(), nSel=Array.from(sel).filter(function(id){ return elig.some(function(o){ return o.id===id; }); }).length;
   var h2='<div class="hoteBtns"><button type="button" class="ghost" data-hote-import="'+esc(m.id)+'">'+esc(lib('Importer depuis {hote}'))+'</button>';
   if(elig.length) h2+='<button type="button" class="ghost" data-hote-retour="'+esc(m.id)+'"'+(nSel?'':' disabled')+' title="'+esc(nSel?'':T('Aucun ouvrage sélectionné : cochez d’abord des ouvrages dans la liste de la mission.'))+'">'+esc(lib('Renvoyer le dimensionnement à {hote}'))+'</button>';
+  if(RE.orphelins(ouvrages(),m).length) h2+='<button type="button" class="ghost" data-hote-rattacher="'+esc(m.id)+'">'+esc(T0('Rattacher les ouvrages importés à ce projet'))+'</button>';
   return h2+'</div>';
+ };
+ /* écran « Ouvrages du projet » : signale les ouvrages importés qui existent sous un autre nom de projet */
+ window.hoteOrphelinsHtml=function(projet){
+  if(!projet||!window.beMissionsAll) return '';
+  var n=0; window.beMissionsAll().forEach(function(m){ if(RE.clean(m.projet)===RE.clean(projet)) n+=RE.orphelins(ouvrages(),m).length; });
+  return n?'<button type="button" class="pjd-lnk" data-act="hoteRattacher" style="font-weight:600;">'+n+' '+esc(T0('ouvrage(s) existent sous un autre nom de projet'))+' — '+esc(T0('Les rattacher'))+'</button>':'';
  };
  document.addEventListener('click',function(e){
   var t=e.target; if(!t||!t.closest) return;
   var i=t.closest('[data-hote-import]'); if(i){ e.preventDefault(); e.stopPropagation(); window.hoteImportOuvrir(i.getAttribute('data-hote-import')); return; }
+  var ra=t.closest('[data-hote-rattacher]'); if(ra){ e.preventDefault(); e.stopPropagation(); window.hoteRattacherOuvrir(ra.getAttribute('data-hote-rattacher')); return; }
   var r=t.closest('[data-hote-retour]'); if(r){ e.preventDefault(); e.stopPropagation(); if(!r.disabled) window.hoteRetourOuvrir(r.getAttribute('data-hote-retour')); return; }
  },true);
  document.addEventListener('change',function(e){

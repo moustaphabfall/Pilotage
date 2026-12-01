@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Collections.Generic;
 using System.Text.Json;
 using Bina.Revit.Core;
@@ -105,6 +106,22 @@ namespace Bina.Revit.Core.Tests
             Assert.False(ConfigPlugin.MemeOrigine("https://been11.com.evil.org/", o));
             Assert.False(ConfigPlugin.MemeOrigine("http://been11.com/", o));
             Assert.False(ConfigPlugin.MemeOrigine("", o));
+        }
+    }
+}
+namespace Bina.Revit.Core.Tests
+{
+    public class OriginesTests
+    {
+        [Fact]
+        public void OriginesParDefautEtConfigurees()
+        {
+            var d = ConfigPlugin.LireOrigines(null);
+            Assert.Contains("https://been11.com", d); Assert.Contains("https://www.been11.com", d);
+            var c = ConfigPlugin.LireOrigines("{\"url\":\"https://exemple.org/app/\",\"origines\":[\"https://autre.org\",\"http://evil.org\",\"http://localhost:8080\",3]}");
+            Assert.Contains("https://exemple.org", c); Assert.Contains("https://autre.org", c); Assert.Contains("http://localhost:8080", c); Assert.DoesNotContain("http://evil.org", c);
+            Assert.Equal(c.Count, c.Distinct().Count());
+            Assert.Equal(d.Count, ConfigPlugin.LireOrigines("pas du json").Count);
         }
     }
 }

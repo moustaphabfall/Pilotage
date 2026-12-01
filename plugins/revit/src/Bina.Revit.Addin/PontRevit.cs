@@ -1,45 +1,48 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using Bina.Revit.Core;
 
 namespace Bina.Revit
 {
-    public interface IFenetrePont { void Repondre(string json); }
-
-    /* Reçoit les messages de la page Bina (fil de l'interface), les exécute dans le contexte de l'API Revit (ExternalEvent) et répond.
-       Lecture seule sauf « resultats.appliquer », qui passe par AppliquerService (confirmation, une transaction annulable, paramètres Bina_ seulement). */
+    /* Reçoit les demandes de la page Bina (fenêtre intégrée ou passerelle locale), les exécute dans le contexte de l'API Revit (ExternalEvent) et rend la réponse.
+       Lecture seule sauf « resultats.appliquer », qui passe par AppliquerService (confirmation affichée PAR REVIT, une transaction annulable, paramètres Bina_ seulement). */
     public class PontRevit : IExternalEventHandler
     {
-        readonly IFenetrePont fenetre; readonly ExternalEvent evt;
-        readonly Queue<RequetePont> file = new Queue<RequetePont>();
+        /* Créé au démarrage de Revit (contexte d'API valide). */
+        public static PontRevit Instance;
 
-        public PontRevit(IFenetrePont f) { fenetre = f; evt = ExternalEvent.Create(this); }
+        readonly ExternalEvent evt;
+        readonly Queue<Tuple<RequetePont, TaskCompletionSource<string>>> file = new Queue<Tuple<RequetePont, TaskCompletionSource<string>>>();
 
-        public void Recevoir(string json)
+        public PontRevit() { evt = ExternalEvent.Create(this); }
+
+        /* Appelable depuis n'importe quel fil. La tâche rend le texte JSON de la réponse. */
+        public Task<string> Soumettre(RequetePont q)
         {
-            LecturePont l = PontMessages.Lire(json);
-            if (!l.Ok) { fenetre.Repondre(PontMessages.Erreur(l.Id, l.Erreur)); return; }
-            lock (file) file.Enqueue(l.Requete);
+            var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (file) file.Enqueue(Tuple.Create(q, tcs));
             evt.Raise();
+            return tcs.Task;
         }
 
         public void Execute(UIApplication app)
         {
             while (true)
             {
-                RequetePont q;
-                lock (file) { if (file.Count == 0) break; q = file.Dequeue(); }
+                Tuple<RequetePont, TaskCompletionSource<string>> it;
+                lock (file) { if (file.Count == 0) break; it = file.Dequeue(); }
                 string rep;
-                try { rep = Traiter(app, q); }
-                catch (Exception ex) { rep = PontMessages.Erreur(q.Id, "Revit n'a pas pu faire cette demande : " + ex.Message); }
-                fenetre.Repondre(rep);
+                try { rep = Traiter(app, it.Item1); }
+                catch (Exception ex) { rep = PontMessages.Erreur(it.Item1.Id, "Revit n'a pas pu faire cette demande : " + ex.Message); }
+                it.Item2.TrySetResult(rep);
             }
         }
 
-        public string GetName() { return "Bina : pont avec la fenêtre Bina"; }
+        public string GetName() { return "Bina : demandes de l'application"; }
 
         static string Traiter(UIApplication app, RequetePont q)
         {

@@ -11,6 +11,9 @@ namespace Bina.Revit
         {
             try
             {
+                PontRevit.Instance = new PontRevit();
+                try { app.ViewActivated += (o, e) => { if (Passerelle.Service != null && e.Document != null) Passerelle.Service.Document = e.Document.Title; }; } catch (Exception) { }
+                Passerelle.Demarrer(app.ControlledApplication.VersionNumber);
                 const string onglet = "Bina";
                 try { app.CreateRibbonTab(onglet); } catch (Exception) { /* l'onglet existe déjà */ }
                 string dll = Assembly.GetExecutingAssembly().Location;
@@ -19,6 +22,9 @@ namespace Bina.Revit
                 ouvrir.ToolTip = "Ouvre l'application Bina dans Revit : importer les ouvrages des vues, renvoyer le dimensionnement.";
                 principal.AddItem(ouvrir);
                 RibbonPanel fichiers = app.CreateRibbonPanel(onglet, "Par fichier (secours)");
+                var etat = new PushButtonData("BinaEtat", "État de la connexion Bina", dll, "Bina.Revit.EtatConnexionCommand");
+                etat.ToolTip = "Montre si la connexion avec l'application Bina est active : port, adresses autorisées, jeton, dernière demande.";
+                principal.AddItem(etat);
                 var bouton = new PushButtonData("BinaExporter", "Exporter vers Bina", dll, "Bina.Revit.ExportCommand");
                 bouton.ToolTip = "Écrit un fichier JSON du modèle (niveaux, dalles, poutres, poteaux, semelles, voiles) pour la descente de charge de Bina.";
                 fichiers.AddItem(bouton);
@@ -37,6 +43,6 @@ namespace Bina.Revit
             }
         }
 
-        public Result OnShutdown(UIControlledApplication app) { return Result.Succeeded; }
+        public Result OnShutdown(UIControlledApplication app) { Passerelle.Arreter(); return Result.Succeeded; }
     }
 }
