@@ -1218,6 +1218,7 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
         <button type="button" onclick="dataMenuClose(); openRestore()">🛟 Sauvegardes de sécurité</button>
         <button type="button" onclick="dataMenuClose(); saveToFolder()">📁 Sauvegarder dans un dossier</button>
         <button type="button" onclick="dataMenuClose(); document.getElementById('importInput').click()">📥 Charger une sauvegarde</button>
+        <button type="button" onclick="dataMenuClose(); window.protVersionsOuvrir()">🕘 Versions précédentes</button>
       </div></div>
     <input type="file" id="importInput" accept="application/json" style="display:none" onchange="importData(this)">
     <div class="sysTitle" id="sysTitle" lang="ar" dir="rtl" hidden></div>
@@ -1536,6 +1537,394 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
   </div>
 </div>
 
+<script id="protJs">
+/* ===== PROTECTION DES DONNÉES : garde-fous de sauvegarde, historique des versions, récupération (moteur sans interface, testable) =====
+   Le moteur ne touche jamais au serveur directement : il reçoit un « db » (doc(chemin).get/set/delete). Les tests lui donnent un double. */
+(function(G){
+ 'use strict';
+ var CH=80000, SEUIL=0.6, MIN_TAILLE=20000, ARCH_MS=600000;
+ var MINS={taches:5,missions:2,ouvrages:3,documents:5,plans:3};
+ var PROTEGES={'avant-reduction':1,'avant-restauration':1,'avant-suppression':1,'avant-modification':1,'orphelins':1};
+ function arr(a){ return Array.isArray(a)?a.length:0; }
+ function hash(s){ var h=0x811c9dc5; for(var i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=Math.imul(h,16777619)>>>0; } return h.toString(16)+':'+s.length; }
+ function erreur(code,extra){ var e=new Error('protection:'+code); e.code=code; e.prot=true; if(extra) for(var k in extra) e[k]=extra[k]; return e; }
+ /* ce que contient un état : sert à repérer une forte baisse (la corbeille compte comme présente : supprimer une mission proprement n'alerte pas) */
+ function compter(st){
+  st=st||{}; var c={taches:arr(st.tasks),missions:arr(st.missions),ouvrages:0,documents:arr(st.documents),plans:arr(st.plans)};
+  (Array.isArray(st.missions)?st.missions:[]).forEach(function(m){ c.ouvrages+=arr(m&&m.ouvrages); });
+  (Array.isArray(st.corbeilleMissions)?st.corbeilleMissions:[]).forEach(function(e){ c.missions++; c.ouvrages+=arr(e&&e.mission&&e.mission.ouvrages); c.taches+=arr(e&&e.taches); c.documents+=arr(e&&e.documents); });
+  return c;
+ }
+ function verifierReduction(prev,next){
+  var r=[]; if(!prev) return {danger:false,raisons:r};
+  if((prev.size|0)>=MIN_TAILLE && (next.size|0)<SEUIL*(prev.size|0)) r.push('taille');
+  if(prev.cnt&&next.cnt) Object.keys(MINS).forEach(function(k){ var p=prev.cnt[k]||0, n=next.cnt[k]||0; if(p>=MINS[k] && n<SEUIL*p) r.push(k); });
+  return {danger:r.length>0,raisons:r};
+ }
+ /* qui garder dans l'historique : les 10 plus récentes + la plus récente de chaque jour sur 14 jours + les copies de protection récentes ; borne de taille totale */
+ function choisirGarde(items,now,opt){
+  opt=opt||{}; var N=opt.recents||10, J=opt.jours||14, CAP=opt.cap||40000000, MINK=opt.min||3;
+  var L=items.slice().sort(function(a,b){ return a.ts<b.ts?1:(a.ts>b.ts?-1:0); }), keep={}, seen={}, lim=now-J*864e5;
+  L.slice(0,N).forEach(function(i){ keep[i.id]=1; });
+  L.forEach(function(i){ var t=Date.parse(i.ts); if(!(t>=lim)) return; var d=String(i.ts).slice(0,10); if(!seen[d]){ seen[d]=1; keep[i.id]=1; } if(PROTEGES[i.motif]) keep[i.id]=1; });
+  var K=L.filter(function(i){ return keep[i.id]; }), tot=K.reduce(function(s,i){ return s+(i.stock||0); },0);
+  while(tot>CAP && K.length>MINK){ var d=K.pop(); delete keep[d.id]; tot-=(d.stock||0); }
+  return {garder:K.map(function(i){ return i.id; }), purger:L.filter(function(i){ return !keep[i.id]; }).map(function(i){ return i.id; })};
+ }
+ /* fusion de deux états : tout ce qui est en ligne + ce qui n'existe que sur l'appareil (par identifiant) ; rien n'est supprimé */
+ function fusionner(cloud,local){
+  var out=JSON.parse(JSON.stringify(cloud||{})), ajoutes=0; local=local||{};
+  Object.keys(local).forEach(function(k){
+   var a=local[k], b=out[k];
+   if(Array.isArray(a)){
+    if(!Array.isArray(b)){ if(b===undefined){ out[k]=JSON.parse(JSON.stringify(a)); ajoutes+=a.length; } return; }
+    if(!a.length||!a.every(function(x){ return x&&typeof x==='object'&&x.id!=null; })) return;
+    var ids={}; b.forEach(function(x){ if(x&&x.id!=null) ids[x.id]=1; });
+    a.forEach(function(x){ if(!ids[x.id]){ b.push(JSON.parse(JSON.stringify(x))); ajoutes++; } });
+   } else if(b===undefined) out[k]=a;
+  });
+  return {etat:out,ajoutes:ajoutes};
+ }
+ /* extraction tolérante dans un texte JSON abîmé (début manquant) : tableaux complets d'une clé donnée */
+ function equilibre(t,i){ var d=0,s=false,e=false; for(var j=i;j<t.length;j++){ var c=t.charCodeAt(j); if(s){ if(e) e=false; else if(c===92) e=true; else if(c===34) s=false; continue; } if(c===34) s=true; else if(c===91||c===123) d++; else if(c===93||c===125){ d--; if(d===0) return j; } } return -1; }
+ var VALIDE={missions:function(x){ return x&&x.id&&(x.client!==undefined||x.typeMissionId!==undefined); },documents:function(x){ return x&&x.id&&x.nom!==undefined; },plans:function(x){ return x&&x.id&&(x.src!==undefined||x.nom!==undefined||x.niveau!==undefined); },tasks:function(x){ return x&&x.id&&(x.quoi!==undefined||x.q!==undefined||x.niveau!==undefined); }};
+ function extraire(texte,cles){
+  var out={}; cles=cles||['missions','documents','plans','tasks'];
+  cles.forEach(function(k){
+   var re=new RegExp('"'+k+'":\\[','g'), mt, ids={}, res=[], ok=VALIDE[k]||function(x){ return x&&x.id; };
+   while((mt=re.exec(texte))){
+    var deb=mt.index+mt[0].length-1, fin=equilibre(texte,deb); if(fin<0) continue;
+    try{ var a=JSON.parse(texte.slice(deb,fin+1)); if(Array.isArray(a)) a.forEach(function(x){ if(ok(x)&&!ids[x.id]){ ids[x.id]=1; res.push(x); } }); }catch(e){}
+   }
+   out[k]=res;
+  });
+  /* début d'un tableau perdu : on repère aussi les objets entiers qui commencent par un identifiant, et on les range par leur forme */
+  var re2=/\{"id":"/g, mt2, cl=function(x){ if(x.client!==undefined&&x.typeMissionId!==undefined) return 'missions'; if(x.docType!==undefined||x.ouvrageTaskId!==undefined) return 'documents'; if(x.quoi!==undefined) return 'tasks'; if(x.src!==undefined&&(x.nom!==undefined||x.niveau!==undefined)) return 'plans'; return ''; };
+  while((mt2=re2.exec(texte))){
+   var f2=equilibre(texte,mt2.index); if(f2<0) continue;
+   try{ var o2=JSON.parse(texte.slice(mt2.index,f2+1)), k2=cl(o2); if(k2&&cles.indexOf(k2)>=0){ var dej=out[k2].some(function(y){ return y.id===o2.id; }); if(!dej) out[k2].push(o2); re2.lastIndex=f2+1; } }catch(e){}
+  }
+  return out;
+ }
+ async function compresser(str){
+  try{ if(typeof CompressionStream==='function'&&typeof btoa==='function'&&typeof Response==='function'){
+   var cs=new CompressionStream('gzip'), w=cs.writable.getWriter(); w.write(new TextEncoder().encode(str)); w.close();
+   var buf=new Uint8Array(await new Response(cs.readable).arrayBuffer()), bin=''; for(var i=0;i<buf.length;i+=32768) bin+=String.fromCharCode.apply(null,buf.subarray(i,i+32768));
+   return {s:btoa(bin),z:'gz'};
+  } }catch(e){}
+  return {s:str,z:''};
+ }
+ async function decompresser(s,z){
+  if(z!=='gz') return s;
+  var bin=atob(s), buf=new Uint8Array(bin.length); for(var i=0;i<bin.length;i++) buf[i]=bin.charCodeAt(i);
+  var ds=new DecompressionStream('gzip'), w=ds.writable.getWriter(); w.write(buf); w.close();
+  return await new Response(ds.readable).text();
+ }
+ function creer(o){
+  o=o||{}; var db=o.db, parse=o.parse||JSON.parse, cptr=o.compter||compter, now=o.now||function(){ return Date.now(); }, pause=o.pause||function(ms){ return new Promise(function(r){ setTimeout(r,ms); }); };
+  var E={charge:false,meta:null,parts:[],cnt:null,orphelins:0,orphArchives:false,connu:!!o.connu};
+  async function lire(p){ var d=await db.doc(p).get(); return d&&d.exists?d.data():null; }
+  async function ecrire(p,v){ await db.doc(p).set(v); }
+  async function effacer(p){ try{ await db.doc(p).delete(); }catch(e){} }
+  function idDe(t){ return new Date(t).toISOString().replace(/[-:.]/g,'').replace('T','-').replace('Z','')+'-'+Math.random().toString(36).slice(2,5); }
+  async function lireParts(m){
+   var n=m.n|0, parts=[];
+   for(var k=0;k<n;k+=6){ var lot=await Promise.all(Array.from({length:Math.min(6,n-k)},function(_,x){ return lire('pilotage/p'+(k+x)); })); for(var j=0;j<lot.length;j++){ if(!lot[j]||typeof lot[j].s!=='string') throw erreur('incoherent',{detail:'morceau manquant'}); parts.push(lot[j].s); } }
+   return parts;
+  }
+  async function compterOrphelins(n){
+   var c=0; for(var k=n;k<n+400;k++){ var d=await lire('pilotage/p'+k); if(!d) break; c++; } return c;
+  }
+  /* lecture complète et validée : tant qu'elle n'a pas réussi, aucune sauvegarde n'est permise */
+  E.pull=async function(){
+   E.charge=false;
+   var m=await lire('pilotage/meta');
+   if(!m){ await pause(o.attente==null?800:o.attente); m=await lire('pilotage/meta'); }
+   if(!m){
+    var p0=await lire('pilotage/p0'), hi=await lire('pilotage/hist/index');
+    if(p0||hi) throw erreur('incoherent',{detail:'index absent'});
+    if(E.connu) throw erreur('introuvable');
+    E.meta=null; E.parts=[]; E.cnt=null; E.orphelins=0; E.charge=true; return null;
+   }
+   var parts=await lireParts(m), str=parts.join('');
+   if(m.sum&&hash(str)!==m.sum){ await pause(o.attente==null?800:o.attente); m=await lire('pilotage/meta'); parts=await lireParts(m); str=parts.join(''); if(m.sum&&hash(str)!==m.sum) throw erreur('incoherent',{detail:'somme de contrôle'}); }
+   var st; try{ st=parse(str); }catch(e){ throw erreur('incoherent',{detail:'lecture impossible'}); }
+   E.meta={ts:m.ts,n:m.n|0,size:m.size|0,sum:m.sum||''}; E.parts=parts; E.cnt=cptr(st); E.connu=true;
+   try{ E.orphelins=await compterOrphelins(m.n|0); }catch(e){ E.orphelins=0; }
+   E.charge=true;
+   return {str:str,meta:m,parts:parts,cnt:E.cnt};
+  };
+  E.accepterVide=function(){ E.meta=null; E.parts=[]; E.cnt=null; E.connu=false; E.charge=true; };
+  /* historique */
+  async function lireIndex(){ var i=await lire('pilotage/hist/index'); return (i&&Array.isArray(i.items))?i.items:[]; }
+  async function ecrireVersion(str,info){
+   var id=idDe(now()), z=await compresser(str), n=Math.max(1,Math.ceil(z.s.length/CH));
+   for(var k=0;k<n;k++) await ecrire('pilotage/hist/'+id+'/p'+k,{s:z.s.slice(k*CH,(k+1)*CH)});
+   var it={id:id,ts:new Date(now()).toISOString(),tsEtat:info.tsEtat||'',size:str.length,stock:z.s.length,n:n,z:z.z,cnt:info.cnt||null,motif:info.motif||'auto',sum:info.sum||hash(str),brut:!!info.brut};
+   await ecrire('pilotage/hist/'+id+'/meta',it);
+   var items=await lireIndex(); items.unshift(it);
+   var ch=choisirGarde(items,now()), gardes=items.filter(function(x){ return ch.garder.indexOf(x.id)>=0; });
+   await ecrire('pilotage/hist/index',{items:gardes});
+   for(var p=0;p<ch.purger.length;p++){ var old=items.filter(function(x){ return x.id===ch.purger[p]; })[0]; if(!old) continue; for(var q=0;q<(old.n|0);q++) await effacer('pilotage/hist/'+old.id+'/p'+q); await effacer('pilotage/hist/'+old.id+'/meta'); }
+   return it;
+  }
+  async function archiver(m,motif){
+   var meme=E.meta&&E.meta.ts===m.ts, parts=meme?E.parts:await lireParts(m), str=parts.join('');
+   var cnt=meme?E.cnt:null; if(!cnt){ try{ cnt=cptr(parse(str)); }catch(e){ cnt=null; } }
+   return ecrireVersion(str,{motif:motif,tsEtat:m.ts,cnt:cnt,sum:m.sum||hash(str)});
+  }
+  async function archiverOrphelins(n){
+   var t='', k=n; for(;;){ var d=await lire('pilotage/p'+k); if(!d||typeof d.s!=='string') break; t+=d.s; k++; if(k-n>400) break; }
+   if(!t) return null; return ecrireVersion(t,{motif:'orphelins',brut:true,cnt:null});
+  }
+  E.archiverMaintenant=async function(motif){ var m=await lire('pilotage/meta'); if(!m) return null; return archiver(m,motif||'manuel'); };
+  /* écriture : copie de l'ancien état d'abord, morceaux, puis meta EN DERNIER, puis nettoyage des morceaux devenus inutiles */
+  async function ecrireEtat(str,cnt,m,tout){
+   var chunks=[]; for(var k=0;k<str.length;k+=CH) chunks.push(str.slice(k,k+CH)); if(!chunks.length) chunks.push('');
+   var meme=!!(m&&E.meta&&E.meta.ts===m.ts&&!tout), old=meme?E.parts:[], ecrits=[];
+   try{
+    for(var i=0;i<chunks.length;i++){ if(!meme||old[i]!==chunks[i]){ await ecrire('pilotage/p'+i,{s:chunks[i]}); ecrits.push(i); } }
+    var meta={n:chunks.length,ts:new Date(now()).toISOString(),size:str.length,sum:hash(str),v:2};
+    await ecrire('pilotage/meta',meta);
+   }catch(e){
+    if(meme) for(var j=0;j<ecrits.length;j++){ try{ if(old[ecrits[j]]!==undefined) await ecrire('pilotage/p'+ecrits[j],{s:old[ecrits[j]]}); else await effacer('pilotage/p'+ecrits[j]); }catch(_){} }
+    throw e;
+   }
+   E.meta={ts:meta.ts,n:meta.n,size:meta.size,sum:meta.sum}; E.parts=chunks; E.cnt=cnt; E.connu=true; E.charge=true;
+   var oldN=m?(m.n|0):0; for(var q=chunks.length;q<oldN;q++) await effacer('pilotage/p'+q);
+   return meta;
+  }
+  E.push=async function(str,opt){
+   opt=opt||{};
+   if(!E.charge) throw erreur('non_charge');
+   var cnt=opt.cnt||null, next={size:str.length,cnt:cnt};
+   var m=await lire('pilotage/meta');
+   if(m){ if((!E.meta||m.ts!==E.meta.ts)&&!opt.force) throw erreur('conflit',{cloud:m}); }
+   else if(E.meta&&!opt.force) throw erreur('introuvable');
+   else if(!E.meta){ var p0=await lire('pilotage/p0'); if(p0&&!opt.force) throw erreur('incoherent',{detail:'index absent'}); }
+   var meme=!!(m&&E.meta&&E.meta.ts===m.ts), prev=m?{size:m.size|0,cnt:meme?E.cnt:null}:null;
+   var red=verifierReduction(prev,next);
+   if(red.danger&&!opt.force) throw erreur('reduction',{raisons:red.raisons,avant:prev,apres:next});
+   if(E.orphelins>0&&!E.orphArchives&&m){ try{ await archiverOrphelins(m.n|0); E.orphArchives=true; }catch(e){ if(red.danger) throw e; } }
+   if(m){
+    var idx=[]; try{ idx=await lireIndex(); }catch(e){ idx=[]; }
+    var dernier=idx[0], pareil=!!(dernier&&m.sum&&dernier.sum===m.sum&&!red.danger&&!opt.motif);
+    var besoin=red.danger||!!opt.motif||!dernier||(now()-Date.parse(dernier.ts)>ARCH_MS);
+    if(besoin&&!pareil){ try{ await archiver(m,red.danger?'avant-reduction':(opt.motif||'auto')); }catch(e){ if(red.danger||opt.motif) throw e; } }
+    var m2=await lire('pilotage/meta'); if(!opt.force&&m2&&m2.ts!==m.ts) throw erreur('conflit',{cloud:m2});
+   }
+   return ecrireEtat(str,cnt,m);
+  };
+  E.versions=async function(){ return lireIndex(); };
+  E.lireVersion=async function(id,opt){
+   var items=await lireIndex(), it=items.filter(function(x){ return x.id===id; })[0]; var meta=it||await lire('pilotage/hist/'+id+'/meta'); if(!meta) throw erreur('version_absente');
+   var s=''; for(var k=0;k<(meta.n|0);k++){ var d=await lire('pilotage/hist/'+id+'/p'+k); if(!d||typeof d.s!=='string') throw erreur('version_incomplete'); s+=d.s; }
+   var str=await decompresser(s,meta.z||''); if(meta.sum&&!meta.brut&&hash(str)!==meta.sum) throw erreur('version_incomplete');
+   if(!(opt&&opt.brut)&&!meta.brut) parse(str);
+   return str;
+  };
+  E.apercu=async function(id){
+   var items=await lireIndex(), it=items.filter(function(x){ return x.id===id; })[0]||{}, str=await E.lireVersion(id,{brut:true}), r={cnt:it.cnt||null,noms:[]};
+   if(it.brut){ var x=extraire(str,['missions','documents','plans','tasks']); r.trouve=x; r.cnt={taches:x.tasks.length,missions:x.missions.length,ouvrages:0,documents:x.documents.length,plans:x.plans.length}; r.noms=x.missions.map(function(m){ return m.client||m.id; }); return r; }
+   try{ var st=parse(str); r.cnt=cptr(st); r.noms=(Array.isArray(st.missions)?st.missions:[]).map(function(m){ return (m&&(m.client||m.id))||''; }); }catch(e){}
+   return r;
+  };
+  E.restaurer=async function(id){
+   var str=await E.lireVersion(id), st=parse(str), m=await lire('pilotage/meta');
+   if(m) await archiver(m,'avant-restauration');
+   var meta=await ecrireEtat(str,cptr(st),m,true);
+   return {str:str,meta:meta};
+  };
+  E.orphelinsTexte=async function(){
+   var m=await lire('pilotage/meta'), n=m?(m.n|0):0, t='', k=n; for(;;){ var d=await lire('pilotage/p'+k); if(!d||typeof d.s!=='string') break; t+=d.s; k++; if(k-n>400) break; } return t;
+  };
+  E.purgerOrphelins=async function(){ var m=await lire('pilotage/meta'), n=m?(m.n|0):0; for(var k=n;k<n+400;k++){ var d=await lire('pilotage/p'+k); if(!d) break; await effacer('pilotage/p'+k); } E.orphelins=0; };
+  E.compterOrphelinsMaintenant=async function(){ var m=await lire('pilotage/meta'); E.orphelins=m?await compterOrphelins(m.n|0):0; return E.orphelins; };
+  return E;
+ }
+ G.protEng={creer:creer,compter:compter,hash:hash,verifierReduction:verifierReduction,choisirGarde:choisirGarde,fusionner:fusionner,extraire:extraire,SEUIL:SEUIL};
+})(typeof window!=='undefined'?window:globalThis);
+
+/* ===== PROTECTION DES DONNÉES : interface (versions précédentes, récupération, corbeille des missions, avertissements de sauvegarde) ===== */
+(function(G){
+ 'use strict';
+ var T=function(s){ try{ return typeof G.dimT==='function'?G.dimT(s):s; }catch(_){ return s; } };
+ var E=function(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
+ var admin=function(){ return !!(G.paIsAdmin&&G.paIsAdmin()); };
+ var JOURS=30;
+ function css(){ if(document.getElementById('protCss')) return; var s=document.createElement('style'); s.id='protCss'; s.textContent=
+  '.prot-l{list-style:none;margin:8px 0;padding:0}.prot-r{border-bottom:1px solid var(--line,#ccc)}.prot-h{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:6px 4px;background:none;border:0;color:inherit;font:15px/1.3 inherit;text-align:left;cursor:pointer}'
+  +'.prot-h .fl{flex:0 0 28px;text-align:center;font-size:16px}.prot-h[aria-expanded=true] .fl{transform:rotate(90deg)}.prot-h .tx{flex:1;min-width:0}.prot-h small{display:block;opacity:.75;font-size:13px}'
+  +'.prot-b{padding:4px 6px 12px 36px;font-size:14px}.prot-b p{margin:4px 0}.prot-bt{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:8px}.prot-bt button{min-height:44px;min-width:120px;font-size:15px}'
+  +'.prot-ban{border:1px solid var(--amber,#E8AA3A);border-radius:12px;padding:10px 12px;margin:8px 0;font-size:14px}.prot-ban .prot-bt{margin-top:6px}'
+  +'.pcb-h[aria-expanded=true] .fl{transform:rotate(90deg)}.pcb-h.alerte .fl{color:var(--rust,#B4432D)}.pcb-row{display:flex;flex-direction:column;gap:6px;padding:8px 4px;border-bottom:1px solid var(--line,#ccc)}.pcb-row small{opacity:.75}'
+  +'.be-rowbt{display:flex;gap:8px;flex:0 0 auto}button.be-del{flex:0 0 auto;width:44px!important;height:44px!important;min-height:44px!important;padding:0!important;border:1.5px solid #FFC400;background:transparent;color:var(--rust,#B4432D);font-size:18px;cursor:pointer;border-radius:10px}button.be-del.be-ed{color:inherit}button.be-del:hover{background:rgba(255,196,0,.15)}.be-mod{font-size:12.5px;opacity:.7;margin:2px 0}'
+  +'.pmo-opt{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px}.pmo-opt input{width:20px;height:20px;flex:0 0 auto}';
+  document.head.appendChild(s); }
+ function fmtDate(t){ try{ return new Date(t).toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}); }catch(_){ return String(t); } }
+ function fmtTaille(n){ n=n|0; return n>=1048576?(n/1048576).toFixed(1).replace('.',',')+' Mo':Math.max(1,Math.round(n/1024))+' Ko'; }
+ function lib(c){ if(!c) return ''; var p=[]; p.push((c.taches|0)+' ouvrage'+((c.taches|0)>1?'s':'')); p.push((c.missions|0)+' mission'+((c.missions|0)>1?'s':'')); p.push((c.documents|0)+' document'+((c.documents|0)>1?'s':'')); return p.join(' · '); }
+ G.protLib=lib;
+ /* ----- avertissement quand une sauvegarde est refusée ----- */
+ G.protRefusHtml=function(e){
+  var c=e.code, h='', b='';
+  if(c==='reduction'){
+   h='<h3>Sauvegarde mise en attente</h3><p>Cette sauvegarde supprimerait beaucoup de données : vérifiez avant de continuer.</p>'
+    +'<p>En ligne : <b>'+E(lib(e.avant&&e.avant.cnt)||fmtTaille(e.avant&&e.avant.size))+'</b><br>Cet appareil : <b>'+E(lib(e.apres&&e.apres.cnt)||fmtTaille(e.apres&&e.apres.size))+'</b></p>'
+    +'<p style="font-size:13px;opacity:.8">Dans tous les cas, une copie de l’état en ligne est gardée dans les versions précédentes.</p>';
+   b='<button class="ghost" data-pa="garder-ligne">Garder l’état actuel</button><button class="primary" data-pa="envoyer">Envoyer quand même</button>';
+  } else if(c==='conflit'){
+   h='<h3>Un autre appareil a enregistré</h3><p>Les données en ligne sont plus récentes que celles de cet appareil. Rien n’est envoyé tant que vous n’avez pas choisi.</p>';
+   b='<button class="ghost" data-pa="garder-ligne">Garder l’état en ligne</button><button class="primary" data-pa="fusionner">Fusionner</button><button class="ghost" data-pa="envoyer">Envoyer quand même</button>';
+  } else if(c==='introuvable'){
+   h='<h3>Données en ligne introuvables</h3><p>Ce projet avait des données en ligne mais elles ne sont pas lisibles pour l’instant. Il s’agit probablement d’un souci de connexion. Rien n’est envoyé.</p>';
+   b='<button class="ghost" data-pa="relire">Réessayer la lecture</button>'+(admin()?'<button class="ghost" data-pa="versions">Versions précédentes</button>':'')+'<button class="ghost" data-pa="envoyer">Envoyer quand même</button>';
+  } else {
+   h='<h3>Chargement en ligne incomplet</h3><p>Les données en ligne n’ont pas pu être lues en entier. Pour les protéger, aucune sauvegarde n’est envoyée depuis cet appareil.</p>';
+   b='<button class="ghost" data-pa="relire">Réessayer la lecture</button>'+(admin()?'<button class="primary" data-pa="versions">Versions précédentes</button>':'');
+  }
+  return '<button class="close-x" data-pa="fermer" aria-label="Fermer" title="Fermer">×</button>'+h+'<div class="prot-bt">'+b+'</div>';
+ };
+ G.protRefusOuvrir=function(e){
+  css(); if(typeof openModal!=='function') return; openModal(G.protRefusHtml(e));
+  var mb=document.getElementById('modalBody'); if(!mb) return;
+  mb.querySelectorAll('[data-pa]').forEach(function(x){ x.onclick=function(){ var a=x.getAttribute('data-pa'); if(a==='fermer'){ closeModal(); return; } G.protAct(a); }; });
+ };
+ /* ----- versions précédentes ----- */
+ function rowHtml(it){
+  var orph=it.brut||it.motif==='orphelins', motif={'avant-reduction':'Copie avant une forte baisse','avant-restauration':'Copie avant une restauration','avant-suppression':'Copie avant une suppression','avant-modification':'Copie avant une modification','orphelins':'Morceaux isolés d’un état précédent','manuel':'Copie de sécurité'}[it.motif]||'Version automatique';
+  return '<li class="prot-r" data-id="'+E(it.id)+'"><button type="button" class="prot-h" aria-expanded="false" data-pv-t><span class="fl" aria-hidden="true">▸</span><span class="tx"><b>'+E(fmtDate(it.ts))+'</b><small>'+E(motif)+' · '+E(fmtTaille(it.size))+(it.cnt?' · '+E(lib(it.cnt)):'')+'</small></span></button>'
+   +'<div class="prot-b" hidden><p class="pv-ap">Chargement de l’aperçu…</p><div class="prot-bt"><button type="button" class="'+(orph?'ghost':'primary')+'" data-pv-a="'+(orph?'recup':'rest')+'">'+(orph?'Récupérer des données':'Restaurer cette version')+'</button></div></div></li>';
+ }
+ G.protVersionsOuvrir=async function(){
+  if(!admin()){ if(typeof miniAlert==='function') miniAlert('Les versions précédentes sont réservées à l’administrateur du projet.'); return; }
+  css(); openModal('<button class="close-x" onclick="closeModal()" aria-label="Fermer" title="Fermer">×</button><h3>Versions précédentes</h3><p id="pvMsg">Chargement…</p>');
+  var P; try{ P=await G.sbProt(); }catch(e){ document.getElementById('pvMsg').textContent='Le stockage en ligne n’est pas disponible : aucune version à afficher.'; return; }
+  var L=[]; try{ L=await P.versions(); }catch(e){ document.getElementById('pvMsg').textContent='Lecture de l’historique impossible pour l’instant.'; return; }
+  var orph=0; try{ orph=await P.compterOrphelinsMaintenant(); }catch(_){}
+  var html='<button class="close-x" onclick="closeModal()" aria-label="Fermer" title="Fermer">×</button><h3>Versions précédentes</h3><p style="font-size:14px;opacity:.85">Le projet est copié automatiquement. Restaurer une version archive d’abord l’état actuel.</p>';
+  if(orph>0) html+='<div class="prot-ban"><b>Des données d’un état précédent ont été retrouvées en ligne.</b><div class="prot-bt"><button type="button" class="primary" data-pv-a="recup-live">Récupérer des données d’un état précédent</button></div></div>';
+  html+=L.length?'<ul class="prot-l">'+L.map(rowHtml).join('')+'</ul>':'<p>Aucune version enregistrée pour l’instant. La première copie est faite à la prochaine sauvegarde.</p>';
+  openModal(html);
+  var mb=document.getElementById('modalBody');
+  mb.addEventListener('click',async function(ev){
+   var t=ev.target.closest('[data-pv-t]'), a=ev.target.closest('[data-pv-a]');
+   if(t){ var open=t.getAttribute('aria-expanded')==='true', b=t.parentNode.querySelector('.prot-b'); t.setAttribute('aria-expanded',open?'false':'true'); b.hidden=open;
+    if(!open&&!b.dataset.ok){ b.dataset.ok='1'; var id=t.parentNode.getAttribute('data-id'); try{ var ap=await P.apercu(id), p=b.querySelector('.pv-ap'); p.innerHTML=(ap.noms&&ap.noms.length?'Missions : '+ap.noms.slice(0,8).map(E).join(', ')+(ap.noms.length>8?'…':'')+'<br>':'')+E(lib(ap.cnt)||'Contenu partiel'); }catch(e){ b.querySelector('.pv-ap').textContent='Aperçu impossible : cette version est incomplète.'; } }
+    return; }
+   if(a){ var k=a.getAttribute('data-pv-a'), li=a.closest('.prot-r'), vid=li?li.getAttribute('data-id'):'';
+    if(k==='rest') G.protRestaurer(vid,li.querySelector('b').textContent);
+    else if(k==='recup') G.protRecupOuvrir({id:vid});
+    else if(k==='recup-live') G.protRecupOuvrir({live:true}); }
+  });
+ };
+ G.protRestaurer=function(id,quand){
+  miniConfirm('Restaurer la version du '+quand+' ? L’état actuel est archivé avant, vous pourrez y revenir.',async function(){
+   try{ var P=await G.sbProt(), r=await P.restaurer(id);
+    try{ var st=mergeState(heavyParse(r.str)); state=st; localStorage.setItem('pilotage_state',lightJSON(st)); localStorage.setItem('pilotage_synced','1'); localStorage.removeItem('pilotage_dirty'); if(G.protBaseSet) G.protBaseSet(r.meta.ts); }catch(_){}
+    if(typeof sbHold!=='undefined') sbHold=false;
+    closeModal(); miniAlert('Version restaurée. L’application se recharge.'); setTimeout(function(){ (G.protReload||function(){ location.reload(); })(); },900);
+   }catch(e){ miniAlert('Restauration impossible : '+((e&&e.message)||e)); }
+  },'Restaurer','Annuler');
+ };
+ /* ----- récupération depuis des morceaux isolés ----- */
+ var CLES={missions:'Missions',documents:'Documents (notes de calcul, plans de ferraillage…)',plans:'Plans',tasks:'Ouvrages'};
+ G.protRecupOuvrir=async function(src){
+  css(); openModal('<button class="close-x" onclick="closeModal()" aria-label="Fermer" title="Fermer">×</button><h3>Récupérer des données d’un état précédent</h3><p id="prMsg">Analyse en cours…</p>');
+  try{
+   var P=await G.sbProt(), txt=src&&src.live?await P.orphelinsTexte():await P.lireVersion(src.id,{brut:true}), x=G.protEng.extraire(txt), tot=0; Object.keys(CLES).forEach(function(k){ tot+=x[k].length; });
+   if(!tot){ document.getElementById('prMsg').textContent='Rien de lisible n’a pu être extrait.'; return; }
+   G.__protRecup=x;
+   var h='<button class="close-x" onclick="closeModal()" aria-label="Fermer" title="Fermer">×</button><h3>Récupérer des données d’un état précédent</h3><p>Voici ce qui est lisible. Rien n’est remis dans le projet sans votre accord. Ce qui existe déjà n’est pas touché.</p><ul class="prot-l">';
+   Object.keys(CLES).forEach(function(k){ if(!x[k].length) return; var noms=x[k].slice(0,8).map(function(m){ return E(m.client||m.nom||m.quoi||m.id); }).join(', ');
+    h+='<li class="prot-r"><label class="pmo-opt"><input type="checkbox" data-pr="'+k+'" checked><span><b>'+E(CLES[k])+'</b> : '+x[k].length+'<small style="display:block;opacity:.75">'+noms+(x[k].length>8?'…':'')+'</small></span></label></li>'; });
+   h+='</ul><div class="prot-bt"><button type="button" class="ghost" onclick="closeModal()">Annuler</button><button type="button" class="primary" id="prGo">Remettre dans le projet</button></div>';
+   openModal(h); document.getElementById('prGo').onclick=G.protRecupAppliquer;
+  }catch(e){ var m=document.getElementById('prMsg'); if(m) m.textContent='Analyse impossible : '+((e&&e.message)||e); }
+ };
+ G.protRecupAppliquer=function(){
+  var x=G.__protRecup||{}, ch={}; document.querySelectorAll('[data-pr]').forEach(function(i){ ch[i.getAttribute('data-pr')]=i.checked; });
+  var add=function(arr,key,map){ var L=state[key]=state[key]||[], ids={}; L.forEach(function(o){ ids[o.id]=1; }); var n=0; (arr||[]).forEach(function(o){ if(!ids[o.id]){ L.push(map?map(o):o); n++; } }); return n; };
+  var n={}; if(ch.missions) n.m=add(x.missions,'missions'); if(ch.documents) n.d=add(x.documents,'documents'); if(ch.plans) n.p=add(x.plans,'plans'); if(ch.tasks) n.t=add(x.tasks,'tasks',function(o){ try{ return typeof stDecTask==='function'?stDecTask(o):o; }catch(_){ return o; } });
+  try{ persist(); renderAll(); }catch(_){}
+  closeModal(); miniAlert('Remis dans le projet : '+(n.m|0)+' mission(s), '+(n.d|0)+' document(s), '+(n.p|0)+' plan(s), '+(n.t|0)+' ouvrage(s). Cela part en ligne avec la prochaine sauvegarde.');
+ };
+ G.protNotifierOrphelins=function(P,essai){
+  essai=essai|0; if(typeof sbHold!=='undefined'&&sbHold&&essai<10){ setTimeout(function(){ G.protNotifierOrphelins(P,essai+1); },1500); return; }
+  try{ if(!admin()||!P||!(P.orphelins>0)) return; var k='prot_orph_'+((G.PILOTAGE_PROJET&&G.PILOTAGE_PROJET.id)||''); if(sessionStorage.getItem(k)) return; sessionStorage.setItem(k,'1'); }catch(_){ return; }
+  css(); openModal('<button class="close-x" onclick="closeModal()" aria-label="Fermer" title="Fermer">×</button><h3>Données d’un état précédent retrouvées</h3><p>Des données d’un état précédent de ce projet sont encore en ligne. Vous pouvez les examiner et choisir ce qu’on remet dans le projet.</p><div class="prot-bt"><button type="button" class="ghost" onclick="closeModal()">Plus tard</button><button type="button" class="primary" id="prLive">Récupérer</button></div>');
+  var b=document.getElementById('prLive'); if(b) b.onclick=function(){ G.protRecupOuvrir({live:true}); };
+ };
+ /* ----- corbeille des missions (espace BE) ----- */
+ function etatMissions(){ state.corbeilleMissions=state.corbeilleMissions||[]; return state.corbeilleMissions; }
+ G.protCorbeille=etatMissions;
+ G.protCorbeillePurger=function(){
+  var L=etatMissions(), lim=Date.now()-JOURS*864e5, n=L.length; state.corbeilleMissions=L.filter(function(e){ var t=Date.parse(e.supprimeLe); return !(t<lim); });
+  if(state.corbeilleMissions.length!==n){ try{ persist(); }catch(_){} } return n-state.corbeilleMissions.length;
+ };
+ function tachesDe(m){
+  if(!m||!m.projet) return [];
+  var autre=(state.missions||[]).some(function(x){ return x.id!==m.id&&x.projet===m.projet; }); if(autre) return null;
+  return (state.tasks||[]).filter(function(t){ return t&&t.mbf&&t.mbf.projet===m.projet; });
+ }
+ G.protArchiverAvant=async function(motif){
+  try{ persistFlush(); if(typeof sbDirty==='function'&&sbDirty()&&!G.PILOTAGE_RO) await Promise.race([pushToSupabase(),new Promise(function(r){ setTimeout(r,8000); })]); var P=await G.sbProt(); if(!P.charge) return false; await P.archiverMaintenant(motif); return true; }catch(e){ return false; }
+ };
+ G.protMissionSupprimer=function(id){
+  if(!admin()) return; css();
+  var m=(state.missions||[]).find(function(x){ return x.id===id; }); if(!m) return;
+  var tl=tachesDe(m), nom=m.client||'(Sans nom)';
+  openModal('<button class="close-x" onclick="closeModal()" aria-label="Fermer" title="Fermer">×</button><h3>Supprimer la mission « '+E(nom)+' » ?</h3>'
+   +'<p>Elle va dans la corbeille pendant '+JOURS+' jours : vous pourrez la restaurer.</p>'
+   +'<label class="pmo-opt"><input type="radio" name="pmo" value="garder" checked><span>Garder les ouvrages de la mission</span></label>'
+   +'<label class="pmo-opt"><input type="radio" name="pmo" value="supprimer"'+(tl&&tl.length?'':' disabled')+'><span>Les supprimer aussi'+(tl&&tl.length?' ('+tl.length+')':(tl===null?' (projet partagé avec une autre mission)':' (aucun ouvrage lié)'))+'</span></label>'
+   +'<div class="prot-bt"><button type="button" class="ghost" onclick="closeModal()">Annuler</button><button type="button" class="primary" id="pmoGo" style="background:var(--rust,#B4432D);border-color:var(--rust,#B4432D);color:#fff">Supprimer</button></div>');
+  document.getElementById('pmoGo').onclick=async function(){
+   var sel=document.querySelector('input[name=pmo]:checked'), tout=sel&&sel.value==='supprimer'; this.disabled=true;
+   await G.protArchiverAvant('avant-suppression');
+   var e={id:uid('CB'),supprimeLe:new Date().toISOString(),par:(G.PILOTAGE_USER&&G.PILOTAGE_USER.nom)||'',mission:JSON.parse(JSON.stringify(m)),taches:[],documents:[],ouvragesSupprimes:!!tout};
+   state.missions=(state.missions||[]).filter(function(x){ return x.id!==id; });
+   if(tout&&tl&&tl.length){ var ids={}; tl.forEach(function(t){ ids[t.id]=1; }); e.taches=state.tasks.filter(function(t){ return ids[t.id]; }); state.tasks=state.tasks.filter(function(t){ return !ids[t.id]; });
+    var D=state.documents||[]; e.documents=D.filter(function(d){ return ids[d.ouvrageTaskId]; }); state.documents=D.filter(function(d){ return !ids[d.ouvrageTaskId]; }); }
+   etatMissions().unshift(e);
+   try{ persist(); }catch(_){}
+   closeModal(); try{ beMissionsRender(); }catch(_){}
+  };
+ };
+ G.protMissionRestaurer=function(id){
+  var L=etatMissions(), e=L.find(function(x){ return x.id===id; }); if(!e) return;
+  if(!(state.missions=state.missions||[]).some(function(m){ return m.id===e.mission.id; })) state.missions.push(e.mission);
+  var ids={}; (state.tasks||[]).forEach(function(t){ ids[t.id]=1; }); (e.taches||[]).forEach(function(t){ if(!ids[t.id]) state.tasks.push(t); });
+  var di={}; (state.documents=state.documents||[]).forEach(function(d){ di[d.id]=1; }); (e.documents||[]).forEach(function(d){ if(!di[d.id]) state.documents.push(d); });
+  state.corbeilleMissions=L.filter(function(x){ return x.id!==id; });
+  try{ persist(); }catch(_){} try{ beMissionsRender(); }catch(_){}
+ };
+ G.protMissionEffacer=function(id){
+  var e=etatMissions().find(function(x){ return x.id===id; }); if(!e) return;
+  miniConfirm('Supprimer définitivement la mission « '+(e.mission.client||'(Sans nom)')+' » ? Cette action ne peut pas être annulée.',async function(){
+   await G.protArchiverAvant('avant-suppression');
+   state.corbeilleMissions=etatMissions().filter(function(x){ return x.id!==id; }); try{ persist(); }catch(_){} try{ beMissionsRender(); }catch(_){}
+  },'Supprimer','Annuler');
+ };
+ G.protCorbeilleHtml=function(){
+  if(!admin()) return ''; var L=etatMissions(); if(!L.length) return ''; css();
+  var open=false; try{ open=localStorage.getItem('pcb_open')==='1'; }catch(_){}
+  var rows=L.map(function(e){ var fin=new Date(Date.parse(e.supprimeLe)+JOURS*864e5);
+   return '<div class="pcb-row" data-id="'+E(e.id)+'"><span><b>'+E(e.mission.client||'(Sans nom)')+'</b><small style="display:block">Supprimée le '+E(fmtDate(e.supprimeLe))+' · restaurable jusqu’au '+E(fin.toLocaleDateString('fr-FR'))+(e.taches&&e.taches.length?' · '+e.taches.length+' ouvrage(s) avec elle':'')+'</small></span>'
+    +'<div class="prot-bt"><button type="button" class="ghost" data-pcb-a="effacer">Supprimer définitivement</button><button type="button" class="primary" data-pcb-a="rest">Restaurer</button></div></div>'; }).join('');
+  return '<div class="be-sub pcb"><button type="button" class="prot-h pcb-h" aria-expanded="'+(open?'true':'false')+'" data-pcb-t><span class="fl" aria-hidden="true">▸</span><span class="tx"><b>Missions supprimées ('+L.length+')</b></span></button><div class="pcb-b" '+(open?'':'hidden')+'>'+rows+'</div></div>';
+ };
+ G.protCorbeilleBranche=function(w){
+  if(w.__pcb) return; w.__pcb=1;
+  w.addEventListener('click',function(ev){
+   var t=ev.target.closest('[data-pcb-t]'), a=ev.target.closest('[data-pcb-a]');
+   if(t){ var o=t.getAttribute('aria-expanded')==='true'; t.setAttribute('aria-expanded',o?'false':'true'); var b=t.parentNode.querySelector('.pcb-b'); if(b) b.hidden=o; try{ localStorage.setItem('pcb_open',o?'0':'1'); }catch(_){} return; }
+   if(a){ var row=a.closest('.pcb-row'), id=row&&row.getAttribute('data-id'); if(a.getAttribute('data-pcb-a')==='rest') G.protMissionRestaurer(id); else G.protMissionEffacer(id); }
+  });
+ };
+ G.protMissionRowBtn=function(id){ css(); return admin()?'<span class="be-rowbt"><button type="button" class="be-del be-ed" data-be-ed="'+E(id)+'" aria-label="Modifier la mission" title="Modifier la mission">✎</button><button type="button" class="be-del" data-be-del="'+E(id)+'" aria-label="Supprimer la mission" title="Supprimer la mission">🗑</button></span>':''; };
+})(window);
+</script>
 <script>
 /* =====================================================================================================
    DEUX ESPACES SÉPARÉS POUR UN OUVRAGE : EG (entreprise générale) et BE (bureau d'études)
@@ -6091,26 +6480,36 @@ const SB_HDR = {apikey:SUPABASE_KEY, 'Content-Type':'application/json'};
 /* Stockage en ligne via la base propre à l'artefact (capability db) : l'état est découpé en morceaux (<256 Ko par document). */
 const SB_CHUNK = 80000; let _sbLast = [];
 async function sbDb(){ if(window.PILOTAGE_SB) return await window.PILOTAGE_SB(); const c = window.claude && window.claude.use ? await window.claude.use('db') : null; if(!c) throw new Error('stockage en ligne indisponible (connexion claude.ai requise)'); return c; }
+function protPid(){ return (window.PILOTAGE_PROJET&&window.PILOTAGE_PROJET.id)||'local'; }
+function protBaseSet(ts){ try{ if(ts) localStorage.setItem('pilotage_base_'+protPid(),ts); }catch(e){} }
+window.protBaseSet=protBaseSet;
+function protOk(v){ const P=window._protInst; if(P) P.charge=(v!==false); }
+/* Garde-fous de sauvegarde (moteur protEng) : aucune sauvegarde tant que le chargement n'est pas terminé et validé, refus d'écraser par un état beaucoup plus petit ou plus ancien, copie de l'état précédent avant écriture */
+async function sbProt(){
+  if(window._protInst) return window._protInst;
+  const db = await sbDb(); let connu=false; try{ connu = localStorage.getItem('pilotage_known_'+protPid())==='1'; }catch(e){}
+  window._protInst = window.protEng.creer({db, connu});
+  return window._protInst;
+}
+window.sbProt = sbProt;
 async function sbPull(){
-  const db = await sbDb();
-  const m = await db.doc('pilotage/meta').get();
-  if(!m.exists) return null;
-  const meta = m.data(), n = meta.n|0, parts = [];
-  for(let k=0;k<n;k+=6){ const batch = await Promise.all(Array.from({length:Math.min(6,n-k)},(_,x)=>db.doc('pilotage/p'+(k+x)).get())); batch.forEach(d=>parts.push(d.exists?d.data().s:'')); }
-  _sbLast = parts.slice();
-  return {data: heavyParse(parts.join('')), updated_at: meta.ts};
+  const P = await sbProt();
+  const r = await P.pull();
+  if(!r) return null;
+  try{ localStorage.setItem('pilotage_known_'+protPid(),'1'); }catch(e){}
+  _sbLast = r.parts.slice();
+  /* le chargement n'est « autorisé à sauvegarder » qu'une fois la décision de démarrage prise (voir protOk) */
+  P.charge = false;
+  try{ return {data: heavyParse(r.str), updated_at: r.meta.ts}; }catch(e){ const er=new Error('protection:incoherent'); er.code='incoherent'; er.prot=true; throw er; }
 }
 async function sbPush(data){
   if(window.PILOTAGE_RO) return;
-  const db = await sbDb();
-  const str = lightJSON(data), chunks = [];
-  for(let k=0;k<str.length;k+=SB_CHUNK) chunks.push(str.slice(k,k+SB_CHUNK));
-  const old = _sbLast.length;
-  for(let k=0;k<chunks.length;k++){ if(_sbLast[k]!==chunks[k]) await db.doc('pilotage/p'+k).set({s:chunks[k]}); }
-  await db.doc('pilotage/meta').set({n:chunks.length, ts:new Date().toISOString(), size:str.length});
+  const db = await sbDb(), P = await sbProt();
+  const str = lightJSON(data);
+  const meta = await P.push(str, {cnt: window.protEng.compter(data), force: !!window._sbForce});
+  window._sbForce = false; _sbLast = P.parts.slice(); protBaseSet(meta.ts);
+  try{ localStorage.setItem('pilotage_known_'+protPid(),'1'); }catch(e){}
   try{ if(typeof window.chResumeEcrire==='function') await window.chResumeEcrire(db); }catch(e){ /* le résumé est un plus : il ne bloque jamais la sauvegarde */ }
-  for(let k=chunks.length;k<old;k++){ try{ await db.doc('pilotage/p'+k).delete(); }catch(e){} }
-  _sbLast = chunks;
 }
 function sbDirty(v){ try{ if(v===undefined) return localStorage.getItem('pilotage_dirty')==='1'; if(v) localStorage.setItem('pilotage_dirty','1'); else localStorage.removeItem('pilotage_dirty'); }catch(e){ return false; } }
 
@@ -6231,6 +6630,7 @@ async function pushToSupabase(){
       clearTimeout(sbSyncTimer); sbSyncTimer = setTimeout(pushToSupabase, 300);
     }
   } catch(e){
+    if(e && e.prot){ sbDirty(true); window._sbForce=false; protGerer(e); return; }
     console.error('Supabase sync erreur', e);
     sbDirty(true);
     if(navigator.onLine===false) setSyncStatus('ko','📴 Hors ligne — saisies gardées sur l’appareil, envoi au retour du réseau');
@@ -6261,6 +6661,7 @@ async function initSupabaseSync(){
       }
       try{ localStorage.setItem('pilotage_state', lightJSON(state)); localStorage.setItem('pilotage_pid', pidNow); localStorage.setItem('pilotage_synced','1'); }catch(e){}
       renderAll(); try{ renderTravaux(); }catch(e){}
+      protOk(true); protBaseSet(remote&&remote.updated_at);
       if(!(remote&&remote.data)) await pushToSupabase();
       setSyncStatus('ok','Synchronisé'+((remote&&remote.data)?' (données en ligne)':' (projet vide)')); try{ blobPullMissing(); }catch(e){}
       return;
@@ -6273,31 +6674,80 @@ async function initSupabaseSync(){
       state = mergeState(remote.data);
       try{ userRebase(); }catch(e){}
       try{ localStorage.setItem('pilotage_state', lightJSON(state)); localStorage.setItem('pilotage_synced','1'); }catch(e){}
+      sbDirty(false); protBaseSet(remote.updated_at); protOk(true);
       renderAll();
       if(document.getElementById('page-travaux').classList.contains('active')) renderTravaux();
       if(document.getElementById('page-planif').classList.contains('active')) renderPlanif();
       setSyncStatus('ok','Synchronisé (données en ligne)'); blobPullMissing();
+      setTimeout(()=>{ try{ window.protNotifierOrphelins(window._protInst); }catch(e){} },1500);
     };
     let synced=false; try{ synced=localStorage.getItem('pilotage_synced')==='1'; }catch(e){}
     const differ = remote && remote.data && Math.abs(nr-nl) > 0.1*Math.max(nr,nl,1);
-    if(remote && remote.data && (!synced || differ)){
+    /* état plus ancien que celui du cloud : un autre appareil a enregistré depuis la dernière synchronisation de celui-ci */
+    let baseTs=''; try{ baseTs=localStorage.getItem('pilotage_base_'+protPid())||''; }catch(e){}
+    const cL=window.protEng.compter(state), cR=(remote&&remote.data)?window.protEng.compter(remote.data):null;
+    const autre = !!(remote&&remote.data&&baseTs&&remote.updated_at&&remote.updated_at!==baseTs);
+    const diffCnt = !!(cR && Object.keys(cR).some(k=>cL[k]!==cR[k]));
+    const conflit = !!(remote && remote.data && sbDirty() && (autre || (!baseTs && diffCnt)));
+    if(remote && remote.data && (!synced || differ || conflit)){
       const dt=remote.updated_at?new Date(remote.updated_at).toLocaleString('fr-FR'):'?';
-      window._sbAdopt=adopt; window._sbKeepLocal=async()=>{ closeModal(); if(!snap('pilotage_bak_remote',remote.data,nr)) exportData(); sbHold=false; await pushToSupabase(); };
-      openModal(`<h3>Synchronisation : quelle version garder ?</h3><p>En ligne : <b>${nr}</b> ouvrages (enregistrées le ${dt}).<br>Cet appareil : <b>${nl}</b> ouvrages.</p><p style="font-size:12.5px;color:var(--ink-soft);">L'autre version est mise de côté automatiquement : le bouton 🛟 permet de la restaurer.</p><div class="modal-actions" style="flex-wrap:wrap;gap:8px;"><button class="primary" onclick="_sbKeepLocal()">Garder cet appareil (${nl})</button><button class="ghost" onclick="closeModal();_sbAdopt()">Utiliser la version en ligne (${nr})</button></div>`);
+      window._sbAdopt=adopt; window._sbKeepLocal=async()=>{ closeModal(); if(!snap('pilotage_bak_remote',remote.data,nr)) exportData(); sbHold=false; window._sbForce=true; protOk(true); await pushToSupabase(); };
+      window._sbMerge=()=>{ closeModal(); protAct('fusionner'); };
+      const lib=window.protLib||(()=>'');
+      openModal(`<h3>Synchronisation : quelle version garder ?</h3><p>En ligne : <b>${esc(lib(cR)||nr+' ouvrages')}</b> (enregistrées le ${dt}).<br>Cet appareil : <b>${esc(lib(cL)||nl+' ouvrages')}</b>.</p><p style="font-size:12.5px;color:var(--ink-soft);">L'autre version est mise de côté automatiquement : le bouton 🛟 permet de la restaurer. « Fusionner » garde les deux : rien n'est supprimé.</p><div class="modal-actions" style="flex-wrap:wrap;gap:8px;"><button class="primary" onclick="_sbMerge()">Fusionner</button><button class="ghost" onclick="_sbKeepLocal()">Garder cet appareil</button><button class="ghost" onclick="closeModal();_sbAdopt()">Utiliser la version en ligne</button></div>`);
       sbHold=true; setSyncStatus('pending','En attente de votre choix…');
       return;
     }
     if(remote && remote.data && !sbDirty()){
       adopt();
     } else {
+      protOk(true);
       await pushToSupabase();
-      setSyncStatus('ok','Synchronisé');
+      if(!sbHold) setSyncStatus('ok','Synchronisé');
     }
+    window._initTry=0; setTimeout(()=>{ try{ window.protNotifierOrphelins(window._protInst); }catch(e){} },1500);
   } catch(e){
     console.error('Supabase indisponible', e);
+    if(e && e.prot){ sbHold=true; setSyncStatus('ko','Chargement en ligne incomplet — sauvegarde en pause'); try{ window.protRefusOuvrir(e); }catch(_){} return; }
     setSyncStatus('ko','Hors ligne — stockage local uniquement ('+String((e&&(e.code||e.message))||e).slice(0,80)+')');
+    /* lecture impossible (réseau, connexion) : on réessaie le chargement ; en attendant AUCUNE sauvegarde ne part */
+    if(window.PILOTAGE_SB && (window._initTry=(window._initTry||0)+1)<=5) setTimeout(()=>{ initSupabaseSync(); }, 4000*window._initTry);
   }
 }
+/* Sauvegarde refusée par un garde-fou : on attend le choix de l'utilisateur, rien n'est écrasé */
+function protGerer(e){
+  if(e.code==='non_charge'){ setSyncStatus('pending','En attente du chargement des données en ligne…'); sbRetryLater(); return; }
+  sbHold=true; setSyncStatus('pending','En attente de votre choix…');
+  try{ window.protRefusOuvrir(e); }catch(_){}
+}
+async function protAdopterCloud(){
+  const remote = await sbPull(); if(!(remote&&remote.data)) throw new Error('aucune donnée en ligne');
+  try{ localStorage.setItem('pilotage_bak_local', JSON.stringify({ts:Date.now(),n:(state.tasks||[]).length,s:lightJSON(state)})); }catch(e){}
+  state = mergeState(remote.data); try{ userRebase(); }catch(e){}
+  try{ localStorage.setItem('pilotage_state', lightJSON(state)); localStorage.setItem('pilotage_synced','1'); }catch(e){}
+  sbDirty(false); protBaseSet(remote.updated_at); protOk(true); sbHold=false;
+  renderAll(); try{ renderTravaux(); }catch(e){}
+  setSyncStatus('ok','Synchronisé (données en ligne)'); try{ blobPullMissing(); }catch(e){}
+}
+window.protAct = async function(a){
+  try{
+    closeModal();
+    if(a==='garder-ligne') await protAdopterCloud();
+    else if(a==='envoyer'){ window._sbForce=true; sbHold=false; protOk(true); setSyncStatus('pending','Enregistrement…'); await pushToSupabase(); }
+    else if(a==='fusionner'){
+      const remote = await sbPull(); if(!(remote&&remote.data)) throw new Error('aucune donnée en ligne');
+      try{ localStorage.setItem('pilotage_bak_local', JSON.stringify({ts:Date.now(),n:(state.tasks||[]).length,s:lightJSON(state)})); }catch(e){}
+      const r = window.protEng.fusionner(remote.data, JSON.parse(JSON.stringify(state)));
+      state = mergeState(r.etat); try{ userRebase(); }catch(e){}
+      sbHold=false; protOk(true); sbDirty(true);
+      try{ localStorage.setItem('pilotage_state', lightJSON(state)); }catch(e){}
+      renderAll(); await pushToSupabase();
+      miniAlert('Fusion faite : '+r.ajoutes+' élément(s) de cet appareil ont été ajoutés aux données en ligne.');
+    }
+    else if(a==='relire'){ sbHold=false; await initSupabaseSync(); }
+    else if(a==='versions') window.protVersionsOuvrir();
+  }catch(e){ console.error(e); if(typeof miniAlert==='function') miniAlert('Action impossible : '+String((e&&e.message)||e).slice(0,120)); }
+};
 function openRestore(){
   const rd=k=>{ try{ return JSON.parse(localStorage.getItem(k)); }catch(e){ return null; } };
   const L=rd('pilotage_bak_local'), R=rd('pilotage_bak_remote');
@@ -18216,9 +18666,9 @@ const PG_FEATS=[
   function closeDataWin(){ const d=document.getElementById('dtWin'); if(d) d.remove(); }
   function openDataWin(){ if(document.getElementById('dtWin')){ closeDataWin(); return; }
     const d=document.createElement('div'); d.id='dtWin';
-    d.innerHTML='<div class="dt-t">Données</div><button type="button" data-f="exp">📤 Exporter (données ou reporting)</button><button type="button" data-f="res">🛟 Sauvegardes de sécurité</button><button type="button" data-f="dir">📁 Sauvegarder dans un dossier</button><button type="button" data-f="imp">📥 Charger une sauvegarde</button>';
+    d.innerHTML='<div class="dt-t">Données</div><button type="button" data-f="exp">📤 Exporter (données ou reporting)</button><button type="button" data-f="res">🛟 Sauvegardes de sécurité</button><button type="button" data-f="dir">📁 Sauvegarder dans un dossier</button><button type="button" data-f="imp">📥 Charger une sauvegarde</button>'+(window.paIsAdmin&&window.paIsAdmin()?'<button type="button" data-f="ver">🕘 Versions précédentes</button>':'');
     document.body.appendChild(d);
-    d.querySelectorAll('button').forEach(b=>b.onclick=()=>{ const f=b.dataset.f; closeDataWin(); try{ if(f==='exp') exportChoose(); else if(f==='res') openRestore(); else if(f==='dir') saveToFolder(); else document.getElementById('importInput').click(); }catch(e){ console.error(e); } });
+    d.querySelectorAll('button').forEach(b=>b.onclick=()=>{ const f=b.dataset.f; closeDataWin(); try{ if(f==='exp') exportChoose(); else if(f==='res') openRestore(); else if(f==='dir') saveToFolder(); else if(f==='ver') window.protVersionsOuvrir(); else document.getElementById('importInput').click(); }catch(e){ console.error(e); } });
     setTimeout(()=>{ const off=e=>{ if(!d.contains(e.target)&&!e.target.closest('#pvData')){ closeDataWin(); document.removeEventListener('pointerdown',off,true); } }; document.addEventListener('pointerdown',off,true); },0); }
   function buildSidebar(){
     const nav=document.getElementById('tabMenu'); if(!nav) return; const head=nav.querySelector('.sb-head'); if(!head) return;
@@ -27722,14 +28172,19 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
   window.beMissionsRender=function(){
     const w=document.getElementById('beMissionsWrap'); if(!w) return;
     beFormationSync();
+    try{ if(window.protCorbeillePurger) window.protCorbeillePurger(); }catch(e){}
     const L=L_missions();
     w.innerHTML = '<div class="be-mt"><div class="be-mt-top"><h2>📋 Missions</h2>'
       +(beAdmin()?'<button type="button" class="primary be-addbtn" id="beMAdd">＋ Mission</button>':'')
       +'</div>'
-      +(L.length?'<div class="be-list">'+L.map(m=>'<div class="be-row" data-id="'+esc(m.id)+'"><span class="be-row-m">'+(beIsDimMission(m)?''+illuSvg('dim','be-row-dim')+'':'')+'<b>'+esc(m.client||'(Sans nom)')+'</b><small>'+(m.projet?esc(m.projet)+' · ':'')+esc(beTypeMissionNom(m.typeMissionId)||'Type non défini')+(m.dateDebut?' · '+esc(fmtDate(m.dateDebut)):'')+(m.dateFin?' → '+esc(fmtDate(m.dateFin)):'')+'</small></span></div>').join('')+'</div>':'<p class="be-empty">Aucune mission pour l’instant.</p>')
+      +(L.length?'<div class="be-list">'+L.map(m=>'<div class="be-row" data-id="'+esc(m.id)+'"><span class="be-row-m">'+(beIsDimMission(m)?''+illuSvg('dim','be-row-dim')+'':'')+'<b>'+esc(m.client||'(Sans nom)')+'</b><small>'+(m.projet?esc(m.projet)+' · ':'')+esc(beTypeMissionNom(m.typeMissionId)||'Type non défini')+(m.dateDebut?' · '+esc(fmtDate(m.dateDebut)):'')+(m.dateFin?' → '+esc(fmtDate(m.dateFin)):'')+'</small></span>'+(window.protMissionRowBtn?window.protMissionRowBtn(m.id):'')+'</div>').join('')+'</div>':'<p class="be-empty">Aucune mission pour l’instant.</p>')
+      +(window.protCorbeilleHtml?window.protCorbeilleHtml():'')
       +'</div>';
     const b=document.getElementById('beMAdd'); if(b) b.onclick=()=>beMissionEdit(null);
     if(beAdmin()) w.querySelectorAll('.be-row[data-id]').forEach(r=>r.onclick=()=>beMissionOpen(L.find(m=>m.id===r.dataset.id)));
+    w.querySelectorAll('[data-be-ed]').forEach(x=>x.onclick=ev=>{ ev.stopPropagation(); const m=L.find(z=>z.id===x.dataset.beEd); if(m) beMissionEdit(m,true); });
+    w.querySelectorAll('[data-be-del]').forEach(x=>x.onclick=ev=>{ ev.stopPropagation(); window.protMissionSupprimer(x.dataset.beDel); });
+    if(window.protCorbeilleBranche) window.protCorbeilleBranche(w);
   };
   /* Clic sur une mission : si c'est une mission d'élaboration (béton armé / métallique / pré-dimensionnement),
      ouvre directement la base Travaux filtrée sur Gros œuvre/Structure + le projet de la mission.
@@ -27775,23 +28230,24 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
       body='<div class="field"><label>Mission (client)</label><input type="text" id="be-m-a" value="'+esc(m.client||'')+'"></div>'
         +'<div class="field"><label>Type de mission</label><select id="be-m-t">'+typeOpts+'</select></div>'
         +'<div class="field" id="be-m-pf"'+(beMissionSansProjet(m.typeMissionId)?' hidden':'')+'><label>Projet <span style="color:var(--rust);">*</span></label><select id="be-m-p">'+beProjetOptsHtml(m.projet||'').replace('— Aucun —','— Choisir —')+'</select></div>'
+        +'<div class="field"><label>Description</label><textarea id="be-m-desc" rows="2" style="width:100%;box-sizing:border-box;">'+esc(m.description||'')+'</textarea></div>'
         +'<div class="field"><label>Date de début</label><input type="date" id="be-m-c" value="'+esc(m.dateDebut||'')+'"></div>'
         +'<div class="field"><label>Date de fin</label><input type="date" id="be-m-d" value="'+esc(m.dateFin||'')+'"></div>'
         +'<div class="field" style="display:flex;align-items:center;gap:8px;margin-top:-4px;"><input type="checkbox" id="be-m-ia" style="width:auto;" '+(m.chatbotIA?'checked':'')+'><label for="be-m-ia" style="margin:0;">🤖 Activer le chatbot IA (assistant de dimensionnement) sur cette mission</label></div>'
         +'<div class="modal-actions">'
         +(nw?'':'<button class="ghost" style="color:var(--rust); border-color:var(--rust);" onclick="beMissionDel(\''+m.id+'\')">Supprimer</button>')
         +'<button class="primary" onclick="beMissionSave('+(nw?'null':'\''+m.id+'\'')+')">Enregistrer</button>'
-        +(nw?'<button class="ghost" onclick="closeModal()">Annuler</button>':'<button class="ghost" onclick="beMissionEdit(L_missions().find(x=>x.id===\''+esc(m.id)+'\'))">Annuler</button>')
+        +(nw?'<button class="ghost" onclick="closeModal()">Annuler</button>':'<button class="ghost" onclick="beMissionEdit(window.beMissionsAll().find(x=>x.id===\''+esc(m.id)+'\'))">Annuler</button>')
         +'</div>';
     }else{
       body='<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">'
         +'<div style="min-width:0;"><h1 style="font-size:22px;margin:0 0 2px;line-height:1.25;word-break:break-word;color:var(--ink);">'+esc(m.client||'—')+'</h1>'
         +'<p style="margin:0;font-size:14.5px;color:var(--ink-soft);">'+(m.projet?esc(m.projet):(beMissionSansProjet(m.typeMissionId)?'':'Projet non renseigné'))+'</p></div>'
-        +'<button type="button" class="ghost" aria-label="Modifier la mission" style="flex:0 0 auto;" onclick="beMissionEdit(L_missions().find(x=>x.id===\''+esc(m.id)+'\'),true)">✎</button>'
+        +'<button type="button" class="be-del be-ed" aria-label="Modifier la mission" title="Modifier la mission" style="flex:0 0 auto;" onclick="beMissionEdit(window.beMissionsAll().find(x=>x.id===\''+esc(m.id)+'\'),true)">✎</button>'
         +'</div>'
         +'<div class="be-sub" style="padding-top:8px;"><p style="margin:2px 0;font-size:14px;"><b>Type :</b> '+(esc(beTypeMissionNom(m.typeMissionId))||'—')+'</p>'
-        +'<p style="margin:2px 0;font-size:14px;"><b>Période :</b> '+(m.dateDebut?esc(fmtDate(m.dateDebut)):'?')+' → '+(m.dateFin?esc(fmtDate(m.dateFin)):'?')+'</p></div>'
-        +'<div class="modal-actions"><button class="ghost" onclick="closeModal()">Fermer</button></div>';
+        +(m.description?'<p style="margin:2px 0;font-size:14px;"><b>Description :</b> '+esc(m.description)+'</p>':'')+'<p style="margin:2px 0;font-size:14px;"><b>Période :</b> '+(m.dateDebut?esc(fmtDate(m.dateDebut)):'?')+' → '+(m.dateFin?esc(fmtDate(m.dateFin)):'?')+'</p>'+(m.modifieLe?'<p class="be-mod">Modifiée le '+esc(new Date(m.modifieLe).toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}))+(m.modifiePar?' par '+esc(m.modifiePar):'')+'</p>':'')+'</div>'
+        +'<div class="modal-actions">'+(beAdmin()?'<button class="ghost" style="color:var(--rust); border-color:var(--rust);" onclick="protMissionSupprimer(\''+esc(m.id)+'\')">Supprimer</button>':'')+'<button class="ghost" onclick="closeModal()">Fermer</button></div>';
     }
     openModal('<button class="close-x" onclick="closeModal()" aria-label="Fermer" title="Fermer">×</button><h3>'+(nw?'Nouvelle mission':'Mission')+'</h3>'
       +body
@@ -47449,7 +47905,7 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
   window.beOuvrageDel=function(missionId,id){
     miniConfirm('Supprimer cet élément à dimensionner ?',()=>{ const m=L_missions().find(x=>x.id===missionId); if(!m) return; m.ouvrages=beOuvragesOf(m).filter(x=>x.id!==id); beSave(); beMissionEdit(m); });
   };
-  window.beMissionSave=function(id){
+  window.beMissionSave=async function(id){
     const client=document.getElementById('be-m-a').value.trim();
     const typeMissionId=document.getElementById('be-m-t').value||'';
     const sansProjet=beMissionSansProjet(typeMissionId);
@@ -47459,9 +47915,13 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
     const chatbotIA=!!document.getElementById('be-m-ia').checked;
     if(!client){ miniAlert('Le nom du client est requis.'); return; }
     if(!projet&&!sansProjet){ miniAlert('Le projet associé à la mission est requis.'); return; }
+    const description=(document.getElementById('be-m-desc')||{value:''}).value.trim();
     let mm;
-    if(!id){ mm={id:uid('MI'),client,projet,typeMissionId,dateDebut,dateFin,chatbotIA}; L_missions().push(mm); }
-    else{ mm=L_missions().find(x=>x.id===id); if(mm){ mm.client=client; mm.projet=projet; mm.typeMissionId=typeMissionId; mm.dateDebut=dateDebut; mm.dateFin=dateFin; mm.chatbotIA=chatbotIA; } }
+    if(!id){ mm={id:uid('MI'),client,projet,typeMissionId,dateDebut,dateFin,chatbotIA,description}; L_missions().push(mm); }
+    else{ mm=L_missions().find(x=>x.id===id);
+      /* modification importante (client, projet ou type) : version de sécurité archivée juste avant */
+      if(mm && (mm.client!==client||mm.projet!==projet||mm.typeMissionId!==typeMissionId) && window.protArchiverAvant){ try{ await window.protArchiverAvant('avant-modification'); }catch(e){} }
+      if(mm){ mm.client=client; mm.projet=projet; mm.typeMissionId=typeMissionId; mm.dateDebut=dateDebut; mm.dateFin=dateFin; mm.chatbotIA=chatbotIA; mm.description=description; mm.modifieLe=new Date().toISOString(); mm.modifiePar=beMeNom(); } }
     if(mm) beMissionFormationSession(mm);
     beSave(); beMissionsRender();
     if(mm) beMissionEdit(mm); else closeModal();
@@ -47486,9 +47946,8 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
       if(typeof beFormationRenderAdmin==='function'&&document.getElementById('beFormationWrap')) beFormationRenderAdmin();
     }catch(e){ console.warn('beMissionFormationSession',e); }
   }
-  window.beMissionDel=function(id){
-    miniConfirm('Supprimer cette mission ?', ()=>{ state.missions=L_missions().filter(x=>x.id!==id); beSave(); closeModal(); beMissionsRender(); });
-  };
+  /* suppression : plus jamais brutale (confirmation, choix pour les ouvrages, corbeille 30 jours, version de sécurité avant) */
+  window.beMissionDel=function(id){ window.protMissionSupprimer(id); };
 
   /* ================= INDICES KILOMÉTRIQUES (admin) ================= */
   window.bekIndicesManage=function(){
