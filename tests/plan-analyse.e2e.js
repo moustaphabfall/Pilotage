@@ -19,7 +19,7 @@ const LEC=()=>({message:'ok',lecture:{niveaux:[{nom:'RDC',cote_cm:0}],cotes_lues
    window.dimIaCall=function(corps){ window.__corps.push(JSON.parse(JSON.stringify(corps)));
     if(window.__mode==='ko') return Promise.resolve({resp:{ok:false},j:{}});
     return Promise.resolve({resp:{ok:true},j:{data:window.__lec}}); };
-   window.__lec=null;
+   window.__lec=null; setInterval(function(){ var b=document.querySelector('#depDlg [data-dta="apres"]'); if(b) b.click(); },100);
    window.deposer=function(){ var g=atob(B64), c=document.createElement('canvas'); c.width=W; c.height=H; var x=c.getContext('2d'), im=x.createImageData(W,H), i; for(i=0;i<W*H;i++){ var v=g.charCodeAt(i); im.data[i*4]=v; im.data[i*4+1]=v; im.data[i*4+2]=v; im.data[i*4+3]=255; } x.putImageData(im,0,0); var src=c.toDataURL('image/png'); openPlanForm(src,W,H,'Plan RDC synthétique'); savePlan(); return src; };
   },{B64,W,H});
   return {p,errs};
@@ -37,6 +37,10 @@ const LEC=()=>({message:'ok',lecture:{niveaux:[{nom:'RDC',cote_cm:0}],cotes_lues
  ok(pcs.every(e=>e.st==='non_verifie'||e.st==='accepte'),'rien n’est accepté d’office'); const nbAppels=await p.evaluate(()=>window.__corps.length); ok(nbAppels===1,'un seul appel (seule l’image réduite part) '+nbAppels);
  const past=await p.evaluate(()=>window.__plpState.draft.pastilles.map(e=>({nom:e.nom,pn:e.pos_norm,dm:e.dimensions_cm,an:e.analyse||null})));
  const po=past.filter(e=>e.nom==='Fenêtre 1')[0]; ok(po&&po.an&&po.an.source==='ouverture'&&po.an.etat==='mesure','fenêtre mesurée sur l’ouverture du mur'); ok(po&&Math.abs(po.pn.x*W-265)<3&&Math.abs(po.pn.y*H-100)<3,'position de la fenêtre sur le mur'); ok(po&&Math.abs(po.dm.longueur-325)<12,'largeur de la fenêtre mesurée '+(po&&po.dm.longueur));
+ await p.evaluate(()=>docTrait.ouvrir('plan:'+state.plans[state.plans.length-1].id)); await p.waitForTimeout(300);
+ const rg=await p.evaluate(()=>({v:!!document.querySelector('#depDlg [data-dta="verifier"],[data-dta="verifier"]'),l:!!document.querySelector('[data-dta="local"]')})); ok(rg.v||rg.l,'registre « Traiter ce document » : accès à la vérification ou à la détection locale '+JSON.stringify(rg));
+ await p.evaluate(()=>{ var b=document.querySelector('[data-dta="verifier"]'); if(b) b.click(); }); await p.waitForTimeout(500);
+ ok(await p.evaluate(()=>!!document.querySelector('.vfSvg')),'depuis le registre : l’écran « Vérifier la superposition » s’ouvre');
  ok(errs.length===0,'aucune erreur de page (1) '+errs.join('|'));
  /* 2. écran « Vérifier la superposition » aux trois largeurs */
  for(const [w,h] of [[1100,900],[820,1000],[390,844]]){
