@@ -11,7 +11,7 @@ const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
   await p.evaluate(()=>{
    state.projet={nom:'Résidence A'}; state.niveaux=['RDC']; state.metiers=[{id:'m1',nom:'Gros œuvre'}];
    const c=document.createElement('canvas'); c.width=800; c.height=400; const g=c.getContext('2d'); g.fillStyle='#eee'; g.fillRect(0,0,800,400); state.plans[0].src=c.toDataURL('image/png'); state.plans[0].w=800; state.plans[0].h=400; state.plans[0].niveau='RDC';
-   state.tasks=[{id:'T1',quoi:'Mur périphérique',niveau:'RDC',metierId:'m1',etat:'afaire',pct:0,pos:{planId:'PL-RDC',x:.3,y:.3}},{id:'T2',quoi:'Dalle haute',niveau:'RDC',metierId:'m1',etat:'encours',pct:40,pos:{planId:'PL-RDC',x:.6,y:.55}}];
+   state.tasks=[{id:'T1',quoi:'Mur périphérique',niveau:'RDC',metierId:'m1',etat:'afaire',pct:0,pos:{planId:'PL-RDC',x:.85,y:.75}},{id:'T2',quoi:'Dalle haute',niveau:'RDC',metierId:'m1',etat:'encours',pct:40,pos:{planId:'PL-RDC',x:.92,y:.3}}];
    const G={cfg:{node:46,len:220},nodes:[{id:'N1',ref:{kind:'task',id:'T1'},action:'Pose',x:140,y:140},{id:'N2',ref:{kind:'task',id:'T2'},action:'Coulage',x:460,y:140}],arcs:[{id:'A1',ref:{kind:'task',id:'T1'},action:'Pose',from:'N1',to:'N2'}]};
    state.planG={etude:JSON.parse(JSON.stringify(G)),exe:JSON.parse(JSON.stringify(G))};
    state.documents=[{id:'Dplanning',planning:true,nom:'Planning',docType:'Planning',niveau:'',emetteur:'',phase:'',periode:'',zone:'',discipline:'',type:'',numero:'',indice:'A',format:'',etat:'aemettre',date:'',fichier:'',taille:0,etapeNom:'E0',etapeTot:'',etapeTard:''}];
