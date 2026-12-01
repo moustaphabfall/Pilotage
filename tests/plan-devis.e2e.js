@@ -37,6 +37,9 @@ const LEC=()=>({message:'Plan de chauffage lu.',lecture:{niveaux:[{nom:'RDC',cot
   return {p,errs};
  }
  const clic=(p,a,id)=>p.click('#pdPage [data-a="'+a+'"]'+(id?'[data-id="'+id+'"]':''));
+ const hs=p=>p.evaluate(()=>document.querySelector('#pdPage [data-a="tete"]').getAttribute('aria-checked'));
+ const vider=async p=>{ let k=await hs(p); if(k==='true') await clic(p,'tete'); else if(k==='mixed'){ await clic(p,'tete'); await clic(p,'tete'); } };
+ const toutc=async p=>{ if(await hs(p)!=='true') await clic(p,'tete'); };
  const step=p=>p.evaluate(()=>window.pdTest.etat()&&window.pdTest.etat().step);
  const liens=(p,lid)=>p.evaluate(lid=>{ const l=state.finDocs.filter(d=>d.id==='FIN-T')[0].lignes.filter(x=>x.id===lid)[0]; return (l.liens||[]).map(k=>k.tid).length; },lid);
  const sansDefil=p=>p.evaluate(()=>{ const r=document.getElementById('pdPage'), bad=[]; [r].concat([].slice.call(r.querySelectorAll('.pdMain'))).forEach(e=>{ if(e.scrollWidth>e.clientWidth+1) bad.push(e.className+':'+e.scrollWidth+'>'+e.clientWidth); }); return bad.join(','); });
@@ -53,15 +56,15 @@ const LEC=()=>({message:'Plan de chauffage lu.',lecture:{niveaux:[{nom:'RDC',cot
  const coches=await p.evaluate(()=>[].map.call(document.querySelectorAll('#pdPage [data-a="ck"][data-k="l"]'),b=>b.dataset.id+':'+b.getAttribute('aria-checked')).join(','));
  ok(/G2:true/.test(coches)&&/G3:true/.test(coches)&&/G6:true/.test(coches)&&/G4:false/.test(coches)&&/G1:false/.test(coches),'lignes du niveau du plan pré-cochées, les autres non : '+coches);
  ok(await p.evaluate(()=>document.querySelector('#pdPage [data-a="ck"][data-id="G5"]').disabled),'ligne contestée : case bloquée');
- ok(await p.evaluate(()=>document.querySelectorAll('#pdPage .pdArr').length>0)&&!await p.evaluate(()=>/eye|œil|👁/i.test(document.getElementById('pdPage').innerHTML)),'flèches de dépliage, aucun œil');
+ ok(await p.evaluate(()=>document.querySelectorAll('#pdPage .dtArr').length>0)&&!await p.evaluate(()=>/eye|œil|👁/i.test(document.getElementById('pdPage').innerHTML)),'flèches de dépliage, aucun œil');
  await p.fill('#pdQ','robinet'); await p.waitForTimeout(100); ok(await p.evaluate(()=>document.querySelectorAll('#pdPage [data-a="ck"][data-k="l"]').length)===1,'recherche : une seule ligne');
  await p.fill('#pdQ',''); await p.waitForTimeout(100);
- await clic(p,'rien'); ok(await p.evaluate(()=>document.querySelector('[data-a="suite2"]').disabled),'rien de coché : lecture impossible');
- await clic(p,'tout'); ok(await p.evaluate(()=>[].filter.call(document.querySelectorAll('#pdPage [data-a="ck"][data-k="l"]'),b=>b.getAttribute('aria-checked')==='true').length)===5,'tout cocher : cinq lignes (la contestée reste décochée)');
- await clic(p,'rien');
+ await vider(p); ok(await p.evaluate(()=>document.querySelector('[data-a="suite2"]').disabled),'rien de coché : lecture impossible');
+ await toutc(p); ok(await p.evaluate(()=>[].filter.call(document.querySelectorAll('#pdPage [data-a="ck"][data-k="l"]'),b=>b.getAttribute('aria-checked')==='true').length)===5,'tout cocher : cinq lignes (la contestée reste décochée)');
+ await vider(p);
  await p.evaluate(()=>{ const b=document.querySelector('#pdPage [data-a="ck"][data-k="n"][data-id*="RDC"]'); b.click(); });
  ok(await p.evaluate(()=>[].filter.call(document.querySelectorAll('#pdPage [data-a="ck"][data-k="l"]'),b=>b.getAttribute('aria-checked')==='true').length)>=3,'cocher un niveau coche ses lignes');
- await clic(p,'rien'); await p.evaluate(()=>{ ['G1','G2','G3','G4','G6'].forEach(id=>{ const b=document.querySelector('#pdPage [data-a="ck"][data-k="l"][data-id="'+id+'"]'); if(b&&b.getAttribute('aria-checked')!=='true') b.click(); }); });
+ await vider(p); await p.evaluate(()=>{ ['G1','G2','G3','G4','G6'].forEach(id=>{ const b=document.querySelector('#pdPage [data-a="ck"][data-k="l"][data-id="'+id+'"]'); if(b&&b.getAttribute('aria-checked')!=='true') b.click(); }); });
  if(CAPT) await p.screenshot({path:CAPT+'/PD-lignes-bureau.png'});
  ok(await sansDefil(p)==='','étape 2 : pas de défilement horizontal');
  await clic(p,'suite2'); await p.waitForFunction(()=>window.pdTest.etat().step==='valider',null,{timeout:15000});

@@ -50,7 +50,8 @@ const LEC=()=>({message:'Plan de chauffage lu.',lecture:{niveaux:[{nom:'RDC',cot
  await recharger(p); ok(/Dépôt de plan en cours/.test(await band(p))&&/étape 1 sur 5/.test(await band(p)),'après rechargement : bandeau étape 1 sur 5 ('+await band(p)+')');
  await p.click('#depBandeau [data-dba="reprendre"]'); await p.waitForTimeout(300); ok(await step(p)==='devis','Reprendre : étape 1 rouverte');
  await clic(p,'pickd','FIN-T'); await clic(p,'suite1'); await p.waitForTimeout(200);
- await clic(p,'rien'); await clic(p,'ck','G2').catch(()=>{}); 
+ for(let i=0;i<2;i++){ if(await p.evaluate(()=>document.querySelector('#pdPage [data-a="tete"]').getAttribute('aria-checked'))!=='false') await clic(p,'tete'); }
+ await p.click('#pdPage [data-a="ck"][data-k="l"][data-id="G2"]');
  await p.click('#pdPage [data-a="ck"][data-k="l"][data-id="G3"]'); await p.waitForTimeout(100);
  const choisi=await p.evaluate(()=>Object.keys(window.pdTest.etat().ids).sort().join());
  await p.click('#pdPage [data-a="fermer"]'); await p.waitForTimeout(200);
