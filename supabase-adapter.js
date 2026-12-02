@@ -212,8 +212,23 @@
   async function chooseProjet(pre){
     const today = new Date().toISOString().slice(0,10), glob = me.role==='admin';
     let projets = [], mem = {};
-    { const r = await (pre?pre.p:sb.from('projets').select('id,nom,hebergement,type,types_autorises,archive').order('created_at')); projets = r.data||[]; }
-    { const r = await (pre?pre.m:sb.from('projet_membres').select('projet_id,role,fonctions,valide_jusqu,actif,types_autorises,fonction,lots').eq('user_id', me.id)); (r.data||[]).forEach(m=>mem[m.projet_id]=m); }
+    /* Lecture des projets. Une lecture qui échoue ou qui revient vide (jeton pas encore prêt, réseau coupé) ne doit JAMAIS faire croire à un premier démarrage : on relit jusqu'à 3 fois, puis on affiche un écran d'erreur clair au lieu de « Veuillez créer un projet ». */
+    let echec = false;
+    for(let essai=0; essai<3; essai++){
+      let rp, rm;
+      try{
+        rp = await (pre&&!essai ? pre.p : sb.from('projets').select('id,nom,hebergement,type,types_autorises,archive').order('created_at'));
+        rm = await (pre&&!essai ? pre.m : sb.from('projet_membres').select('projet_id,role,fonctions,valide_jusqu,actif,types_autorises,fonction,lots').eq('user_id', me.id));
+      }catch(e){ rp = {error:e}; rm = {error:e}; }
+      if(!rp || !rm || rp.error || rm.error){ echec = true; await new Promise(r=>setTimeout(r, 700*(essai+1))); continue; }
+      echec = false; projets = rp.data||[]; mem = {}; (rm.data||[]).forEach(m=>mem[m.projet_id]=m);
+      if(projets.length || essai>=1) break;
+      await new Promise(r=>setTimeout(r, 600));
+    }
+    if(echec){
+      await new Promise(()=>{ const d = screen('<div class="box"><h2>Connexion impossible</h2><p>Vos projets n’ont pas pu être chargés. Vérifiez votre connexion, puis réessayez. Vos données ne sont pas perdues.</p><button id="pgRe">Réessayer</button><button class="l" id="pgOut">Se déconnecter</button></div>');
+        d.querySelector('#pgRe').onclick = ()=>location.reload(); d.querySelector('#pgOut').onclick = async ()=>{ try{ await sb.auth.signOut(); }catch(e){} location.reload(); }; });
+    }
     projets = projets.filter(p=>glob || (mem[p.id] && mem[p.id].actif));
     projets.forEach(p=>{ const mm=mem[p.id]||{}; p.mrole=glob?'admin':(mm.role||''); p.mfn=mm.fonction||''; p.mlots=mm.lots||null; });
     /* première connexion : aucun projet -> la seule chose possible est de créer un projet (écran bloquant) */
