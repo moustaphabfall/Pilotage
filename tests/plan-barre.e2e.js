@@ -54,7 +54,7 @@ const SHOT=process.env.SHOT_DIR||'';
   if(SHOT) await p.screenshot({path:SHOT+'/plan-barre-'+w+'.png'});
   /* plus d'échelle demandée */
   await p.evaluate(()=>{ lvClose&&0; }); 
-  ok(await p.evaluate(()=>typeof planEchelle==='function'),'fonction d’échelle gardée (données et calcul auto)');
+  ok(await p.evaluate(()=>typeof planEchelle==='undefined'),'plus de fenêtre d’échelle ni de calage manuel (l’échelle est automatique)');
   ok(errs.length===0,'aucune erreur de page ('+w+') '+errs.join('|')); await p.close();
  }
  await b.close(); console.log(n+' vérifications, '+bad+' échec(s)'); process.exit(bad?1:0);
