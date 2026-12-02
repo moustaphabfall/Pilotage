@@ -40,7 +40,7 @@ const LEC=()=>({message:'Plan de chauffage lu.',lecture:{niveaux:[{nom:'RDC',cot
   return {p,errs};
  }
  const sel=(p,ids)=>p.evaluate(ids=>{ const d=document.getElementById('pjDb'); d.querySelectorAll('tbody tr[data-did] .pjd-ck:checked').forEach(c=>c.click()); ids.forEach(i=>{ const c=d.querySelector('tr[data-did="'+i+'"] .pjd-ck'); if(c&&!c.checked) c.click(); }); },ids);
- const bt=p=>p.evaluate(()=>[].map.call(document.querySelectorAll('#pjDb [data-dact="creerlier"]'),e=>({dis:e.disabled,w:e.getBoundingClientRect().width,h:e.getBoundingClientRect().height,nom:e.closest('.pjd-clw').querySelector('.pjd-cll').firstChild.textContent,bar:!!e.closest('.pjd-clbar'),sel:!!e.closest('.pjd-selbar')})));
+ const bt=p=>p.evaluate(()=>[].map.call(document.querySelectorAll('#pjDb [data-dact="creerlier"]'),e=>({dis:e.disabled||e.getAttribute('aria-disabled')==='true',w:e.getBoundingClientRect().width,h:e.getBoundingClientRect().height,nom:e.closest('.pjd-clw').querySelector('.pjd-cll').firstChild.textContent,bar:!!e.closest('.pjd-clbar'),sel:!!e.closest('.pjd-selbar')})));
  const clic=(p,a,id)=>p.click('#pdPage [data-a="'+a+'"]'+(id?'[data-id="'+id+'"]':''));
  const step=p=>p.evaluate(()=>window.pdTest.etat()&&window.pdTest.etat().step);
  const rec=p=>p.evaluate(()=>(state.depotsPlan||[]).map(r=>({p:r.planId,a:!!r.attente,s:r.step})));
@@ -74,7 +74,7 @@ const LEC=()=>({message:'Plan de chauffage lu.',lecture:{niveaux:[{nom:'RDC',cot
  await p.click('#depDlg [data-dta="maintenant"]'); await p.waitForTimeout(100); ok(JSON.stringify(await p.evaluate(()=>window.__appels))==='[["lire","DV1"]]','devis : lancé');
  /* 5. autre type */
  await sel(p,['DX1']); await p.waitForTimeout(100); B=await bt(p);
- ok(B.length===2&&B.every(x=>x.dis)&&/pas traité/.test(await p.evaluate(()=>document.querySelector('#pjDb .pjd-selbar').innerText)),'autre type : bouton grisé avec la raison');
+ ok(B.length===2&&B.every(x=>x.dis)&&/n’est pas un plan/.test(await p.evaluate(()=>document.querySelector('#pjDb .pjd-selbar').innerText)),'autre type : bouton grisé avec la raison');
  ok(errs.length===0,'aucune erreur de page (devis, autre) '+errs.join('|')); await p.close();
  /* 6. anglais et largeurs */
  for(const w of [360,390,820,1100,1440]){ ({p,errs}=await neuf(w,800)); await sel(p,[G1]); await p.waitForTimeout(100);
