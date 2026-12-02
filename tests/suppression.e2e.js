@@ -37,7 +37,7 @@ const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
   const msg=await confirmer(p); ok(/Supprimer 1 ligne/.test(msg||''),'confirmation claire ('+w+')');
   ok(await p.evaluate(()=>!state.documents.some(d=>d.id==='D3')),'une ligne supprimée de l’état ('+w+')');
   ok(await p.evaluate(()=>!document.querySelector('#pjDb tbody tr[data-did="D3"]')),'ligne disparue de la liste ('+w+')');
-  ok(await p.evaluate(()=>/1 supprimé/.test((document.getElementById('clipToast')||{}).textContent||'')),'message « 1 supprimé » ('+w+')');
+  ok(await p.evaluate(()=>/1 supprimé/.test((document.getElementById('notifLayer')||{}).textContent||'')),'message « 1 supprimé » ('+w+')');
   /* une ligne attendue créée par l'application ne revient pas */
   const auto=await p.evaluate(()=>{ const a=state.documents.find(d=>d.auto&&!d.fichier&&d.docType&&d.docType!=='Perspective'&&d.docType!=='Plan d’étage'); return a?{id:a.id,t:a.docType,n:a.niveau||'',d:a.discipline||''}:null; });
   ok(!!auto,'il existe un document attendu créé par l’application ('+w+')');
@@ -64,7 +64,7 @@ const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
   ok(await p.evaluate(()=>document.querySelectorAll('#pjDb tbody tr[data-id]').length>=3),'liste des ouvrages affichée');
   await p.evaluate(()=>{ document.querySelector('#pjDb tbody tr[data-id="T1"] .pjd-ck').click(); }); await p.waitForTimeout(250);
   await p.evaluate(()=>document.querySelector('.pjd-selbar [data-seldel]').click()); const m=await confirmer(p); ok(/Supprimer 1 ouvrage/.test(m||''),'ouvrage : confirmation');
-  const r=await p.evaluate(()=>({tache:!state.tasks.some(t=>t.id==='T1'),dep:!(state.tasks.find(t=>t.id==='T2').dependances||[]).includes('T1'),inter:!state.interlocuteurs[0].taches.some(x=>x.taskId==='T1'),doc:state.documents.find(d=>d.id==='D1').ouvrageTaskId==='',graphe:!state.planG.exe.nodes.some(x=>x.ref.id==='T1')&&!state.planG.exe.arcs.some(a=>a.ref.id==='T1'),autre:state.tasks.some(t=>t.id==='T3')&&state.planG.exe.nodes.some(x=>x.ref.id==='T3'),toast:/1 ouvrage supprimé/.test((document.getElementById('clipToast')||{}).textContent||'')}));
+  const r=await p.evaluate(()=>({tache:!state.tasks.some(t=>t.id==='T1'),dep:!(state.tasks.find(t=>t.id==='T2').dependances||[]).includes('T1'),inter:!state.interlocuteurs[0].taches.some(x=>x.taskId==='T1'),doc:state.documents.find(d=>d.id==='D1').ouvrageTaskId==='',graphe:!state.planG.exe.nodes.some(x=>x.ref.id==='T1')&&!state.planG.exe.arcs.some(a=>a.ref.id==='T1'),autre:state.tasks.some(t=>t.id==='T3')&&state.planG.exe.nodes.some(x=>x.ref.id==='T3'),toast:/1 ouvrage supprimé/.test((document.getElementById('notifLayer')||{}).textContent||'')}));
   ok(r.tache&&r.autre,'ouvrage supprimé, les autres intacts'); ok(r.dep,'dépendances nettoyées'); ok(r.inter,'interlocuteurs nettoyés'); ok(r.doc,'document lié nettoyé'); ok(r.graphe,'graphe du planning nettoyé'); ok(r.toast,'message « 1 ouvrage supprimé »');
   await p.evaluate(()=>{ window.pgSupprOuvrages(['T2']); }); ok(await p.evaluate(()=>!state.tasks.some(t=>t.id==='T2')),'suppression directe d’un ouvrage');
   /* ligne de plan dans la GED : ne revient pas */

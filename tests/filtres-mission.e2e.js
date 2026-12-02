@@ -25,19 +25,19 @@ const PREP=()=>{
   /* 1. ouvrages : mission Alpha, ouvrages d'un autre nom de projet */
   await go('Alpha'); await mode('exe'); let r=await info();
   ok(r.h1==='Ouvrages du projet'&&r.rib&&r.open===false,w+' : ruban « Mission » présent, replié par défaut'); ok(/Mission/.test(r.sum)&&/Diawartoullah — Alpha/.test(r.sum),w+' : valeur visible « client — projet » : '+r.sum); ok(r.sh>=r.min,w+' : ruban de taille minimale ('+r.sh+' px, minimum '+r.min+')');
-  ok(r.hf.length===0&&r.lignesExt===0,w+' : plus de bandeau d’avertissement en dimensionnement : '+r.hf.join('|')); ok(r.filtres===0,w+' : filtres cachés en dimensionnement ('+r.filtres+')'); ok(r.rat.length===1&&/Rattacher…/.test(r.rat[0])&&/existent hors de cette mission/.test(r.rat[0]),w+' : une seule commande discrète « Rattacher… » : '+r.rat.join('|'));
+  ok(r.hf.length===0&&r.lignesExt===0,w+' : plus de bandeau d’avertissement en dimensionnement : '+r.hf.join('|')); ok(r.filtres===0,w+' : filtres cachés en dimensionnement ('+r.filtres+')'); ok(r.rat.length===0,w+' : plus aucun bouton « Rattacher… » dans le ruban : '+r.rat.join('|'));
   ok(r.scroll<=0&&!r.oeil,w+' : pas de défilement horizontal, pas d’œil');
   /* 2. onglet Étude : documents déposés avant visibles, métier non appliqué */
   await mode('etude'); r=await info();
   ok(r.h1==='Documents du projet'&&r.rib,w+' : ruban aussi sur Documents du projet'); ok(r.rows>=2,w+' : documents sans projet ou liés visibles ('+r.rows+')');
   const vis=await p.evaluate(()=>[...document.querySelectorAll('#pjDb tbody tr[data-did]')].map(t=>t.dataset.did).sort().join()); ok(vis.indexOf('D-1')>=0&&vis.indexOf('D-2')<0,w+' : document sans projet visible, document d’un autre projet masqué ('+vis+')');
-  ok(r.hf.length===0&&r.rat.length===1,w+' : documents : pas de bandeau, commande « Rattacher… » seule');
+  ok(r.hf.length===0&&r.rat.length===0,w+' : documents : pas de bandeau, pas de bouton « Rattacher… »');
   /* 3. rattacher les documents */
-  await p.evaluate(()=>{ document.querySelector('#pjDb [data-act="hfRat"]').click(); }); await p.waitForTimeout(300); await p.evaluate(()=>document.getElementById('miniPromptOkBtn').click()); await p.waitForTimeout(300);
+  await p.evaluate(()=>{ window.pjRattacher('etude'); }); await p.waitForTimeout(300); await p.evaluate(()=>document.getElementById('miniPromptOkBtn').click()); await p.waitForTimeout(300);
   r=await p.evaluate(()=>({d2:state.documents.find(x=>x.id==='D-2').projetMission,rows:document.querySelectorAll('#pjDb tbody tr[data-did]').length}));
   ok(r.d2==='Alpha'&&r.rows>=3,w+' : document rattaché au projet et affiché ('+r.d2+', '+r.rows+')');
   /* 4. rattacher les ouvrages, liste mise à jour */
-  await mode('exe'); await p.evaluate(()=>{ document.querySelector('#pjDb [data-act="hfRat"]').click(); }); await p.waitForTimeout(300); await p.evaluate(()=>document.getElementById('miniPromptOkBtn').click()); await p.waitForTimeout(400);
+  await mode('exe'); await p.evaluate(()=>{ window.pjRattacher('exe'); }); await p.waitForTimeout(300); await p.evaluate(()=>document.getElementById('miniPromptOkBtn').click()); await p.waitForTimeout(400);
   r=await p.evaluate(()=>({t:state.tasks.filter(t=>t.mbf.projet==='Alpha').length,beta:state.tasks.find(t=>t.id==='T-B1').mbf.projet,rows:document.querySelectorAll('#pjDb tbody tr[data-id]').length}));
   ok(r.t===3&&r.beta==='Beta'&&r.rows===3,w+' : trois ouvrages rattachés, celui de l’autre mission intact ('+r.t+','+r.beta+','+r.rows+')');
   /* 5. ruban : liste de toutes les missions, changement, recalage, mémorisation */

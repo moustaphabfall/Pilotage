@@ -53,8 +53,8 @@ const doc=(nom)=>{ const d=JSON.parse(fs.readFileSync(FICHIER,'utf8')); d.projet
     /* écran Ouvrages du projet : le filtre masque les ouvrages et le dit */
     const ec=await p.evaluate(()=>{ try{ window.pjOpenOuvragesStructure('', 'Mise en conformité'); }catch(e){ return 'ERR '+e.message; } return 'ok'; }); await p.waitForTimeout(900);
     const vue=await p.evaluate(()=>({btn:(document.querySelector('[data-act="hoteRattacher"]')||{}).textContent,lignes:document.querySelectorAll('#pjDb tbody tr[data-id]').length}));
-    ok(ec==='ok'&&/Rattacher… \(3\)/.test(vue.btn||''),w+' D : l’écran Ouvrages du projet signale les ouvrages sous un autre nom '+JSON.stringify(vue)+ec); ok(vue.lignes===0,w+' D : le filtre masque bien ces ouvrages ('+vue.lignes+')');
-    await p.evaluate(()=>document.querySelector('[data-act="hoteRattacher"]').click()); await p.waitForTimeout(300);
+    ok(ec==='ok'&&!vue.btn,w+' D : plus de bouton « Rattacher… » dans le ruban '+JSON.stringify(vue)+ec); ok(vue.lignes===0,w+' D : le filtre masque bien ces ouvrages ('+vue.lignes+')');
+    await p.evaluate(()=>window.hoteRattacherOuvrir('',window.pjProjLock())); await p.waitForTimeout(300);
     ok(await p.evaluate(()=>document.querySelectorAll('[data-rv-t]').length===3&&/Projet : Mise en conformité/.test(document.querySelector('.rvRoot').textContent)&&/Projet actuel : Exemple Revit/.test(document.querySelector('.rvRoot').textContent)),w+' D : liste simple avec le projet actuel de chaque ouvrage');
     const av=await p.evaluate(()=>state.tasks.map(t=>t.mbf.projet).join()); ok(av==='Exemple Revit,Exemple Revit,Exemple Revit',w+' D : rien n’est changé avant « J’accepte »');
     await p.evaluate(()=>document.querySelector('[data-rv-t]').click()); await clic(p,'rv_rat_ok'); await p.waitForTimeout(300);
