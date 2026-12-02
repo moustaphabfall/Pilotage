@@ -5,6 +5,9 @@ try { importScripts('./push-sw.js'); } catch (e) { /* sans lui, tout le reste fo
 /*IFC-SW-IMPORT-BEGIN : mise en cache du lecteur IFC (fichier séparé ifc-sw.js) */
 try { importScripts('./ifc-sw.js'); } catch (e) { /* sans lui, tout le reste fonctionne */ }
 /*IFC-SW-IMPORT-END*/
+/*DESCENTE-SW-IMPORT-BEGIN : mise en cache de l'outil Descente de charge (fichier séparé descente-sw.js) */
+try { importScripts('./descente-sw.js'); } catch (e) { /* sans lui, tout le reste fonctionne */ }
+/*DESCENTE-SW-IMPORT-END*/
 const CACHE = 'pilotage-v576';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './config.js', './supabase-adapter.js', './sharepoint-adapter.js', './vendor/msal-browser.min.js', './icons/icon-192.png', './icons/logo.svg', './icons/icon-512.png'];
 const LIBS = ['./lib/pixi.min.js','./lib/plan-pixi-core.js','./lib/plan-pixi.js','./lib/plan-pixi-app.js','./lib/pdf.min.js','./lib/pdf.worker.min.js','./lib/jspdf.umd.min.js','./lib/jspdf.plugin.autotable.min.js','./lib/planvec.js','./fonts/fonts.css','./fonts/space-grotesk-500-normal.woff2','./fonts/space-grotesk-600-normal.woff2','./fonts/space-grotesk-700-normal.woff2','./fonts/ibm-plex-sans-400-normal.woff2','./fonts/ibm-plex-sans-500-normal.woff2','./fonts/ibm-plex-sans-600-normal.woff2','./fonts/ibm-plex-sans-400-italic.woff2','./fonts/baloo-bhaijaan-2-latin.woff2','./fonts/baloo-bhaijaan-2-latin-ext.woff2','./fonts/baloo-bhaijaan-2-arabic.woff2','./lib/plan-pixi-depot.js'];
