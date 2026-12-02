@@ -108,6 +108,11 @@ Section "Installer"
   Call VerifierWebView2
   SetOutPath "$APPDATA\Bina"
   WriteUninstaller "$APPDATA\Bina\Desinstaller-Bina.exe"
+  ; Pas de mise à jour automatique par défaut : on met à jour en relançant simplement cet installateur (le réglage reste modifiable depuis le bouton « À propos / mise à jour » dans Revit).
+  IfFileExists "$APPDATA\Bina\maj.json" +6 0
+    FileOpen $1 "$APPDATA\Bina\maj.json" w
+    FileWrite $1 '{$\r$\n  "actif": false$\r$\n}$\r$\n'
+    FileClose $1
   WriteRegStr HKCU "${DESINSTALL_CLE}" "DisplayName" "Bina pour Revit"
   WriteRegStr HKCU "${DESINSTALL_CLE}" "DisplayVersion" "${VERSION_PACK}"
   WriteRegStr HKCU "${DESINSTALL_CLE}" "Publisher" "Bina"
