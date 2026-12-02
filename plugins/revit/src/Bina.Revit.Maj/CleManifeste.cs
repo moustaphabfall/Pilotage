@@ -7,8 +7,8 @@ namespace Bina.Revit.Maj
        puis ce fichier est réécrit avec la partie publique. Tant que les deux champs sont vides, les mises à jour en ligne sont REFUSÉES (jamais de mise à jour sans signature vérifiable). */
     public static class CleManifeste
     {
-        public const string Modulus = "";
-        public const string Exponent = "";
+        public const string Modulus = "r8hY5hkgVSUQPY3ScsRvKijsiqIkeDG1BApfWSJPBMQJ6F2UEpngwP8DDlILKAPvw+CUzKEWyL8tqalKAVLaJ1/zgC/PyOkvZir4kMDv3YXFCSyd3DVCpd3p64QYqTcBKbRVk9cyfdM+MviFcanktSfgoch+NhwSd9uXuUrGo4XyrIZVf996La0BIQA2HEMh1/uuy2lSGLi/DI6mLArQtO0FGpDIiySSMdSgYarYpj1xDPRVh4UILrDyPyuxUmhr/EQmSxj59qf7Lh2Q2pSnVy+mKBGfl1mPtHWdrSshqdld7tSmKVz/vAPUCUWLuDHjD0kXpLvjqnTGR9HvVHlLzOG8PY6PyuFXPJVU0fO8OJs1GFGQMPTuNiEl14AIXywVFoQzDI3UuQ0V+Cqt60Fe+wfIGa5A7yZe3DFWqtaQxTyeCHmVk3pGg/PgINx5SYMkf4iiLAg/c43v3MMqeorm0Crg2vm/LgMbBwGn7UotC6yoKs3PntVQahbSbC8gXH+7";
+        public const string Exponent = "AQAB";
 
         public static bool Configuree { get { return Modulus.Length > 0 && Exponent.Length > 0; } }
 
