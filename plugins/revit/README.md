@@ -12,7 +12,7 @@ Le plugin ajoute dans Revit un onglet **Bina**.
 
 Les boutons « fichier » servent quand la fenêtre Bina n'est pas utilisable (pas de WebView2, pas d'Internet) : l'application, ouverte dans un navigateur normal, retombe sur ces fichiers.
 
-> État : le code est écrit et **compile** (contre l'API de Revit 2023 et 2025) mais **n'a pas été essayé dans Revit**. Premier essai à faire par vous. Si la compilation ou l'essai signale une erreur, envoyez le message.
+> État : le code est écrit et **compile** (contre l'API de Revit 2023, 2024, 2025 et 2026) mais **n'a pas été essayé dans Revit**, ni l'installateur sous Windows. Premier essai à faire par vous. Si la compilation ou l'essai signale une erreur, envoyez le message.
 
 ## La passerelle : comment l'application trouve Revit
 
@@ -50,24 +50,22 @@ Pour forcer le type d'un élément (par exemple mur de soutènement), créez un 
 
 À la fin, une fenêtre liste ce qui n'a pas pu être exporté ou est approché (poutres courbes, dalles non rectangulaires, fondations filantes, petits décalages de niveau).
 
-## Installer pas à pas
+## Installer chez un utilisateur (le pack)
 
-Il faut Windows, Revit 2022 ou plus récent, et le « SDK .NET 8 » (gratuit, dotnet.microsoft.com).
+Un seul fichier : **Installer-Bina-<version>.exe**. Double-clic, aucun droit administrateur, fermer Revit avant.
 
-1. Ouvrez une fenêtre PowerShell dans le dossier `plugins/revit`.
-2. Compilez pour votre version de Revit (exemple 2025) :
-   `dotnet build src/Bina.Revit.Addin -c Release -p:RevitVersion=2025`
-   Les fichiers de l'API Revit sont téléchargés automatiquement depuis NuGet. Si vous préférez ceux de votre Revit :
-   `dotnet build src/Bina.Revit.Addin -c Release -p:RevitVersion=2025 -p:RevitInstallDir="C:\Program Files\Autodesk\Revit 2025"`
-   Revit 2022 à 2024 : .NET Framework 4.8 (dossier `net48`). Revit 2025 et plus : dossier `net8.0-windows`.
-3. Installez :
-   `.\installation\install.ps1 -Revit 2025 -Dossier src\Bina.Revit.Addin\bin\Release\net8.0-windows`
-   (pour 2022 à 2024 : `...\Release\net48`).
-4. Fermez Revit s'il était ouvert, puis rouvrez-le. Si Revit demande s'il faut charger le plugin, répondez « Toujours charger ».
-5. Ouvrez votre maquette. Onglet **Bina**, bouton **Exporter vers Bina**. Choisissez où écrire le fichier.
-6. Dans l'application : Descente de charge > Depuis un plugin > Choisir un fichier. Contrôlez le découpage et la maquette 3D, puis « Créer en bibliothèque ».
+1. L'installateur cherche les Revit présents (2023 et suivants), installe le **chargeur** et une première version du plugin pour chacun, écrit `Bina.addin`, vérifie le composant Microsoft WebView2 (sinon il propose la page de téléchargement), et supprime l'ancienne installation manuelle s'il y en a une.
+2. L'utilisateur ouvre Revit : l'onglet **Bina** est là. Bouton **Bina** : l'application s'ouvre dans Revit, avec son compte, depuis la version en ligne.
+3. Ensuite, **les mises à jour se font toutes seules** (voir `docs/revit-mise-a-jour.md`) : au démarrage, en tâche de fond, sans fenêtre. La nouvelle version est utilisée au démarrage suivant. Si elle ne démarre pas, la précédente revient toute seule.
+4. Bouton **À propos / mise à jour** (onglet Bina) : version utilisée, dernière version annoncée, dernier contrôle, message honnête, bouton « Vérifier maintenant », interrupteur des mises à jour automatiques, journal.
+5. Désinstaller : « Applications » de Windows (Bina pour Revit) ou `%AppData%\Bina\Desinstaller-Bina.exe`. Les fichiers `config.json` et `Bina_Parametres_Partages.txt` sont gardés (vos projets Revit dépendent du second).
 
-Pour désinstaller : supprimez `Bina.addin` et le dossier `Bina` dans `%AppData%\Autodesk\Revit\Addins\<version>`.
+Pour **fabriquer** le pack et préparer la publication : `publication/construire.sh` (voir `docs/revit-mise-a-jour.md`).
+
+### Installation de développement (sans pack)
+
+Il faut Windows, Revit 2023 ou plus récent, et le SDK .NET 8. Dans `plugins/revit` :
+`dotnet build src/Bina.Revit.Addin -c Release -p:RevitVersion=2025` (2023 et 2024 : .NET Framework 4.8, dossier `net48` ; 2025 et plus : `net8.0-windows`), puis `.\installation\install.ps1 -Revit 2025 -Dossier src\Bina.Revit.Addin\bin\Release\net8.0-windows`. Ce chemin charge le cœur directement, sans chargeur ni mise à jour : ne pas l'utiliser en même temps que le pack. Les fichiers de l'API Revit viennent de NuGet (option `-p:RevitInstallDir="C:\\Program Files\\Autodesk\\Revit 2025"` pour ceux de votre Revit).
 
 ## Échange de paramètres Revit ⇄ Bina
 
@@ -108,7 +106,7 @@ Dans l'ordre :
 
 ## Tests (sans Revit)
 
-`dotnet test tests/Bina.Revit.Core.Tests`
+`dotnet test tests/Bina.Revit.Core.Tests` (fichiers, pont, passerelle) et `dotnet test tests/Bina.Revit.Maj.Tests` (mise à jour en ligne : manifeste, signature, empreintes, choix de version, retour arrière, extraction sûre, et un vrai petit serveur local qui simule : mise à jour réussie, empreinte fausse, signature fausse, serveur absent ou en erreur, chargeur trop ancien, année sans version puis ajoutée, redirection ou origine étrangère refusée, plantage après mise à jour).
 
 Ils vérifient l'écriture et la lecture des fichiers (point décimal, champs absents, noms uniques, lecteur JSON, contrôle, noms de paramètres réservés, plan d'écriture avec éléments introuvables ou verrouillés, texte de confirmation) et que les fichiers `exemple/exemple-revit.json` et `exemple/exemple-elements.json` sont identiques à ce que le plugin écrit. Les fichiers d'exemple sont aussi contrôlés par les tests de l'application (`node tests/descente.test.js`, `node tests/revit-echange.test.js`, `node tests/revit-echange.e2e.js`). Le pont est décrit dans `docs/pont-hote.md`.
 
@@ -125,7 +123,10 @@ Ce qui n'est pas testé sans Revit : la fenêtre WebView2 réelle et le pont (la
 ## Dossiers
 
 - `src/Bina.Revit.Core` : écriture et lecture des fichiers, lecteur JSON, noms, contrôle, plan d'écriture des résultats. Aucune dépendance Revit.
-- `src/Bina.Revit.Addin` : boutons du ruban, fenêtre Bina (WebView2) et pont, liste des vues, lecture du modèle, paramètres partagés, fenêtre de confirmation.
+- `src/Bina.Revit.Loader` : le **chargeur** (petit, rarement modifié) : choisit et charge le cœur, copie d'ombre, contrôle en ligne, bouton À propos. Une DLL par année de Revit.
+- `src/Bina.Revit.Maj` : logique de mise à jour sans Revit (manifeste, signature, empreintes, versions, retour arrière), compilée dans le chargeur.
+- `publication` : outil de publication (clés, paquets, signature) et `construire.sh`.
+- `src/Bina.Revit.Addin` : le **cœur** (téléchargé en ligne) : boutons du ruban, fenêtre Bina (WebView2) et pont, liste des vues, lecture du modèle, paramètres partagés, fenêtre de confirmation.
 - `tests/Bina.Revit.Core.Tests` : tests.
 - `exemple/exemple-revit.json`, `exemple/exemple-elements.json`, `exemple/exemple-resultats.json` : fichiers d'exemple conformes.
-- `installation` : manifeste et script d'installation.
+- `installation` : `Bina.nsi` (pack .exe), modèle `Bina.addin` et `install.ps1` (développement).
