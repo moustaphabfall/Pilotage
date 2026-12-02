@@ -8,7 +8,7 @@ const LEC=(cotes)=>({message:'ok',lecture:Object.assign({niveaux:[{nom:'RDC',cot
  const b=await chromium.launch({args:['--no-sandbox']});
  async function neuf(w){
   const p=await b.newPage({viewport:{width:w,height:900}}); const errs=[]; p.on('pageerror',e=>errs.push(e.message));
-  await p.goto(URL_); await p.waitForTimeout(1200);
+  await p.addInitScript(()=>{ try{ localStorage.setItem('planLectureAncienne','1'); }catch(e){} }); /* ces tests vérifient l'ancienne lecture, conservée en repli explicite ; la lecture par défaut est couverte par plan-traiter.e2e.js */ await p.goto(URL_); await p.waitForTimeout(1200);
   await p.evaluate(()=>{ window.__corps=[]; window.__mode='ok'; window.__cotes=true;
    window.dimIaCall=function(corps){ window.__corps.push(JSON.parse(JSON.stringify(corps)));
     if(window.__mode==='pend') return new Promise(function(){});

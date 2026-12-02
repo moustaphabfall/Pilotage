@@ -13,7 +13,7 @@ const LEC=(avecLeg)=>({message:'Plan lu.',lecture:Object.assign({niveaux:[{nom:'
  const b=await chromium.launch({args:['--no-sandbox']});
  async function neuf(w,leg){
   const p=await b.newPage({viewport:{width:w,height:900}}); const errs=[]; p.on('pageerror',e=>errs.push(e.message));
-  await p.goto(URL_); await p.waitForTimeout(1200);
+  await p.addInitScript(()=>{ try{ localStorage.setItem('planLectureAncienne','1'); }catch(e){} }); /* ces tests vérifient l'ancienne lecture, conservée en repli explicite ; la lecture par défaut est couverte par plan-traiter.e2e.js */ await p.goto(URL_); await p.waitForTimeout(1200);
   await p.evaluate(l=>{ window.__corps=[]; window.__lec=l; plpAuto.regler(false);
    window.dimIaCall=function(corps){ window.__corps.push(JSON.parse(JSON.stringify(corps))); return Promise.resolve({resp:{ok:true},j:{data:window.__lec}}); };
    window.deposer=function(k){ var c=document.createElement('canvas'); c.width=800; c.height=600; var g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,800,600); g.fillStyle='#000'; g.fillRect(40+k*7,40,300,200); var src=c.toDataURL('image/png'); openPlanForm(src,800,600,'Plan RDC '+k); savePlan(); return src; };
@@ -30,7 +30,7 @@ const LEC=(avecLeg)=>({message:'Plan lu.',lecture:Object.assign({niveaux:[{nom:'
   let e=await etat(p);
   ok(e.zones===0&&e.taches===0,'rien dans le chantier avant acceptation ('+w+')');
   const corps=await p.evaluate(()=>window.__corps.length); ok(corps===1,'un seul appel IA');
-  const t=await txt(p); ok(/Création rapide des ouvrages/.test(t),'section création rapide'); ok(/Circulations/.test(t)&&/Couloir/.test(t)&&/Escalier 1/.test(t),'circulations listées'); ok(/Porte simple/.test(t)&&/légende lue/i.test(t),'légende affichée');
+  const t=await txt(p); ok(/Création rapide des ouvrages/.test(t),'section création rapide'); ok(/Circulations/.test(t)&&/Couloir/.test(t)&&/Escalier 1/.test(t),'circulations listées'); ok(!/Légende du plan/.test(t),'le bloc « Légende du plan » n’est plus affiché (panneau allégé, fonction conservée dans le code)');
   const nb=await p.evaluate(()=>({btn:document.querySelectorAll('.plpRp [data-pl="rp_ok"]').length,eyes:[...document.querySelectorAll('.plpGrp .plpArw')].map(x=>x.getAttribute('aria-pressed')),grp:document.querySelectorAll('.plpGrp').length}));
   ok(nb.btn===7,'sept lignes à valider ('+nb.btn+')'); ok(nb.grp===3&&nb.eyes.every(x=>x==='true'),'trois groupes pliables avec petite flèche ouvert');
   /* boutons : 3 par ligne au plus, alignés, cibles 44 px */
@@ -59,7 +59,7 @@ const LEC=(avecLeg)=>({message:'Plan lu.',lecture:Object.assign({niveaux:[{nom:'
   ok(errs.length===0,'aucune erreur de page à '+w+' '+errs.join('|')); await p.close();
  }
  /* sans légende : comportement actuel et message clair */
- { let {p,errs}=await neuf(1100,false); await lire(p); const t=await txt(p); ok(/Pas de légende lisible/.test(t),'message : pas de légende lisible'); ok(/pas de légende lisible/.test(t),'puce : pas de légende lisible'); const e=await etat(p); ok(e.zones===0,'rien créé avant accord'); const nb=await p.evaluate(()=>document.querySelectorAll('.plpRp').length); ok(nb===7,'tout est quand même tracé ('+nb+')'); ok(errs.length===0,'aucune erreur de page (sans légende)'); await p.close(); }
+ { let {p,errs}=await neuf(1100,false); await lire(p); const t=await txt(p); ok(/Pas de légende lisible/.test(t),'message : pas de légende lisible'); ok(!/Repère du projet|Plans des autres corps d’état|Pastilles des éléments/.test(t),'les autres blocs retirés du panneau sont absents'); const e=await etat(p); ok(e.zones===0,'rien créé avant accord'); const nb=await p.evaluate(()=>document.querySelectorAll('.plpRp').length); ok(nb===7,'tout est quand même tracé ('+nb+')'); ok(errs.length===0,'aucune erreur de page (sans légende)'); await p.close(); }
  /* accepter un par un puis créer */
  { let {p,errs}=await neuf(1100,true); await lire(p); await echelle(p); await p.click('.plpRp [data-pl="rp_ok"]:not([disabled])'); await p.waitForTimeout(150); await p.click('.plpRp [data-pl="rp_ok"]:not([disabled])'); await p.waitForTimeout(300); let e=await etat(p); ok(e.aValider===5,'deux acceptés'); await p.click('.plpSec[data-plp-sec="plp.rapide"] [data-pl="creer"]'); await p.waitForTimeout(400); e=await etat(p); ok(e.zones+e.taches===2,'seuls les deux acceptés sont créés ('+e.zones+'+'+e.taches+')'); ok(errs.length===0,'aucune erreur de page (un par un)'); await p.close(); }
  /* écarter n'entre pas */

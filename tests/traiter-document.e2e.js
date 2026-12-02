@@ -33,7 +33,7 @@ const LEC=()=>({message:'Plan de chauffage lu.',lecture:{niveaux:[{nom:'RDC',cot
  const DBL=l=>{ window.__corps=[]; window.__mode='ok'; window.__lec=l; window.dimIaCall=function(c){ window.__corps.push(JSON.parse(JSON.stringify(c))); return Promise.resolve({resp:{ok:true},j:{data:JSON.parse(JSON.stringify(window.__lec))}}); }; window.__appels=[]; window.dvlLireDoc=function(id){ window.__appels.push(['lire',id]); }; window.dvlOuvrir=function(id){ window.__appels.push(['ouvrir',id]); }; };
  async function neuf(w,h){
   const p=await b.newPage({viewport:{width:w,height:h||900}}); const errs=[]; p.on('pageerror',e=>errs.push(e.message));
-  await p.goto(URL_); await p.waitForTimeout(1200); await p.evaluate(SEED); await p.evaluate(DBL,LEC());
+  await p.addInitScript(()=>{ try{ localStorage.setItem('planLectureAncienne','1'); }catch(e){} }); /* ces tests vérifient l'ancienne lecture, conservée en repli explicite ; la lecture par défaut est couverte par plan-traiter.e2e.js */ await p.goto(URL_); await p.waitForTimeout(1200); await p.evaluate(SEED); await p.evaluate(DBL,LEC());
   await p.evaluate(()=>{ gedSyncPlans(); state.documents=state.documents||[]; state.documents.push({id:'DV1',nom:'Devis chauffage Dupont',docType:'Devis',niveau:'RDC',discipline:'Architecture',phase:'EXE',emetteur:'Dupont',etat:'aemettre',indice:'0',date:'2026-10-01'},{id:'DX1',nom:'Compte rendu de réunion',docType:'Compte-rendu',niveau:'',discipline:'',etat:'aemettre',indice:'0',date:'2026-10-02'}); persist(); });
   return {p,errs};
  }
