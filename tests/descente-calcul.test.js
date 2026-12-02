@@ -115,6 +115,13 @@ t('chaînes : arbre de poteau à poteau jusqu’à la base, avec fondation', () 
   const r = D.calculer({ niveaux: nivs(2), elements: E }, { conventionPlancher: 'haut', degMode: 'aucune' }, C()), t1 = elem(r, 'c1');
   assert.deepStrictEqual(t1.chaine, ['c1', 'c0']); assert.strictEqual(elem(r, 'c0').fondation.id, 'F'); assert.deepStrictEqual(r.tetes, ['c1']); assert.strictEqual(r.bases.length, 1); assert.strictEqual(r.bases[0].id, 'c0');
 });
+t('document : un plan traité donne des éléments « estimés » (murs épais = voiles supposés, pièces = dalles), tout à valider', () => {
+  const st = { niveaux: ['RDC', 'R+1'], niveauCotes: {}, plans: [{ id: 'P1', nom: 'Plan RDC', niveau: 'RDC', vec: { murs: [{ a: [0, 0], b: [6, 0], epaisseur: 0.2 }, { a: [6, 0], b: [6, 4], epaisseur: 0.2 }, { a: [6, 4], b: [0, 4], epaisseur: 0.2 }, { a: [0, 4], b: [0, 0], epaisseur: 0.2 }, { a: [3, 0], b: [3, 4], epaisseur: 0.1 }] } }, { id: 'P2', nom: 'Plan R+1', niveau: 'R+1', vec: { murs: [{ a: [0, 0], b: [6, 0], epaisseur: 0.2 }, { a: [6, 0], b: [6, 4], epaisseur: 0.2 }, { a: [6, 4], b: [0, 4], epaisseur: 0.2 }, { a: [0, 4], b: [0, 0], epaisseur: 0.2 }] } }],
+    zonesChantier: [{ id: 'Z1', nom: 'Chambre 1', niveau: 'R+1', poly: { planId: 'P2', pts: [[0, 0]], vec: { unit: 'm', pts: [[0, 0], [6, 0], [6, 4], [0, 4]] } } }] };
+  const S = D.lireDocument(st); assert.strictEqual(S.source.type, 'document'); assert.strictEqual(S.comptes.voile, 8); assert.strictEqual(S.comptes.murNP, 1); assert.strictEqual(S.comptes.dalle, 1); assert(S.elements.every(e => e.aValider && /estimation|plan/.test(e.origine)));
+  const r = D.calculer(S, { conventionPlancher: 'haut', degMode: 'aucune' }, C()); assert(r.elements.length === 8 && r.info.length >= 1); const v = r.elements.find(e => e.niv === 'R+1' && e.p1[0] === 0 && e.p1[1] === 4 + 0 || e.nom === 'Mur porteur supposé');
+  const tot = r.elements.filter(e => e.niv === 'R+1').reduce((s, e) => s + e.pied.Qtot, 0); near(tot, 24 * 1.5, 1e-9, 'toute la charge de la dalle de 24 m² arrive sur les voiles'); assert(r.avertissements.length >= 0);
+});
 t('paramètres : bornes respectées, valeur hors bornes ignorée, saisis listés', () => {
   const f = D.paramsFusion({ rhoBeton: 99, gammaG: 1.4, seuilUnSens: 'x', degMode: 'bael' }); assert.strictEqual(f.rhoBeton, 25); assert.strictEqual(f.gammaG, 1.4); assert.strictEqual(f.seuilUnSens, 2); assert.strictEqual(f.degMode, 'bael');
   assert.deepStrictEqual(D.paramsSaisis({ gammaG: 1.4, degMode: 'bael' }).sort(), ['degMode', 'gammaG']);
