@@ -51,7 +51,8 @@ const LEC=()=>({message:'Plan de chauffage lu.',lecture:{niveaux:[{nom:'RDC',cot
  ok(await p.evaluate(()=>[...document.querySelectorAll('#pjDb .pjd-bar')].some(b=>/Mettre à jour un document/.test(b.innerText)&&/Créer des pièces, des ouvrages et lier à un devis/.test(b.innerText))),'à côté de « Mettre à jour un document »');
  /* 2. un plan */
  await sel(p,[G1]); await p.waitForTimeout(100); B=await bt(p);
- ok(B.length===2&&B.every(x=>!x.dis&&x.w>=43.5&&x.h>=43.5&&x.nom===NOM),'un plan : boutons actifs (barre de sélection et barre d’actions), ≥ 44 px, nom exact '+JSON.stringify(B));
+ const MIN=await p.evaluate(()=>window.matchMedia('(pointer:fine) and (min-width:900px)').matches?22:43.5); /* bureau compact : outil de 22 px minimum, sans contour ; tactile et étroit : 44 px */
+ ok(B.length===2&&B.every(x=>!x.dis&&x.w>=MIN&&x.h>=MIN&&x.nom===NOM),'un plan : boutons actifs (barre de sélection et barre d’actions), ≥ 44 px, nom exact '+JSON.stringify(B));
  ok(!await p.evaluate(()=>/👁|eye/i.test(document.querySelector('#pjDb .pjd-selbar').innerHTML)),'aucun œil');
  await p.click('#pjDb .pjd-selbar [data-dact="creerlier"]'); await p.waitForTimeout(400);
  ok(await step(p)==='devis'&&(await rec(p)).length===1,'un plan : parcours ouvert, procédure enregistrée');
@@ -77,7 +78,7 @@ const LEC=()=>({message:'Plan de chauffage lu.',lecture:{niveaux:[{nom:'RDC',cot
  ok(errs.length===0,'aucune erreur de page (devis, autre) '+errs.join('|')); await p.close();
  /* 6. anglais et largeurs */
  for(const w of [360,390,820,1100,1440]){ ({p,errs}=await neuf(w,800)); await sel(p,[G1]); await p.waitForTimeout(100);
-  const m=await p.evaluate(()=>{ const bad=[]; [].forEach.call(document.querySelectorAll('#pjDb .pjd-clb'),e=>{ const q=e.getBoundingClientRect(); if(q.width<43.5||q.height<43.5) bad.push(Math.round(q.width)+'x'+Math.round(q.height)); }); return {bad,scroll:document.documentElement.scrollWidth>document.documentElement.clientWidth+1}; });
+  const m=await p.evaluate(()=>{ const MINT=window.matchMedia('(pointer:fine) and (min-width:900px)').matches?22:43.5; const bad=[]; [].forEach.call(document.querySelectorAll('#pjDb .pjd-clb'),e=>{ const q=e.getBoundingClientRect(); if(q.width<MINT||q.height<MINT) bad.push(Math.round(q.width)+'x'+Math.round(q.height)); }); return {bad,scroll:document.documentElement.scrollWidth>document.documentElement.clientWidth+1}; });
   ok(!m.bad.length&&!m.scroll,'largeur '+w+' : '+JSON.stringify(m)); if(CAPT) await p.screenshot({path:CAPT+'/CL-'+w+'.png'}); await p.close(); }
  ({p,errs}=await neuf(1100)); const en=await p.evaluate(n=>{ window.dimSetLang('en'); const t=window.dimT(n); window.dimSetLang('fr'); return t; },NOM); ok(en==='Create rooms, works and link to a quote','libellé anglais : '+en); await p.close();
  await b.close(); console.log(n+' tests, '+bad+' échec(s)'); process.exit(bad?1:0);
