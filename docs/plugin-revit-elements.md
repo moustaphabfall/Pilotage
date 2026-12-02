@@ -102,3 +102,10 @@ Résultats proposés par l'application (seulement s'ils sont calculés) : poutre
 4. En **une seule transaction annulable** (Ctrl+Z) : crée si besoin les paramètres partagés `Bina_…` (fichier de paramètres partagés propre au plugin, `%AppData%\Bina` ; celui de l'utilisateur n'est jamais modifié), les lie aux catégories des éléments concernés, puis écrit les valeurs.
 5. Ne modifie jamais un paramètre d'origine de Revit : seul un paramètre partagé dont le nom commence par `Bina_` peut être écrit.
 6. Rapport final : valeurs écrites, éléments ou paramètres non écrits et pourquoi.
+
+
+## Rapprochement avec les propriétés de dimensionnement
+
+À l'étape « Paramètres » de l'import, un bloc par type d'ouvrage reconnu (poteau, poutre, dalle, voile, semelle, pieu) propose de rapprocher les paramètres lus des propriétés de dimensionnement du type : par nom usuel (sans accent ni casse), par unité (conversion en cm, mm, kPa, kN/m3…) et par portée (instance avant type avant nomenclature). Chaque propriété est en « Automatique » (proposition), « Aucune » ou liée à un paramètre choisi. Le choix est enregistré avec le projet et réutilisé.
+
+Règles : rien n'est inventé (un paramètre sans unité, hors limites ou non reconnu laisse la propriété « à renseigner ») ; une valeur saisie par l'utilisateur n'est jamais remplacée ; les paramètres rapprochés sont gardés avec l'ouvrage même s'ils ne sont pas cochés. Les appuis ne sont repris que si Revit fournit une condition d'appui nommée (appui bas, appui haut) ; sinon ils restent à renseigner.
