@@ -19136,7 +19136,7 @@ const PG_FEATS=[
       +'<div class="sdR"><label>Quantité<input data-sd="qte" inputmode="decimal" value="'+esc(l.qte||'')+'"'+dis+'></label><label>Unité<input data-sd="unite" value="'+esc(l.unite||'')+'"'+dis+'></label><label>Prix unitaire (€)<input data-sd="pu" inputmode="decimal" value="'+esc(l.pu||'')+'"'+dis+'></label><label>Montant (€)<input data-sd="montant" inputmode="decimal" value="'+esc(m?String(m).replace('.',','):'')+'"'+dis+'></label></div>'
       +'<div class="sdR sdF"><span class="sdP">Avancement : <b>'+pc(lp.pct)+'</b> <small>'+(lp.source==='ouvrages'?'('+lp.n+' ouvrage'+(lp.n>1?'s':'')+')':'(à la main)')+'</small></span>'
       +(lp.source==='manuel'?'<label>Pointer à la main (%)<input data-sd="pctManuel" inputmode="decimal" value="'+esc(l.pctManuel==null?'':l.pctManuel)+'"'+dis+'></label>':'')
-      +'<span class="sitBt">'+(ro?'':'<button type="button" data-da="lier" data-i="'+i+'">🔗 Lier aux ouvrages'+((l.liens||[]).length?' ('+l.liens.length+')':'')+'</button><button type="button" data-da="suppr" data-i="'+i+'" aria-label="Supprimer la ligne">🗑 Supprimer</button>')+'</span></div></div>'; }
+      +'<span class="sitBt">'+(ro?'':(window.ovdBtn?window.ovdBtn(l,i):''))+(ro?'':'<button type="button" data-da="lier" data-i="'+i+'">🔗 Lier aux ouvrages'+((l.liens||[]).length?' ('+l.liens.length+')':'')+'</button><button type="button" data-da="suppr" data-i="'+i+'" aria-label="Supprimer la ligne">🗑 Supprimer</button>')+'</span></div></div>'; }
   function dvDraw(){ const ro=!can('situation'), c=dv.cond||{};
     openModal('<button class="close-x" onclick="closeModal()" aria-label="Fermer" title="Fermer">×</button><h3>📄 '+(dv.id?'Devis détaillé':'Nouveau devis détaillé')+'</h3>'
       +'<div class="sdTop"><label>Nom du devis<input data-st="titre" value="'+esc(dv.titre||'')+'" placeholder="ex. Cloisons R+1"'+(ro?' disabled':'')+'></label><label>Société<select data-st="societe"'+(ro?' disabled':'')+'>'+entrepriseOptions(dv.societe)+'</select></label><label>Date<input type="date" data-st="date" value="'+esc(dv.date||'')+'"'+(ro?' disabled':'')+'></label></div>'
@@ -19155,6 +19155,7 @@ const PG_FEATS=[
     if(a==='add'){ dv.lignes.push({id:uid('LG'),code:'',libelle:'',qte:'',unite:'',pu:'',montant:'',liens:[]}); dvDraw(); return; }
     if(a==='suppr'){ dv.lignes.splice(i,1); dvDraw(); return; }
     if(a==='lier'){ lkOpen(i); return; }
+    if(a==='tracer'){ if(!dv.id){ miniAlert('Enregistrez d’abord le devis, puis tracez l’ouvrage.'); return; } if(window.ovdOpen) window.ovdOpen({devisId:dv.id,ligne:dv.lignes[i],lier:function(tid){ const L=dv.lignes[i]; if(L){ if(!Array.isArray(L.liens)) L.liens=[]; if(!L.liens.some(k=>k.tid===tid)) L.liens.push({tid:tid,poids:1}); } dvDraw(); }}); return; }
     if(a==='save'){ dvSave(); } });
   function dvSave(){ if(!dv.lignes.some(l=>E.montantLigne(l)>0||String(l.libelle||'').trim())){ miniAlert('Ajoutez au moins une ligne avec un montant.'); return; }
     dv.lignes.forEach(l=>{ const m=E.montantLigne(l); l.montant=m?String(m):''; });
@@ -55792,6 +55793,412 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
 .dbBtn:focus-visible{outline:3px solid var(--ds-focus,#16232B);outline-offset:2px}
 @media (max-width:520px){.dbBtns3{grid-template-columns:minmax(0,1fr)}.dbBtns{width:100%}}
 </style>
+<style id="ouvDevCss">
+.ovdIc{display:inline-flex;align-items:center;justify-content:center;flex:none;width:44px;height:44px;min-width:44px;min-height:44px;padding:0;border:1.5px solid var(--ds-accent,#FFC400);border-radius:12px;background:transparent;color:var(--ds-ink,#16232B);cursor:pointer}
+.ovdIc:hover,.ovdIc:focus-visible{background:var(--ds-accent-soft,#FFE9A3);color:#000;outline:3px solid var(--ds-accent,#FFC400);outline-offset:2px}
+.ovdOv{position:fixed;inset:0;z-index:100040;background:rgba(22,35,43,.9);display:flex;align-items:flex-end;justify-content:center;padding:0}
+.ovdCard{position:relative;background:var(--ds-bg,#fff);color:var(--ds-ink,#16232B);width:100%;max-width:560px;max-height:94vh;overflow:auto;border-radius:18px 18px 0 0;padding:18px 16px calc(16px + env(safe-area-inset-bottom,0px));box-shadow:0 -10px 40px rgba(0,0,0,.25);font-size:15px;box-sizing:border-box}
+.ovdCard *{box-sizing:border-box}
+@media (min-width:601px){.ovdOv{align-items:center;padding:20px}.ovdCard{border-radius:18px}}
+.ovdX{position:absolute;top:8px;inset-inline-end:8px;display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border:0;background:transparent;color:var(--ds-ink,#16232B);cursor:pointer;border-radius:12px}
+.ovdH{margin:0 44px 6px 0;font-size:18px;line-height:1.3}
+.ovdWhat{margin:0 0 10px;font-size:16px;overflow-wrap:anywhere}
+.ovdHelp{margin:6px 0;font-size:14px;color:var(--ds-ink-soft,#5f6a66)}
+.ovdMsg{margin:8px 0;font-size:15px}.ovdWarn{color:var(--ds-danger,#B4432D);font-weight:600}
+.ovdFld{margin:10px 0}.ovdFld label,.ovdLbl{display:block;font-weight:600;font-size:15px;margin-bottom:4px}
+.ovdIn{width:100%;font-size:16px;min-height:44px;padding:9px 10px;border:1.5px solid var(--ds-line,#9a9a9a);border-radius:10px;background:transparent;color:var(--ds-ink,#16232B)}
+.ovdGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px}
+@media (min-width:480px){.ovdGrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.ovdGrid4{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px}
+.ovdMini{display:block;font-size:13px;color:var(--ds-ink-soft,#5f6a66)}.ovdMini .ovdIn{margin-top:2px}
+.ovdRow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 12px;margin:12px 0;align-items:start}
+.ovdRow.ovdOne{display:flex;justify-content:flex-end}
+@media (max-width:420px){.ovdRow{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 4px}}
+.ovdBw{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;text-align:center}
+.ovdBl{font-weight:600;font-size:14px;line-height:1.2;overflow-wrap:anywhere}
+.ovdIb{display:inline-flex;align-items:center;justify-content:center;flex:none;width:48px;height:48px;padding:0;border:2px solid var(--ds-accent,#FFC400);border-radius:14px;background:transparent;color:var(--ds-ink,#16232B);cursor:pointer}
+.ovdIb:hover,.ovdIb:focus-visible{background:var(--ds-accent-soft,#FFE9A3);color:#000;outline:3px solid var(--ds-accent,#FFC400);outline-offset:2px}
+.ovdPri .ovdIb{background:var(--ds-accent,#FFC400);color:var(--ds-on-accent,#000)}
+.ovdIb:disabled{opacity:.4;cursor:not-allowed}
+.ovdChips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+.ovdChip{display:inline-block;padding:2px 10px;border:1.5px solid var(--ds-line,#9a9a9a);border-radius:999px;font-size:13px;line-height:1.5}
+.ovdAp,.ovdNv{border-color:var(--ds-accent,#FFC400);font-weight:600}
+.ovdPrevW{margin:8px 0;border:1.5px solid var(--ds-line,#DAD8D1);border-radius:12px;overflow:hidden;color:var(--ds-ink,#16232B)}
+.ovdPrev{display:block;width:100%;height:230px;touch-action:none}
+.ovdSec{margin:8px 0;border-top:1px solid var(--ds-line,#DAD8D1)}
+.ovdSecH{display:flex;align-items:center;gap:8px;min-height:48px}
+.ovdArr{display:inline-flex;align-items:center;justify-content:center;flex:none;width:44px;height:44px;padding:0;border:1.5px solid var(--ds-line,#9a9a9a);border-radius:14px;background:transparent;color:var(--ds-ink,#16232B);cursor:pointer}
+.ovdArr svg{transition:transform .15s}.ovdArr[aria-expanded="true"] svg{transform:rotate(90deg)}
+.ovdSecT{flex:1 1 auto;min-height:44px;padding:6px 8px;border:0;background:transparent;color:var(--ds-ink,#16232B);font-weight:700;font-size:16px;text-align:start;cursor:pointer}
+.ovdSecB[hidden]{display:none!important}
+.ovdRowB{display:flex;align-items:center;gap:8px;min-height:48px;width:100%;margin:4px 0;padding:8px 12px;text-align:start;border:1.5px solid var(--ds-line,#DAD8D1);border-radius:14px;background:transparent;color:var(--ds-ink,#16232B);font-size:15px;cursor:pointer}
+.ovdT{overflow-wrap:anywhere}
+.ovdTr{margin:8px 0;padding:6px 0;border-top:1px solid var(--ds-line,#DAD8D1)}
+.ovdTn{font-weight:600;margin-bottom:4px}.ovdTag{font-weight:400;font-size:12px;border:1px solid var(--ds-line,#9a9a9a);border-radius:999px;padding:0 8px}
+.ovdLink{min-height:44px;border:0;background:transparent;color:var(--ds-ink,#16232B);text-decoration:underline;font-size:14px;cursor:pointer}
+</style>
+<script id="ouvDevJs">
+/* OuvrageDevis : créer un ouvrage à partir d'une ligne de devis, sans plan. Fonctions pures (aucun accès à la page) :
+   gabarit (centimètres, vue de dessus) -> polygone en mètres (task.vec), validation contre le local, positionnement centré avec dégagements,
+   dimensions typiques par type (table modifiable), repli sans IA, commande d'ajout compatible avec l'adaptateur du plan.
+   Contrat task.vec : {unit:'m', pts:[[x,y]..], origine:'ia'|'manuel', origineVec:'fiche-technique'|'ia-estime'|'manuel', confiance:0..1, statut:'a-valider'|'valide'|'modifie',
+   approximatif:bool, repere:'plan'|'local', centre:[x,y], angle:degrés, gabarit:{forme,L,l,h,contour?,reperes?} (cm), methode, date}. Champs optionnels uniquement. */
+(function(root){
+  'use strict';
+  /* ---------- table des dimensions typiques (cm) : valeurs par défaut, modifiables dans les Paramètres avancés ---------- */
+  var TYPES={
+    echangeur:{nom:'Échangeur thermique',mots:['echangeur','echangeur a plaques','echangeur thermique'],L:80,l:45,h:150,forme:'rectangle',deg:60},
+    chaudiere:{nom:'Chaudière',mots:['chaudiere','generateur'],L:80,l:65,h:140,forme:'rectangle',deg:70},
+    ballon:{nom:'Ballon',mots:['ballon','cumulus','preparateur','accumulateur','bouteille'],L:70,l:70,h:170,forme:'cercle',deg:50},
+    vase:{nom:"Vase d'expansion",mots:['vase d expansion','vase expansion'],L:50,l:50,h:100,forme:'cercle',deg:40},
+    pompe:{nom:'Pompe',mots:['pompe','circulateur'],L:50,l:30,h:40,forme:'rectangle',deg:40},
+    groupefroid:{nom:'Groupe froid ou pompe à chaleur',mots:['groupe froid','groupe d eau glacee','pompe a chaleur','groupe de production','refroidisseur'],L:250,l:110,h:130,forme:'rectangle',deg:100},
+    cta:{nom:'Centrale de traitement d’air',mots:['centrale de traitement','centrale d air','cta','caisson de traitement','double flux'],L:220,l:110,h:130,forme:'rectangle',deg:100},
+    ventilation:{nom:'Caisson de ventilation',mots:['caisson de ventilation','extracteur','ventilateur','vmc'],L:80,l:60,h:40,forme:'rectangle',deg:50},
+    tableau:{nom:'Tableau ou armoire électrique',mots:['tableau electrique','armoire electrique','armoire','coffret','tgbt','onduleur'],L:80,l:30,h:200,forme:'rectangle',deg:90},
+    cuve:{nom:'Cuve ou réservoir',mots:['cuve','reservoir','citerne','bache'],L:120,l:120,h:150,forme:'cercle',deg:60},
+    adoucisseur:{nom:'Traitement d’eau',mots:['adoucisseur','traitement d eau','disconnecteur','surpresseur'],L:60,l:40,h:110,forme:'rectangle',deg:50},
+    generique:{nom:'Équipement',mots:[],L:100,l:60,h:100,forme:'rectangle',deg:60}
+  };
+  var BORNES={L:[5,2000],l:[5,2000],h:[5,800],deg:[0,200]};
+  var DEG_DEFAUT=50;
+  function num(v){ if(v===null||v===undefined||v==='') return null; var n=typeof v==='number'?v:parseFloat(String(v).replace(/\s/g,'').replace(',','.')); return isFinite(n)?n:null; }
+  function bornee(k,v){ var n=num(v); if(n===null) return null; var b=BORNES[k]; return n<b[0]||n>b[1]?null:Math.round(n*10)/10; }
+  function r3(x){ return Math.round(x*1000)/1000; }
+  function norm(s){ return String(s==null?'':s).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(); }
+  /* table effective : valeurs par défaut + valeurs saisies (hors bornes ou illisibles : ignorées) */
+  function table(over){ var out={}; Object.keys(TYPES).forEach(function(id){ var t=TYPES[id], o=(over&&over[id])||{}, e={id:id,nom:t.nom,mots:t.mots,forme:o.forme==='cercle'||o.forme==='rectangle'?o.forme:t.forme,saisi:{}};
+    ['L','l','h','deg'].forEach(function(k){ var v=bornee(k,o[k]); e[k]=v===null?t[k]:v; e.saisi[k]=v!==null&&v!==t[k]; }); out[id]=e; }); return out; }
+  function typeDe(texte,id){ if(id&&TYPES[id]) return id; var s=' '+norm(texte)+' ', best='generique', bl=0;
+    Object.keys(TYPES).forEach(function(k){ TYPES[k].mots.forEach(function(m){ var w=' '+norm(m)+' '; if(s.indexOf(w)>=0&&m.length>bl){ best=k; bl=m.length; } }); }); return best; }
+
+  /* ---------- gabarit ---------- */
+  function normaliser(g){ g=g||{}; var forme=g.forme==='cercle'||g.forme==='polygone'?g.forme:'rectangle', L=bornee('L',g.L), l=bornee('l',g.l), h=g.h===undefined||g.h===null||g.h===''?0:bornee('h',g.h);
+    var cont=null, rep=[];
+    if(forme==='polygone'){ var c=(g.contour||[]).map(function(p){ return [num(p&&p[0]),num(p&&p[1])]; }).filter(function(p){ return p[0]!==null&&p[1]!==null; }).slice(0,60);
+      if(c.length<3){ forme='rectangle'; } else { var b=bbox(c), W0=b.x1-b.x0, H0=b.y1-b.y0; if(W0<=0||H0<=0) forme='rectangle'; else { cont=c.map(function(p){ return [p[0]-b.x0,p[1]-b.y0]; });
+        if(L===null) L=Math.round(W0*10)/10; if(l===null) l=Math.round(H0*10)/10; var sx=L/W0, sy=l/H0; if(Math.abs(sx-1)>1e-9||Math.abs(sy-1)>1e-9) cont=cont.map(function(p){ return [p[0]*sx,p[1]*sy]; }); } } }
+    if(L===null||l===null) return null;
+    if(forme==='cercle'&&Math.abs(L-l)<1e-9) { /* disque */ }
+    (g.reperes||[]).slice(0,12).forEach(function(r){ var x=num(r&&r.x), y=num(r&&r.y); if(x===null||y===null||!r.nom) return; if(x<-1||y<-1||x>L+1||y>l+1) return; rep.push({nom:String(r.nom).slice(0,60),x:Math.round(x*10)/10,y:Math.round(y*10)/10}); });
+    var o={forme:forme,L:L,l:l,h:h||0}; if(cont) o.contour=cont.map(function(p){ return [Math.round(p[0]*10)/10,Math.round(p[1]*10)/10]; }); if(rep.length) o.reperes=rep; return o; }
+  function bbox(pts){ var x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity; pts.forEach(function(p){ if(p[0]<x0)x0=p[0]; if(p[0]>x1)x1=p[0]; if(p[1]<y0)y0=p[1]; if(p[1]>y1)y1=p[1]; }); return {x0:x0,y0:y0,x1:x1,y1:y1}; }
+  /* contour local en mètres, centré sur (0,0) : L le long de x, l le long de y */
+  function contourLocal(g){ var n=normaliser(g); if(!n) return null; var L=n.L/100, W=n.l/100, pts;
+    if(n.forme==='cercle'){ pts=[]; for(var i=0;i<24;i++){ var a=2*Math.PI*i/24; pts.push([L/2*Math.cos(a),W/2*Math.sin(a)]); } }
+    else if(n.forme==='polygone'){ pts=n.contour.map(function(p){ return [p[0]/100-L/2,p[1]/100-W/2]; }); }
+    else pts=[[-L/2,-W/2],[L/2,-W/2],[L/2,W/2],[-L/2,W/2]];
+    return pts.map(function(p){ return [r3(p[0]),r3(p[1])]; }); }
+  function placer(pts,cx,cy,angleDeg){ var a=(angleDeg||0)*Math.PI/180, c=Math.cos(a), s=Math.sin(a); return pts.map(function(p){ return [r3(cx+p[0]*c-p[1]*s),r3(cy+p[0]*s+p[1]*c)]; }); }
+  function reperesPlaces(g,cx,cy,angleDeg){ var n=normaliser(g); if(!n||!n.reperes) return []; var loc=n.reperes.map(function(r){ return [r.x/100-n.L/200,r.y/100-n.l/200]; }), P=placer(loc,cx,cy,angleDeg); return n.reperes.map(function(r,i){ return {nom:r.nom,x:P[i][0],y:P[i][1]}; }); }
+
+  /* ---------- local ---------- */
+  function aire(pts){ var s=0; for(var i=0;i<pts.length;i++){ var a=pts[i], b=pts[(i+1)%pts.length]; s+=a[0]*b[1]-b[0]*a[1]; } return Math.abs(s)/2; }
+  function centroide(pts){ var a=0,cx=0,cy=0; for(var i=0;i<pts.length;i++){ var p=pts[i], q=pts[(i+1)%pts.length], f=p[0]*q[1]-q[0]*p[1]; a+=f; cx+=(p[0]+q[0])*f; cy+=(p[1]+q[1])*f; } if(Math.abs(a)<1e-12){ var b=bbox(pts); return [(b.x0+b.x1)/2,(b.y0+b.y1)/2]; } return [cx/(3*a),cy/(3*a)]; }
+  function dansPoly(x,y,pts){ var c=false; for(var i=0,j=pts.length-1;i<pts.length;j=i++){ var a=pts[i], b=pts[j]; if(((a[1]>y)!==(b[1]>y))&&(x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])) c=!c; } return c; }
+  function distSeg(px,py,a,b){ var dx=b[0]-a[0], dy=b[1]-a[1], l2=dx*dx+dy*dy, t=l2>0?((px-a[0])*dx+(py-a[1])*dy)/l2:0; t=t<0?0:t>1?1:t; return Math.hypot(px-(a[0]+t*dx),py-(a[1]+t*dy)); }
+  function distPoly(px,py,pts){ var m=Infinity; for(var i=0;i<pts.length;i++){ var d=distSeg(px,py,pts[i],pts[(i+1)%pts.length]); if(d<m) m=d; } return m; }
+  function croise(a,b,c,d){ var r0=b[0]-a[0], r1=b[1]-a[1], s0=d[0]-c[0], s1=d[1]-c[1], den=r0*s1-r1*s0; if(Math.abs(den)<1e-12) return false; var t=((c[0]-a[0])*s1-(c[1]-a[1])*s0)/den, u=((c[0]-a[0])*r1-(c[1]-a[1])*r0)/den; return t>1e-9&&t<1-1e-9&&u>1e-9&&u<1-1e-9; }
+  /* local : {pts:[[x,y]..] en m} ou {L,l} en cm (rectangle, coin en (0,0)) ; hauteur en cm facultative */
+  function localNorm(loc){ if(!loc) return null; var pts=null;
+    if(loc.pts&&loc.pts.length>=3){ pts=loc.pts.map(function(p){ return [num(p[0]),num(p[1])]; }); if(pts.some(function(p){ return p[0]===null||p[1]===null; })) return null; }
+    else { var L=num(loc.L), W=num(loc.l); if(L===null||W===null||L<=0||W<=0) return null; pts=[[0,0],[L/100,0],[L/100,W/100],[0,W/100]]; }
+    if(aire(pts)<=0.01) return null; return {pts:pts,hauteur:num(loc.hauteur),repere:loc.pts?'plan':'local',nom:loc.nom||''}; }
+  /* mesure d'une empreinte posée dans le local : dedans ? dégagement minimal (cm) ? */
+  function mesure(fp,locPts){ var dedans=fp.every(function(p){ return dansPoly(p[0],p[1],locPts); }); if(dedans){ for(var i=0;i<fp.length&&dedans;i++) for(var j=0;j<locPts.length;j++) if(croise(fp[i],fp[(i+1)%fp.length],locPts[j],locPts[(j+1)%locPts.length])){ dedans=false; break; } }
+    if(!dedans) return {dedans:false,deg:0};
+    var m=Infinity; fp.forEach(function(p){ var d=distPoly(p[0],p[1],locPts); if(d<m) m=d; }); locPts.forEach(function(p){ var d=distPoly(p[0],p[1],fp); if(d<m) m=d; });
+    return {dedans:true,deg:Math.round(m*1000)/10}; }
+  /* position par défaut : centrée si les dégagements sont tenus, sinon meilleure position (angles 0 et 90, ou l'angle imposé) */
+  function positionner(g,loc,o){ o=o||{}; var L=localNorm(loc), c=contourLocal(g); if(!L||!c) return null; var deg=o.deg==null?DEG_DEFAUT:o.deg, angles=o.angle!=null?[o.angle]:[0,90], ctr=centroide(L.pts), bb=bbox(L.pts), best=null;
+    function essaye(cx,cy,a){ var m=mesure(placer(c,cx,cy,a),L.pts); if(!m.dedans) return; if(!best||m.deg>best.deg+1e-9) best={cx:r3(cx),cy:r3(cy),angle:a,deg:m.deg}; }
+    for(var i=0;i<angles.length;i++){ essaye(ctr[0],ctr[1],angles[i]); if(best&&best.deg>=deg) return fin(best,deg); }
+    var W=bb.x1-bb.x0, H=bb.y1-bb.y0, st=Math.max(0.03,Math.min(W,H)/50);
+    angles.forEach(function(a){ for(var x=bb.x0+st;x<bb.x1;x+=st) for(var y=bb.y0+st;y<bb.y1;y+=st){ if(!dansPoly(x,y,L.pts)) continue; essaye(x,y,a); } });
+    if(!best) return {cx:r3(ctr[0]),cy:r3(ctr[1]),angle:angles[0],deg:0,rentre:false,tenue:false};
+    return fin(best,deg); }
+  /* verdict à une position donnée (celle que l'utilisateur a choisie) */
+  function evalPos(g,L,pos,deg){ var m=mesure(placer(contourLocal(g),pos.cx,pos.cy,pos.angle||0),L.pts); return {cx:pos.cx,cy:pos.cy,angle:pos.angle||0,deg:m.deg,rentre:m.dedans,tenue:m.dedans&&m.deg>=deg-1e-9}; }
+  function fin(b,deg){ return {cx:b.cx,cy:b.cy,angle:b.angle,deg:b.deg,rentre:true,tenue:b.deg>=deg-1e-9}; }
+  /* validation d'un gabarit contre le local : messages simples, jamais bloquants */
+  function valider(g,loc,o){ o=o||{}; var n=normaliser(g), L=localNorm(loc), deg=o.deg==null?DEG_DEFAUT:o.deg, motifs=[];
+    if(!n) return {ok:false,motifs:['Les dimensions sont incomplètes ou hors limites.'],rentre:false,tenue:false,deg:0,hauteurOk:true};
+    if(!L) return {ok:true,motifs:[],rentre:null,tenue:null,deg:null,hauteurOk:true,sansLocal:true};
+    var p=o.pos&&o.pos.cx!==undefined?evalPos(n,L,o.pos,deg):positionner(n,loc,{deg:deg,angle:o.angle}), hOk=!(L.hauteur&&n.h&&n.h>L.hauteur+1e-6);
+    if(!p.rentre) motifs.push('L’ouvrage ne rentre pas dans le local à ces dimensions.');
+    else if(!p.tenue) motifs.push('L’ouvrage rentre, mais le dégagement autour ('+Math.round(p.deg)+' cm) est inférieur à '+Math.round(deg)+' cm.');
+    if(!hOk) motifs.push('L’ouvrage est plus haut que le local ('+Math.round(n.h)+' cm pour '+Math.round(L.hauteur)+' cm).');
+    return {ok:p.rentre&&p.tenue&&hOk,motifs:motifs,rentre:p.rentre,tenue:p.tenue,deg:p.deg,hauteurOk:hOk,pos:p}; }
+  /* réduction homothétique jusqu'à ce que l'ouvrage rentre avec le dégagement (estimations seulement ; une fiche technique n'est jamais réduite) */
+  function ajuster(g,loc,o){ o=o||{}; var n=normaliser(g); if(!n||!localNorm(loc)) return {g:n,k:1,ajuste:false};
+    var v=valider(n,loc,o); if(v.rentre&&v.tenue) return {g:n,k:1,ajuste:false};
+    var lo=0.5, hi=1, bestK=null;
+    function at(k){ var m=Object.assign({},n,{L:Math.max(5,n.L*k),l:Math.max(5,n.l*k)}); if(n.contour) m.contour=n.contour.map(function(p){ return [p[0]*k,p[1]*k]; }); return m; }
+    if(!validerK(at(lo))) return {g:n,k:1,ajuste:false,trop:true};
+    for(var i=0;i<14;i++){ var mid=(lo+hi)/2; if(validerK(at(mid))){ lo=mid; bestK=mid; } else hi=mid; }
+    function validerK(m){ var q=valider(m,loc,o); return q.rentre&&q.tenue; }
+    var k=bestK||lo, out=at(Math.floor(k*1000)/1000), r=Object.assign({},out,{L:Math.round(out.L*10)/10,l:Math.round(out.l*10)/10}); if(r.contour) r.contour=r.contour.map(function(p){ return [Math.round(p[0]*10)/10,Math.round(p[1]*10)/10]; }); return {g:r,k:k,ajuste:true}; }
+
+  /* ---------- propositions ---------- */
+  /* repli sans IA : rectangle (ou disque) aux dimensions typiques du type, jamais présenté comme sûr */
+  function proposerSansIA(o){ o=o||{}; var T=table(o.table), id=typeDe((o.libelle||'')+' '+(o.lot||''),o.type), t=T[id]||T.generique, loc=o.local||null;
+    var g=normaliser({forme:t.forme,L:t.L,l:t.forme==='cercle'?t.L:t.l,h:t.h}), ad={ajuste:false};
+    if(loc&&localNorm(loc)) ad=ajuster(g,loc,{deg:t.deg}); if(ad.g) g=ad.g;
+    return {gabarit:g,type:id,typeNom:t.nom,deg:t.deg,origineVec:'ia-estime',methode:'table-typique',confiance:ad.trop?0.1:0.2,approximatif:true,ajuste:!!ad.ajuste,
+      justification:ad.trop?'Dimensions courantes pour ce type d’ouvrage : elles ne rentrent pas dans ce local avec les dégagements. Vérifiez le local ou les dimensions.':(ad.ajuste?'Dimensions courantes pour ce type d’ouvrage, réduites pour tenir dans le local.':'Dimensions courantes pour ce type d’ouvrage, sans fiche technique ni lecture par l’assistant.')}; }
+  var CONF={haute:0.9,moyenne:0.6,faible:0.35};
+  /* réponse du serveur (mode fiche_technique_gabarit) -> proposition ; null si la fiche ne donne pas d'emprise lisible */
+  function depuisFiche(rep){ var d=rep&&(rep.data||rep); if(!d||!d.lisible||!d.gabarit) return null; var q=d.gabarit;
+    var g=normaliser({forme:q.forme==='polygone'?'polygone':(q.forme==='cercle'?'cercle':'rectangle'),L:q.longueur_cm,l:q.largeur_cm,h:q.hauteur_cm,contour:q.contour_cm,reperes:(q.reperes||[]).map(function(r){ return {nom:r.nom,x:r.x_cm,y:r.y_cm}; })});
+    if(!g) return null; var c=CONF[q.confiance]; if(c===undefined) c=0.35; if(q.vue==='deduite') c=Math.min(c,0.7);
+    return {gabarit:g,origineVec:'fiche-technique',methode:'fiche',confiance:c,approximatif:false,vue:q.vue==='dessus'?'dessus':'deduite',justification:String(d.justification||'').slice(0,400),manquant:d.manquant||[]}; }
+  /* réponse du serveur (mode gabarit_ia) -> proposition ; plafonnée en confiance, toujours approximative */
+  function depuisIA(rep,o){ var d=rep&&(rep.data||rep); if(!d) return null; var g=normaliser({forme:d.forme==='cercle'?'cercle':'rectangle',L:d.longueur_cm,l:d.largeur_cm,h:d.hauteur_cm}); if(!g) return null;
+    if(g.forme==='cercle'){ var m=Math.min(g.L,g.l); g.L=m; g.l=m; }
+    var loc=o&&o.local, ad={ajuste:!!d.ajuste}; if(loc&&localNorm(loc)){ var a=ajuster(g,loc,{deg:o.deg}); if(a.g) g=a.g; ad.ajuste=ad.ajuste||a.ajuste; }
+    var c=Math.min(0.5,CONF[d.confiance]===undefined?0.35:CONF[d.confiance]);
+    return {gabarit:g,origineVec:'ia-estime',methode:'ia',confiance:c,approximatif:true,ajuste:ad.ajuste,justification:String(d.justification||'').slice(0,400)}; }
+
+  /* ---------- corps des appels serveur (texte et fichier seuls ; jamais de prix ni de quantité) ---------- */
+  function txt(x,n){ return String(x==null?'':x).replace(/[\u0000-\u001f<>]/g,' ').replace(/\s+/g,' ').trim().slice(0,n||200); }
+  function corpsFiche(o){ return {mode:'fiche_technique_gabarit',fichiers:[{type:o.fichier.type,data:o.fichier.data}],libelle:txt(o.libelle,200),type_ouvrage:txt(o.type,80),lot_nom:txt(o.lot,80),consigne:txt(o.consigne,600)}; }
+  function corpsIA(o){ var L=localNorm(o.local), b=L?bbox(L.pts):null, T=table(o.table), t=T[o.type]||T.generique;
+    return {mode:'gabarit_ia',type_ouvrage:txt(t.nom,80),libelle:txt(o.libelle,200),lot_nom:txt(o.lot,80),consigne:txt(o.consigne,600),
+      local:L?{longueur_cm:Math.round((b.x1-b.x0)*100),largeur_cm:Math.round((b.y1-b.y0)*100),hauteur_cm:L.hauteur?Math.round(L.hauteur):undefined,surface_m2:Math.round(aire(L.pts)*10)/10}:{},
+      degagement_cm:t.deg,typiques:{L:t.L,l:t.l,h:t.h,forme:t.forme}}; }
+
+  /* ---------- task.vec ---------- */
+  function construireVec(prop,pos,o){ o=o||{}; var c=contourLocal(prop.gabarit), pts=placer(c,pos.cx,pos.cy,pos.angle||0), g=prop.gabarit;
+    var v={unit:'m',pts:pts,origine:prop.origineVec==='manuel'?'manuel':'ia',origineVec:prop.origineVec,confiance:Math.round(prop.confiance*100)/100,statut:'a-valider',approximatif:!!prop.approximatif,
+      repere:o.repere||'plan',centre:[pos.cx,pos.cy],angle:pos.angle||0,gabarit:JSON.parse(JSON.stringify(g)),methode:prop.methode||''};
+    if(prop.justification) v.justification=prop.justification; if(o.date) v.date=o.date; var rp=reperesPlaces(g,pos.cx,pos.cy,pos.angle||0); if(rp.length) v.reperes=rp; return v; }
+  function enMetres(vec){ return !!(vec&&vec.unit==='m'&&vec.pts&&vec.pts.length>=3); }
+  /* l'utilisateur accepte / modifie : le statut change, jamais avant */
+  function decider(vec,choix,date){ var v=JSON.parse(JSON.stringify(vec)); v.statut=choix==='modifie'?'modifie':'valide'; if(date) v.date=date; if(choix==='modifie'){ v.origineVec='manuel'; v.origine='manuel'; v.confiance=1; v.approximatif=false; v.methode='saisi'; } return v; }
+  /* déplacement, rotation, redimensionnement du tracé (le gabarit reste la référence) */
+  function regenerer(vec,cx,cy,angle,g){ var c=contourLocal(g||vec.gabarit); if(!c) return vec; var v=JSON.parse(JSON.stringify(vec)); if(g) v.gabarit=JSON.parse(JSON.stringify(normaliser(g))); v.pts=placer(c,cx,cy,angle); v.centre=[r3(cx),r3(cy)]; v.angle=((angle%360)+360)%360; var rp=reperesPlaces(v.gabarit,cx,cy,angle); if(rp.length) v.reperes=rp; else delete v.reperes; return v; }
+  function deplacer(vec,dx,dy){ return regenerer(vec,vec.centre[0]+dx,vec.centre[1]+dy,vec.angle||0); }
+  function pivoter(vec,deltaDeg){ return regenerer(vec,vec.centre[0],vec.centre[1],(vec.angle||0)+deltaDeg); }
+  function redimensionner(vec,Lcm,lcm){ var g=Object.assign({},vec.gabarit,{L:Lcm,l:lcm}); if(g.forme==='polygone'&&g.contour){ var sx=Lcm/vec.gabarit.L, sy=lcm/vec.gabarit.l; g.contour=g.contour.map(function(p){ return [p[0]*sx,p[1]*sy]; }); } if(g.reperes){ var kx=Lcm/vec.gabarit.L, ky=lcm/vec.gabarit.l; g.reperes=g.reperes.map(function(r){ return {nom:r.nom,x:r.x*kx,y:r.y*ky}; }); }
+    var n=normaliser(g); if(!n) return null; var v=regenerer(vec,vec.centre[0],vec.centre[1],vec.angle||0,n); v.origineVec='manuel'; v.origine='manuel'; v.approximatif=false; v.confiance=1; v.methode='saisi'; v.statut='modifie'; return v; }
+  /* entité attendue par l'adaptateur du plan (lecture) : polygone en mètres, calque « ouvrages » */
+  function entite(task){ var v=task&&task.vec; if(!enMetres(v)) return null; return {id:'ov:'+task.id,ref:task.id,type:'ouvrage',kind:'poly',pts:v.pts.map(function(p){ return [p[0],p[1]]; }),layer:'ouvrages',rank:3,label:task.quoi||task.nom||'',data:task,enM:true,approx:!!v.approximatif,statut:v.statut||'a-valider'}; }
+  /* commande d'ajout : t (adaptateur du plan) et cmd (contrat demandé) portent la même valeur */
+  function commandeAjouter(o){ return {t:'ajouterOuvrage',cmd:'ajouterOuvrage',ligneId:o.ligneId||'',devisId:o.devisId||'',nom:txt(o.nom,200),planId:o.planId||null,zoneChantierId:o.zoneChantierId||null,niveau:o.niveau||'',lot:o.lot||'',vec:o.vec,taskId:o.taskId||null}; }
+  /* application d'une commande sur les données (env : state, taskBase, nextTaskId, persist, ligneDe) ; aucune écriture dans le devis hors le lien ligne <-> ouvrage */
+  function appliquer(cmd,env){ if(!cmd||(cmd.t!=='ajouterOuvrage'&&cmd.cmd!=='ajouterOuvrage')||!enMetres(cmd.vec)||!env||!env.state) return {ok:false};
+    var st=env.state; if(!Array.isArray(st.tasks)) st.tasks=[]; var t=cmd.taskId?st.tasks.filter(function(x){ return x.id===cmd.taskId; })[0]:null, neuf=false;
+    if(!t){ var id=env.nextTaskId?env.nextTaskId():'T-'+(st.tasks.length+1); t=env.taskBase?env.taskBase(id,cmd.nom||'Ouvrage',cmd.niveau||'',{}):{id:id,quoi:cmd.nom||'Ouvrage',niveau:cmd.niveau||''}; if(cmd.zoneChantierId){ t.zoneChantierId=cmd.zoneChantierId; t.zoneChantierIds=[cmd.zoneChantierId]; } if(cmd.lot&&!t.lotId) t.lotId=cmd.lot; st.tasks.push(t); neuf=true; }
+    t.vec=JSON.parse(JSON.stringify(cmd.vec)); if(cmd.ligneId) t.ouvrageDevis={ligneId:cmd.ligneId,devisId:cmd.devisId||''};
+    var l=env.ligneDe?env.ligneDe(cmd.devisId,cmd.ligneId):null; if(l){ if(!Array.isArray(l.liens)) l.liens=[]; if(!l.liens.some(function(k){ return k.tid===t.id; })) l.liens.push({tid:t.id,poids:1}); }
+    if(env.persist) env.persist(); return {ok:true,taskId:t.id,neuf:neuf}; }
+
+  root.OuvrageDevis={TYPES:TYPES,BORNES:BORNES,DEG_DEFAUT:DEG_DEFAUT,table:table,typeDe:typeDe,normaliser:normaliser,contourLocal:contourLocal,placer:placer,reperesPlaces:reperesPlaces,localNorm:localNorm,mesure:mesure,positionner:positionner,valider:valider,ajuster:ajuster,
+    proposerSansIA:proposerSansIA,depuisFiche:depuisFiche,depuisIA:depuisIA,corpsFiche:corpsFiche,corpsIA:corpsIA,construireVec:construireVec,decider:decider,deplacer:deplacer,pivoter:pivoter,redimensionner:redimensionner,entite:entite,commandeAjouter:commandeAjouter,appliquer:appliquer,enMetres:enMetres,aire:aire,num:num};
+})(typeof window!=='undefined'?window:this);
+</script>
+<script id="ouvDevUiJs">
+/* OuvrageDevis (interface) : icône « Tracer l'ouvrage » sur une ligne de devis sans forme, choix fiche technique / assistant, aperçu aux dimensions en cm,
+   J'accepte / Je modifie / Je décris ma méthode. Rien n'est écrit dans les données avant la validation de l'utilisateur. Point d'entrée : window.ovdOpen({devisId,ligne,lier}). */
+(function(){
+ 'use strict';
+ var O=window.OuvrageDevis; if(!O) return;
+ var T=function(s){ try{ return window.dimT?window.dimT(s):s; }catch(_){ return s; } };
+ var E=function(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
+ var IC={trace:'<path d="M4 20l3-1 11-11-2-2L5 17z"/><path d="M14 6l2 2"/><rect x="3" y="3" width="8" height="6" rx="1" stroke-dasharray="2 2"/>',doc:'<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>',spark:'<path d="M11 3l1.8 5.2L18 10l-5.2 1.8L11 17l-1.8-5.2L4 10l5.2-1.8z"/><path d="M18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z"/>',check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',edit:'<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',chat:'<path d="M4 5h16v11H9l-5 4z"/>',close:'<path d="M6 6l12 12M18 6L6 18"/>',back:'<path d="M15 5l-7 7 7 7"/>',rot:'<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',center:'<circle cx="12" cy="12" r="3"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/>',send:'<path d="M4 12l16-8-6 16-3-7z"/>',arrow:'<path d="M9 5l7 7-7 7"/>',up:'<path d="M12 16V5M7 10l5-5 5 5M5 20h14"/>'};
+ function svg(k,s){ return '<svg viewBox="0 0 24 24" width="'+(s||26)+'" height="'+(s||26)+'" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+(IC[k]||'')+'</svg>'; }
+ function S(){ return (typeof state!=='undefined'&&state)?state:{}; }
+ function persistir(){ try{ if(typeof persist==='function') persist(); }catch(_){ } }
+ function toast(m){ try{ if(typeof clipToast==='function') clipToast(T(m)); }catch(_){ } }
+ function alerte(m){ try{ if(typeof miniAlert==='function'){ miniAlert(T(m)); return; } }catch(_){ } toast(m); }
+ function ar(){ try{ return !!(window.dimLang&&window.dimLang()==='ar'); }catch(_){ return false; } }
+ function today(){ try{ return new Date().toISOString().slice(0,10); }catch(_){ return ''; } }
+ function fr(n){ return String(Math.round(n*10)/10).replace('.',','); }
+ function bat(sel){ return document.querySelector(sel); }
+
+ /* ---------- table des dimensions typiques : enregistrée dans les données du projet, modifiable ---------- */
+ function surcharges(){ var s=S(); return s.ouvrageDevisParams||{}; }
+ function ecrireParam(id,k,v){ var s=S(); var P=s.ouvrageDevisParams||(s.ouvrageDevisParams={}); var o=P[id]||(P[id]={}); if(v===null||v===undefined||v===''){ delete o[k]; if(!Object.keys(o).length) delete P[id]; } else o[k]=v; persistir(); }
+ function tableEff(){ return O.table(surcharges()); }
+
+ /* ---------- état de la ligne : forme déjà tracée ? ---------- */
+ function tacheDe(tid){ return (S().tasks||[]).filter(function(t){ return t.id===tid; })[0]; }
+ function vecDeLigne(l){ var out=null; ((l&&l.liens)||[]).forEach(function(k){ var t=tacheDe(k.tid); if(t&&O.enMetres(t.vec)&&!out) out=t; }); return out; }
+ /* HTML inséré dans la ligne du devis : icône si aucune forme, pastille sinon */
+ window.ovdBtn=function(l,i){ var t=vecDeLigne(l);
+  if(t){ var v=t.vec; return '<span class="ovdChip'+(v.approximatif?' ovdAp':'')+'">'+E(T(v.approximatif?'Tracé approximatif':'Tracé'))+(v.statut==='a-valider'?' · '+E(T('à valider')):'')+'</span>'; }
+  var nm=T('Tracer l’ouvrage'); return '<button type="button" class="ovdIc" data-da="tracer" data-i="'+i+'" aria-label="'+E(nm)+'" title="'+E(nm)+'">'+svg('trace',24)+'</button>'; };
+
+ /* ---------- locaux connus du projet : dimensions lues, jamais saisies pour la lecture automatique ---------- */
+ function localDeZone(z){ if(!z||!z.poly) return null; var v=z.poly.vec, H=(z.hauteur>0)?Math.round(z.hauteur*100):null;
+  if(v&&v.unit==='m'&&v.pts&&v.pts.length>=3) return {pts:v.pts,hauteur:H,repere:'plan',nom:z.nom||'',niveau:z.niveau||''};
+  var pl=(S().plans||[]).filter(function(p){ return p.id===z.poly.planId; })[0];
+  if(pl&&pl.echelle&&pl.echelle.mpp>0&&pl.w>0&&pl.h>0&&z.poly.pts&&z.poly.pts.length>=3){ var k=pl.echelle.mpp, P=z.poly.pts.map(function(p){ return [p[0]*pl.w*k,p[1]*pl.h*k]; }), x0=Math.min.apply(null,P.map(function(p){return p[0];})), y0=Math.min.apply(null,P.map(function(p){return p[1];})); return {pts:P.map(function(p){ return [p[0]-x0,p[1]-y0]; }),hauteur:H,repere:'local',nom:z.nom||'',niveau:z.niveau||''}; }
+  var a=O.num(z.surface); if(a>0){ var L=Math.sqrt(a*1.5), l=a/L; return {pts:[[0,0],[L,0],[L,l],[0,l]],hauteur:H,repere:'local',nom:z.nom||'',niveau:z.niveau||'',estime:true}; }
+  return null; }
+ function locaux(){ var out=[]; (S().zonesChantier||[]).forEach(function(z){ var l=localDeZone(z); if(l) out.push({id:z.id,nom:z.nom||z.id,niveau:z.niveau||'',local:l}); }); return out; }
+ function localCourant(){ if(!W) return null; if(W.localId==='saisi'){ var L=O.num(W.sL), l=O.num(W.sl); if(!(L>0&&l>0)) return null; return {L:L,l:l,hauteur:O.num(W.sh),repere:'local',nom:T('Local saisi')}; }
+  if(!W.localId) return null; var f=locaux().filter(function(x){ return x.id===W.localId; })[0]; return f?f.local:null; }
+
+ /* ---------- fenêtre ---------- */
+ var W=null, ov=null;
+ function fermer(){ if(ov){ ov.remove(); ov=null; } W=null; try{ document.removeEventListener('keydown',onKey,true); }catch(_){ } }
+ function onKey(e){ if(e.key==='Escape'&&ov){ e.stopPropagation(); fermer(); } }
+ function ib(icon,label,act,o){ o=o||{}; var nm=T(label); return '<span class="ovdBw'+(o.pri?' ovdPri':'')+'"><button type="button" class="ovdIb" aria-label="'+E(nm)+'" title="'+E(nm)+'" data-ov="'+act+'"'+(o.k!=null?' data-k="'+E(o.k)+'"':'')+(o.dis?' disabled':'')+'>'+svg(icon,26)+'</button><span class="ovdBl">'+E(nm)+'</span></span>'; }
+ function rowB(l){ return '<div class="ovdRow'+(l.length===1?' ovdOne':'')+'">'+l.join('')+'</div>'; }
+ function fleche(k,titre,ouvert){ var lab=T(ouvert?'Replier':'Déplier')+' : '+T(titre); return '<div class="ovdSecH"><button type="button" class="ovdArr" data-ov="fold" data-k="'+k+'" aria-expanded="'+(ouvert?'true':'false')+'" aria-label="'+E(lab)+'">'+svg('arrow',20)+'</button><button type="button" class="ovdSecT" data-ov="fold" data-k="'+k+'" aria-expanded="'+(ouvert?'true':'false')+'">'+E(T(titre))+'</button></div>'; }
+ function ouvrir(o){
+  if(ar()){ try{ if(typeof openModal==='function'){ openModal('<h3>'+E(T('Tracer l’ouvrage'))+'</h3><p>'+E(T('Bientôt disponible'))+' — قريبًا</p>'); return; } }catch(_){ } toast('Bientôt disponible'); return; }
+  fermer(); var lib=(o&&o.ligne&&o.ligne.libelle)||'';
+  W={devisId:o.devisId||'',ligne:o.ligne||{},lier:o.lier||null,etape:'choix',typeId:O.typeDe(lib+' '+((o.ligne&&o.ligne.titre)||'')),localId:'',sL:'',sl:'',sh:'',prop:null,g:null,base:null,pos:null,dirty:false,msg:'',plis:{},desc:'',annule:false,deg:null,dernierRepli:false};
+  var l=locaux(); if(l.length===1) W.localId=l[0].id;
+  ov=document.createElement('div'); ov.id='ovdOv'; ov.className='ovdOv'; ov.setAttribute('role','dialog'); ov.setAttribute('aria-modal','true'); ov.setAttribute('aria-labelledby','ovdT'); document.body.appendChild(ov);
+  ov.addEventListener('mousedown',function(e){ ov._down=(e.target===ov); }); ov.addEventListener('click',onClick); ov.addEventListener('change',onChange); ov.addEventListener('input',onInput); document.addEventListener('keydown',onKey,true);
+  dessiner(); }
+ window.ovdOpen=ouvrir;
+ function typeOptions(sel){ var T2=tableEff(); return Object.keys(T2).map(function(id){ return '<option value="'+id+'"'+(id===sel?' selected':'')+'>'+E(T(T2[id].nom))+'</option>'; }).join(''); }
+ function dessiner(){ if(!ov||!W) return; var h='<div class="ovdCard"><button type="button" class="ovdX" data-ov="fermer" aria-label="'+E(T('Fermer'))+'" title="'+E(T('Fermer'))+'">'+svg('close',22)+'</button>';
+  h+=({choix:vChoix,fiche:vFiche,attente:vAttente,apercu:vApercu})[W.etape](); h+='</div>'; ov.innerHTML=h; if(W.etape==='apercu') majPrev(); var f=ov.querySelector('[data-focus]'); if(f) try{ f.focus({preventScroll:true}); }catch(_){ } }
+ function titre(t){ return '<h4 id="ovdT" class="ovdH">'+E(T(t))+'</h4>'; }
+ function vChoix(){ var L=locaux(), s=W.localId, T2=tableEff()[W.typeId]||tableEff().generique;
+  var h=titre('Tracer l’ouvrage')+'<p class="ovdWhat">'+E(W.ligne.libelle||T('Ligne sans nom'))+'</p>';
+  h+='<div class="ovdFld"><label for="ovdType">'+E(T('Type d’ouvrage'))+'</label><select id="ovdType" class="ovdIn" data-f="type">'+typeOptions(W.typeId)+'</select></div>';
+  h+='<div class="ovdFld"><label for="ovdLoc">'+E(T('Où est-il placé ?'))+'</label><select id="ovdLoc" class="ovdIn" data-f="local"><option value="">'+E(T('Sans local : dimensions libres'))+'</option>'+L.map(function(x){ return '<option value="'+E(x.id)+'"'+(x.id===s?' selected':'')+'>'+E(x.nom+(x.niveau?' ('+x.niveau+')':''))+'</option>'; }).join('')+'<option value="saisi"'+(s==='saisi'?' selected':'')+'>'+E(T('Un autre local : je donne ses dimensions'))+'</option></select></div>';
+  if(s==='saisi') h+='<div class="ovdGrid"><div class="ovdFld"><label for="ovdSL">'+E(T('Longueur du local (cm)'))+'</label><input id="ovdSL" class="ovdIn" inputmode="decimal" data-f="sL" value="'+E(W.sL)+'"></div><div class="ovdFld"><label for="ovdSl">'+E(T('Largeur du local (cm)'))+'</label><input id="ovdSl" class="ovdIn" inputmode="decimal" data-f="sl" value="'+E(W.sl)+'"></div><div class="ovdFld"><label for="ovdSh">'+E(T('Hauteur du local (cm)'))+'</label><input id="ovdSh" class="ovdIn" inputmode="decimal" data-f="sh" value="'+E(W.sh)+'"></div></div>';
+  var lc=localCourant(); if(lc&&lc.estime) h+='<p class="ovdHelp">'+E(T('Les dimensions de ce local sont estimées d’après sa surface.'))+'</p>';
+  if(W.msg) h+='<p class="ovdMsg" role="status">'+E(T(W.msg))+'</p>';
+  h+=rowB([ib('doc','Associer une fiche technique','fiche'),ib('spark','Demander à l’assistant','ia'),ib('close','Fermer','fermer')]); return h; }
+ function gedFiches(){ var out=[]; (S().ged||[]).forEach(function(r){ var f=r.fichier; if(!f) return; if(!(/pdf|^image\//i.test(f.type||'')||/\.(pdf|png|jpe?g|webp)$/i.test(f.name||''))) return; out.push({id:r.id,nom:r.nom||f.name||r.id,type:r.type||''}); });
+  return out.sort(function(a,b){ return (/fiche/i.test(b.type)?1:0)-(/fiche/i.test(a.type)?1:0); }).slice(0,12); }
+ function vFiche(){ var G=gedFiches(), h=titre('Fiche technique')+'<p class="ovdWhat">'+E(W.ligne.libelle||'')+'</p><p class="ovdHelp">'+E(T('Déposez la fiche technique de l’équipement (PDF ou image). L’assistant lit la vue de dessus et ses cotes ; vous validez avant tout tracé.'))+'</p>';
+  h+='<input type="file" id="ovdFile" accept="application/pdf,image/*" hidden>';
+  if(W.msg) h+='<p class="ovdMsg" role="status">'+E(T(W.msg))+'</p>';
+  h+=rowB([ib('up','Choisir un fichier','pick'),ib('back','Retour','retour')]);
+  if(G.length){ h+='<div class="ovdSec">'+fleche('ged','Fiches déjà dans les documents',W.plis.ged!==false)+'<div class="ovdSecB"'+(W.plis.ged===false?' hidden':'')+'>'+G.map(function(x){ return '<button type="button" class="ovdRowB" data-ov="ged" data-k="'+E(x.id)+'"><span class="ovdT">'+E(x.nom)+'</span></button>'; }).join('')+'</div></div>'; }
+  return h; }
+ function vAttente(){ return titre(W.attenteTitre||'Lecture en cours')+'<p class="ovdWhat" role="status" aria-live="polite">'+E(T('Un instant…'))+'</p>'+rowB([ib('close','Annuler','annuler')]); }
+
+ /* ---------- aperçu et validation ---------- */
+ function chipsHtml(){ var p=W.prop, c=p.confiance>=0.8?'haute':(p.confiance>=0.5?'moyenne':'faible'), src=p.origineVec==='fiche-technique'?'Lu sur la fiche technique':(p.methode==='table-typique'?'Dimensions courantes':(p.methode==='manuel'?'Saisi par vous':'Estimé par l’assistant'));
+  return '<div class="ovdChips"><span class="ovdChip">'+E(T(src))+'</span>'+(p.approximatif?'<span class="ovdChip ovdAp">'+E(T('Approximatif'))+'</span>':'')+'<span class="ovdChip">'+E(T('Confiance'))+' : '+E(T(c))+'</span><span class="ovdChip ovdNv">'+E(T('à valider'))+'</span></div>'; }
+ function champDims(){ var g=W.g||{}, h='<div class="ovdGrid">';
+  h+='<div class="ovdFld"><label for="ovdForme">'+E(T('Forme'))+'</label><select id="ovdForme" class="ovdIn" data-d="forme"'+(g.forme==='polygone'?' disabled':'')+'><option value="rectangle"'+(g.forme==='rectangle'?' selected':'')+'>'+E(T('Rectangle'))+'</option><option value="cercle"'+(g.forme==='cercle'?' selected':'')+'>'+E(T('Cercle'))+'</option>'+(g.forme==='polygone'?'<option value="polygone" selected>'+E(T('Contour de la fiche'))+'</option>':'')+'</select></div>';
+  h+='<div class="ovdFld"><label for="ovdL">'+E(T('Longueur (cm)'))+'</label><input id="ovdL" class="ovdIn" inputmode="decimal" data-d="L" data-focus value="'+E(g.L==null?'':fr(g.L))+'"></div>';
+  h+='<div class="ovdFld"><label for="ovdW">'+E(T('Largeur (cm)'))+'</label><input id="ovdW" class="ovdIn" inputmode="decimal" data-d="l" value="'+E(g.l==null?'':fr(g.l))+'"></div>';
+  h+='<div class="ovdFld"><label for="ovdH">'+E(T('Hauteur (cm)'))+'</label><input id="ovdH" class="ovdIn" inputmode="decimal" data-d="h" value="'+E(g.h?fr(g.h):'')+'"></div></div>'; return h; }
+ function tableHtml(){ var TE=tableEff(); return '<div class="ovdTab">'+Object.keys(TE).map(function(id){ var t=TE[id], sa=t.saisi.L||t.saisi.l||t.saisi.h||t.saisi.deg;
+  return '<div class="ovdTr"><div class="ovdTn">'+E(T(t.nom))+' <span class="ovdTag">'+E(T(sa?'saisi':'par défaut'))+'</span></div><div class="ovdGrid4">'+[['L','Longueur (cm)'],['l','Largeur (cm)'],['h','Hauteur (cm)'],['deg','Dégagement (cm)']].map(function(c){ return '<label class="ovdMini">'+E(T(c[1]))+'<input class="ovdIn" inputmode="decimal" data-t="'+id+'" data-k="'+c[0]+'" value="'+E(fr(t[c[0]]))+'"></label>'; }).join('')+'</div>'+(sa?'<button type="button" class="ovdLink" data-ov="reset" data-k="'+id+'">'+E(T('Rétablir'))+'</button>':'')+'</div>'; }).join('')+'</div>'; }
+ function vApercu(){ var p=W.prop, h=titre('Voici ce qui est à valider')+chipsHtml();
+  h+='<p class="ovdWhat" id="ovdJust">'+E(p.justification?T(p.justification):'')+'</p>';
+  h+='<p class="ovdMsg" id="ovdVer" role="status"></p>';
+  h+='<div class="ovdPrevW"><svg id="ovdPrev" class="ovdPrev" role="img" aria-label="'+E(T('Aperçu de l’ouvrage aux dimensions réelles'))+'"></svg></div><p class="ovdHelp" id="ovdLeg"></p>';
+  h+=champDims();
+  h+=rowB([ib('rot','Pivoter de 90°','rot'),ib('center','Recentrer','centrer')]);
+  h+='<div class="ovdSec">'+fleche('adv','Paramètres avancés',!!W.plis.adv)+'<div class="ovdSecB"'+(W.plis.adv?'':' hidden')+'><div class="ovdFld"><label for="ovdDeg">'+E(T('Dégagement autour de l’ouvrage (cm)'))+'</label><input id="ovdDeg" class="ovdIn" inputmode="decimal" data-f="deg" value="'+E(fr(W.deg))+'"></div><p class="ovdHelp">'+E(T('Dimensions courantes par type d’ouvrage, utilisées quand il n’y a pas de fiche technique. Modifiables.'))+'</p>'+tableHtml()+'</div></div>';
+  h+='<div class="ovdSec">'+fleche('mth','Je décris ma méthode',!!W.plis.mth)+'<div class="ovdSecB"'+(W.plis.mth?'':' hidden')+'><label for="ovdDesc" class="ovdLbl">'+E(T('Décrivez l’ouvrage ou la façon de le dimensionner'))+'</label><textarea id="ovdDesc" class="ovdIn" rows="3" data-f="desc">'+E(W.desc)+'</textarea>'+rowB([ib('send','Envoyer à l’assistant','desc')])+'</div></div>';
+  h+='<p class="ovdHelp">'+E(T('Rien n’est tracé comme définitif tant que vous n’avez pas validé.'))+'</p>';
+  h+=rowB([ib('check','J’accepte','ok',{pri:1}),ib('edit','Je modifie','mod'),ib('close','Fermer','fermer')]); return h; }
+
+ /* aperçu vectoriel : local, ouvrage aux dimensions réelles, cotes en cm sans fond, repères */
+ function majPrev(){ var s=ov&&ov.querySelector('#ovdPrev'); if(!s||!W) return; var g=O.normaliser(W.g), lc=localCourant(), ln=lc&&O.localNorm(lc);
+  var ver=ov.querySelector('#ovdVer'); if(!g){ s.innerHTML=''; if(ver){ ver.textContent=T('Les dimensions sont incomplètes ou hors limites.'); ver.className='ovdMsg ovdWarn'; } return; }
+  var P=W.pos||{cx:0,cy:0,angle:0}, cl=O.contourLocal(g), fp=O.placer(cl,P.cx,P.cy,P.angle), all=fp.slice(); if(ln) ln.pts.forEach(function(p){ all.push(p); });
+  var fb={x0:Infinity,y0:Infinity,x1:-Infinity,y1:-Infinity}; fp.forEach(function(p){ fb.x0=Math.min(fb.x0,p[0]); fb.x1=Math.max(fb.x1,p[0]); fb.y0=Math.min(fb.y0,p[1]); fb.y1=Math.max(fb.y1,p[1]); });
+  var md=Math.max(fb.x1-fb.x0,fb.y1-fb.y0,0.1), gr=md*2.2, x0=fb.x0-gr, x1=fb.x1+gr, y0=fb.y0-gr, y1=fb.y1+gr;
+  if(ln){ var lb={x0:Infinity,y0:Infinity,x1:-Infinity,y1:-Infinity}; ln.pts.forEach(function(p){ lb.x0=Math.min(lb.x0,p[0]); lb.x1=Math.max(lb.x1,p[0]); lb.y0=Math.min(lb.y0,p[1]); lb.y1=Math.max(lb.y1,p[1]); });
+   var mg=md*0.25; if(lb.x0>=x0&&lb.x1<=x1&&lb.y0>=y0&&lb.y1<=y1){ x0=Math.min(fb.x0-mg*3,lb.x0-mg); x1=Math.max(fb.x1+mg*3,lb.x1+mg); y0=Math.min(fb.y0-mg*3,lb.y0-mg); y1=Math.max(fb.y1+mg*3,lb.y1+mg); } }
+  var spanY=y1-y0, spanX=x1-x0, bw=s.getBoundingClientRect(), kpx=Math.min((bw.width||520)/spanX,(bw.height||230)/spanY), fs=Math.max(13/kpx,md*0.04);
+  var a=(P.angle||0)*Math.PI/180, ca=Math.cos(a), sa=Math.sin(a); function Wd(px,py){ return [P.cx+px*ca-py*sa,P.cy+px*sa+py*ca]; }
+  var out='', pt=function(q){ return q.map(function(p){ return r(p[0])+','+r(p[1]); }).join(' '); }; function r(x){ return Math.round(x*1000)/1000; }
+  if(ln) out+='<polygon points="'+pt(ln.pts)+'" fill="none" stroke="var(--ds-ink,#16232B)" stroke-width="2" vector-effect="non-scaling-stroke"/>';
+  out+='<polygon class="ovdFp" points="'+pt(fp)+'" fill="var(--ds-accent,#FFC400)" fill-opacity=".35" stroke="var(--ds-ink,#16232B)" stroke-width="2" vector-effect="non-scaling-stroke"'+(W.prop.approximatif?' stroke-dasharray="6 4"':'')+' style="cursor:grab;touch-action:none"/>';
+  var Lm=g.L/100, lm=g.l/100, off=fs*1.2;
+  var A=Wd(-Lm/2,lm/2+off), B=Wd(Lm/2,lm/2+off), M1=Wd(0,lm/2+off+fs*0.9);
+  out+='<line x1="'+r(A[0])+'" y1="'+r(A[1])+'" x2="'+r(B[0])+'" y2="'+r(B[1])+'" stroke="currentColor" stroke-width="1.2" vector-effect="non-scaling-stroke"/>'
+   +'<text x="'+r(M1[0])+'" y="'+r(M1[1])+'" font-size="'+r(fs)+'" text-anchor="middle" fill="currentColor">'+E(fr(g.L)+' cm')+'</text>';
+  var C=Wd(Lm/2+off,-lm/2), D=Wd(Lm/2+off,lm/2), M2=Wd(Lm/2+off+fs*0.6,0);
+  out+='<line x1="'+r(C[0])+'" y1="'+r(C[1])+'" x2="'+r(D[0])+'" y2="'+r(D[1])+'" stroke="currentColor" stroke-width="1.2" vector-effect="non-scaling-stroke"/>'
+   +'<text x="'+r(M2[0])+'" y="'+r(M2[1])+'" font-size="'+r(fs)+'" text-anchor="start" dominant-baseline="middle" fill="currentColor">'+E(fr(g.l)+' cm')+'</text>';
+  var RP=O.reperesPlaces(g,P.cx,P.cy,P.angle); RP.forEach(function(q,i){ out+='<circle cx="'+r(q.x)+'" cy="'+r(q.y)+'" r="'+r(fs*0.42)+'" fill="var(--ds-danger,#B4432D)"/><text x="'+r(q.x)+'" y="'+r(q.y)+'" font-size="'+r(fs*0.6)+'" text-anchor="middle" dominant-baseline="central" fill="#fff">'+(i+1)+'</text>'; });
+  var lg=ov.querySelector('#ovdLeg'); if(lg) lg.textContent=RP.length?T('Raccordements')+' : '+RP.map(function(q,i){ return (i+1)+' '+q.nom; }).join(' ; '):'';
+  s.setAttribute('viewBox',r(x0)+' '+r(y0)+' '+r(spanX)+' '+r(spanY)); s.innerHTML=out;
+  if(ver){ var v=ln?O.valider(g,lc,{deg:W.deg,pos:W.pos}):{ok:true,motifs:[]}; var txt=v.motifs&&v.motifs.length?v.motifs.map(T).join(' '):(ln?T('L’ouvrage rentre dans le local avec les dégagements demandés.'):T('Aucun local choisi : dimensions libres.')); ver.textContent=txt; ver.className='ovdMsg'+(v.ok?'':' ovdWarn'); } }
+
+ /* ---------- étapes ---------- */
+ function posInitiale(){ var g=O.normaliser(W.g), lc=localCourant(); if(!g){ W.pos={cx:0,cy:0,angle:0}; return; } if(!lc){ W.pos={cx:0,cy:0,angle:0,rentre:true,tenue:true}; return; } var p=O.positionner(g,lc,{deg:W.deg}); W.pos=p||{cx:0,cy:0,angle:0}; }
+ function montrer(prop){ W.prop=prop; W.g=JSON.parse(JSON.stringify(prop.gabarit)); W.base=JSON.stringify(W.g); W.dirty=false; var tp=tableEff()[W.typeId]||tableEff().generique; if(W.deg==null) W.deg=tp.deg; posInitiale(); W.etape='apercu'; W.msg=''; dessiner(); }
+ function repli(raison){ var lc=localCourant(); var p=O.proposerSansIA({type:W.typeId,libelle:W.ligne.libelle,local:lc,table:surcharges()}); if(raison) p.justification=T(raison)+' '+T(p.justification); W.dernierRepli=true; montrer(p); }
+ function appelIA(corps){ if(typeof window.dimIaCall!=='function') return Promise.reject({indispo:true}); return window.dimIaCall(corps).then(function(x){ var ok=!!(x&&x.resp&&x.resp.ok); if(!ok){ var e={polite:x&&x.j&&x.j.polite,status:x&&x.resp&&x.resp.status,msg:x&&x.j&&x.j.error}; throw e; } return x.j; }); }
+ function messageErreur(e,def){ return (e&&e.polite)||def; }
+ function lancerIA(consigne){ var lc=localCourant(); if(!lc){ W.msg='Choisissez un local ou donnez ses dimensions : l’assistant en a besoin pour proposer des dimensions cohérentes.'; W.etape='choix'; dessiner(); return; }
+  var tp=tableEff()[W.typeId]||tableEff().generique; W.deg=W.deg==null?tp.deg:W.deg; var token=(W.token=(W.token||0)+1); var retour=W.etape==='apercu'?'apercu':'choix'; W.attenteTitre='Proposition de l’assistant'; W.etape='attente'; dessiner();
+  var corps=O.corpsIA({type:W.typeId,libelle:W.ligne.libelle,lot:'',local:lc,table:surcharges(),consigne:consigne}); corps.degagement_cm=W.deg;
+  appelIA(corps).then(function(j){ if(!W||W.token!==token) return; var p=O.depuisIA(j,{local:lc,deg:W.deg}); if(!p) throw {msg:'vide'}; if(consigne) p.methode='ia'; montrer(p); }).catch(function(e){ if(!W||W.token!==token) return; repli(messageErreur(e,'L’assistant n’est pas joignable pour l’instant.')); }); }
+ function lire(file){ return new Promise(function(res,rej){ var fr_=new FileReader(); fr_.onload=function(){ res(fr_.result); }; fr_.onerror=function(){ rej(new Error('lecture')); }; fr_.readAsDataURL(file); }); }
+ function reduireImage(url){ return new Promise(function(res){ var im=new Image(); im.onload=function(){ try{ var k=Math.min(1,1800/Math.max(im.naturalWidth,im.naturalHeight)), c=document.createElement('canvas'); c.width=Math.max(1,Math.round(im.naturalWidth*k)); c.height=Math.max(1,Math.round(im.naturalHeight*k)); var g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height); g.drawImage(im,0,0,c.width,c.height); res(c.toDataURL('image/jpeg',0.85)); }catch(_){ res(url); } }; im.onerror=function(){ res(url); }; im.src=url; }); }
+ function versFichier(url){ var m=/^data:([^;,]+)[^,]*;base64,(.*)$/.exec(url||''); if(!m) return null; return {type:m[1],data:m[2]}; }
+ function traiterFichier(getUrl,nom){ var token=(W.token=(W.token||0)+1); W.attenteTitre='Lecture de la fiche technique'; W.etape='attente'; dessiner();
+  Promise.resolve().then(getUrl).then(function(url){ if(/^data:image\//.test(url)) return reduireImage(url); return url; }).then(function(url){ if(!W||W.token!==token) return; var f=versFichier(url);
+   if(!f||!(f.type==='application/pdf'||/^image\/(jpeg|png|webp|gif)$/.test(f.type))){ W.msg='Ce fichier n’est pas un PDF ni une image.'; W.etape='fiche'; dessiner(); return; }
+   if(f.data.length>6000000){ W.msg='Cette fiche est trop lourde : exportez-la en un fichier plus léger.'; W.etape='fiche'; dessiner(); return; }
+   var lc=localCourant(), corps=O.corpsFiche({fichier:f,libelle:W.ligne.libelle,type:(tableEff()[W.typeId]||{}).nom||'',lot:''});
+   return appelIA(corps).then(function(j){ if(!W||W.token!==token) return; var p=O.depuisFiche(j); if(!p){ var d=(j&&j.data)||{}; repli((d.justification?d.justification+' ':'')+T('La fiche ne donne pas d’emprise lisible : dimensions courantes proposées à la place.')); return; } W.fichierNom=nom||''; montrer(p); })
+    .catch(function(e){ if(!W||W.token!==token) return; repli(messageErreur(e,'La fiche n’a pas pu être lue pour l’instant.')); }); })
+  .catch(function(){ if(!W) return; W.msg='Le fichier n’a pas pu être lu.'; W.etape='fiche'; dessiner(); }); }
+ function gedUrl(id){ var r=(S().ged||[]).filter(function(x){ return x.id===id; })[0], f=r&&r.fichier; if(!f) return Promise.reject(new Error('absent')); if(f.data) return Promise.resolve(f.data);
+  if(window.PILOTAGE_BLOBS&&f.id) return window.PILOTAGE_BLOBS.fetch(f.id).then(function(o){ if(!o||!o.ok) throw new Error('absent'); return o.blob(); }).then(function(b){ return lire(b); }); return Promise.reject(new Error('absent')); }
+
+ /* ---------- validation : seule l'action de l'utilisateur écrit dans les données ---------- */
+ function valider(choix){ var g=O.normaliser(W.g); if(!g){ alerte('Les dimensions sont incomplètes ou hors limites.'); return; } var lc=localCourant();
+  var prop=Object.assign({},W.prop,{gabarit:g}), vec=O.construireVec(prop,W.pos||{cx:0,cy:0,angle:0},{repere:(lc&&lc.repere)||'local',date:today()});
+  var zid=(W.localId&&W.localId!=='saisi')?W.localId:''; if(zid) vec.zoneChantierId=zid;
+  vec=O.decider(vec,(choix==='modifie'||W.dirty)?'modifie':'accepte',today());
+  var nom=(W.ligne.libelle||'Ouvrage'), z=zid?(S().zonesChantier||[]).filter(function(q){ return q.id===zid; })[0]:null;
+  var cmd=O.commandeAjouter({ligneId:W.ligne.id,devisId:W.devisId,nom:nom,zoneChantierId:zid||null,niveau:z?z.niveau:'',vec:vec});
+  var env={state:S(),taskBase:(typeof taskBase==='function')?taskBase:null,nextTaskId:(typeof nextTaskId==='function')?nextTaskId:null,persist:persistir,
+   ligneDe:function(did,lid){ try{ var d=finById(did); return d&&(d.lignes||[]).filter(function(l){ return l.id===lid; })[0]; }catch(_){ return null; } }};
+  var r=window.OuvrageDevisCmd?window.OuvrageDevisCmd(cmd,env):O.appliquer(cmd,env); if(!r||!r.ok){ alerte('L’ouvrage n’a pas pu être créé.'); return; }
+  var lier=W.lier, tid=r.taskId; fermer(); try{ if(lier) lier(tid); }catch(_){ } try{ if(typeof renderAll==='function') renderAll(); }catch(_){ } toast('Ouvrage tracé : il reste à valider dans le plan.'); }
+
+ /* ---------- événements ---------- */
+ function onClick(e){ var b=e.target.closest('[data-ov]'); if(!b){ if(e.target===ov&&ov._down) fermer(); return; } var a=b.dataset.ov; if(!W&&a!=='fermer') return;
+  if(a==='fermer') return fermer();
+  if(a==='fold'){ var k=b.dataset.k; W.plis[k]=!(k==='ged'?W.plis[k]!==false:!!W.plis[k]); var y=ov.querySelector('.ovdCard').scrollTop; dessiner(); ov.querySelector('.ovdCard').scrollTop=y; return; }
+  if(a==='fiche'){ W.etape='fiche'; W.msg=''; return dessiner(); }
+  if(a==='retour'){ W.etape='choix'; W.msg=''; return dessiner(); }
+  if(a==='ia'){ return lancerIA(''); }
+  if(a==='pick'){ var inp=ov.querySelector('#ovdFile'); if(inp){ inp.value=''; inp.click(); } return; }
+  if(a==='ged'){ var id=b.dataset.k; traiterFichier(function(){ return gedUrl(id); },id); return; }
+  if(a==='annuler'){ W.token=(W.token||0)+1; W.etape=W.prop?'apercu':'choix'; return dessiner(); }
+  if(a==='rot'){ W.pos.angle=((W.pos.angle||0)+90)%360; majPrev(); return; }
+  if(a==='centrer'){ posInitiale(); majPrev(); return; }
+  if(a==='reset'){ var id2=b.dataset.k; ['L','l','h','deg','forme'].forEach(function(k){ ecrireParam(id2,k,null); }); var y2=ov.querySelector('.ovdCard').scrollTop; dessiner(); ov.querySelector('.ovdCard').scrollTop=y2; return; }
+  if(a==='desc'){ var t=(ov.querySelector('#ovdDesc')||{}).value||''; W.desc=t; if(!t.trim()){ alerte('Écrivez d’abord votre description.'); return; } return lancerIA(t.trim()); }
+  if(a==='ok') return valider('accepte');
+  if(a==='mod'){ if(!W.dirty){ var f=ov.querySelector('#ovdL'); if(f){ f.focus(); var v=ov.querySelector('#ovdVer'); if(v){ v.textContent=T('Changez une dimension, puis choisissez « Je modifie » pour valider vos valeurs.'); v.className='ovdMsg'; } } return; } return valider('modifie'); } }
+ function onChange(e){ var t=e.target; if(!W) return;
+  if(t.id==='ovdFile'){ var f=t.files&&t.files[0]; if(f) traiterFichier(function(){ return lire(f); },f.name); return; }
+  if(t.dataset.f==='type'){ W.typeId=t.value; W.deg=null; return; }
+  if(t.dataset.f==='local'){ W.localId=t.value; W.msg=''; return dessiner(); }
+  if(t.dataset.d==='forme'&&W.g){ W.g.forme=t.value; if(t.value==='cercle'){ var m=Math.min(W.g.L,W.g.l); W.g.L=m; W.g.l=m; } W.dirty=true; var y=ov.querySelector('.ovdCard').scrollTop; dessiner(); ov.querySelector('.ovdCard').scrollTop=y; return; }
+  if(t.dataset.t){ var v=O.num(t.value); var k=t.dataset.k, id=t.dataset.t; if(v===null||v<O.BORNES[k][0]||v>O.BORNES[k][1]){ alerte('Valeur hors limites.'); t.value=fr(tableEff()[id][k]); return; } var dflt=O.TYPES[id][k]; ecrireParam(id,k,Math.abs(v-dflt)<1e-9?null:v); if(k==='deg'&&id===W.typeId){ W.deg=v; majPrev(); } majLigneTable(t.closest('.ovdTr'),id); } }
+ /* mise à jour de la ligne de la table sans tout redessiner (le champ en cours de saisie garde le focus) */
+ function majLigneTable(tr,id){ if(!tr) return; var te=tableEff()[id], sa=te.saisi.L||te.saisi.l||te.saisi.h||te.saisi.deg, tg=tr.querySelector('.ovdTag'), rb=tr.querySelector('.ovdLink'); if(tg) tg.textContent=T(sa?'saisi':'par défaut'); if(sa&&!rb){ var bt=document.createElement('button'); bt.type='button'; bt.className='ovdLink'; bt.setAttribute('data-ov','reset'); bt.setAttribute('data-k',id); bt.textContent=T('Rétablir'); tr.appendChild(bt); } if(!sa&&rb) rb.remove(); }
+ function onInput(e){ var t=e.target; if(!W) return;
+  if(t.dataset.f==='sL'||t.dataset.f==='sl'||t.dataset.f==='sh'){ W[t.dataset.f]=t.value; return; }
+  if(t.dataset.f==='desc'){ W.desc=t.value; return; }
+  if(t.dataset.f==='deg'){ var d=O.num(t.value); if(d!==null&&d>=0&&d<=200){ W.deg=d; majPrev(); } return; }
+  if(t.dataset.d&&W.g){ var k=t.dataset.d, v=O.num(t.value); if(v===null) return; if(k==='h') W.g.h=v; else if(k==='L'||k==='l'){ if(v<=0) return; var sx=(k==='L'?v/W.g.L:1), sy=(k==='l'?v/W.g.l:1); if(W.g.forme==='cercle'){ W.g.L=v; W.g.l=v; var o2=ov.querySelector(k==='L'?'#ovdW':'#ovdL'); if(o2) o2.value=fr(v); } else { if(W.g.contour&&W.g.forme==='polygone') W.g.contour=W.g.contour.map(function(p){ return [p[0]*sx,p[1]*sy]; }); if(W.g.reperes) W.g.reperes=W.g.reperes.map(function(r2){ return {nom:r2.nom,x:r2.x*sx,y:r2.y*sy}; }); W.g[k]=v; } }
+   W.dirty=JSON.stringify(W.g)!==W.base; majPrev(); } }
+ /* déplacement du tracé à la souris ou au doigt */
+ document.addEventListener('pointerdown',function(e){ var fp=e.target.closest&&e.target.closest('#ovdPrev .ovdFp'); if(!fp||!W||!W.pos) return; var s=fp.ownerSVGElement, m=s.getScreenCTM(); if(!m) return; e.preventDefault(); try{ fp.setPointerCapture(e.pointerId); }catch(_){ }
+  var inv=m.inverse(), P0=s.createSVGPoint(); P0.x=e.clientX; P0.y=e.clientY; var w0=P0.matrixTransform(inv), c0=[W.pos.cx,W.pos.cy];
+  function mv(ev){ var q=s.createSVGPoint(); q.x=ev.clientX; q.y=ev.clientY; var w=q.matrixTransform(s.getScreenCTM().inverse()); W.pos.cx=Math.round((c0[0]+w.x-w0.x)*1000)/1000; W.pos.cy=Math.round((c0[1]+w.y-w0.y)*1000)/1000; majPrev(); }
+  function up(){ document.removeEventListener('pointermove',mv); document.removeEventListener('pointerup',up); document.removeEventListener('pointercancel',up); }
+  document.addEventListener('pointermove',mv); document.addEventListener('pointerup',up); document.addEventListener('pointercancel',up); },true);
+ window.OuvrageDevisUi={ouvrir:ouvrir,locaux:locaux,localDeZone:localDeZone,tableEff:tableEff,etat:function(){ return W; }};
+})();
+</script>
 <script id="depBandJs">
 /* Bandeau des dépôts de plan en cours : sous l'en-tête de l'espace, sur toutes les pages. Reprendre, Reporter à plus tard (pastille), Clôturer (garder ou tout annuler). L'état vient de window.pdDepots. */
 (function(){
