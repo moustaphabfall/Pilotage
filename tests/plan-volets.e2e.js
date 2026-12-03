@@ -19,7 +19,7 @@ async function prep(p){
     planSel=P.id; persist();
   });
 }
-const rect=(p,sel)=>p.evaluate(s=>{ const e=document.querySelector(s); if(!e) return null; const r=e.getBoundingClientRect(); return {l:r.left,t:r.top,r:r.right,b:r.bottom,w:r.width,h:r.height,vis:getComputedStyle(e).display!=='none'}; },sel);
+const rect=(p,sel)=>p.evaluate(s=>{ const e=document.querySelector(s); if(!e) return null; const r=e.getBoundingClientRect(); return {l:r.left,t:r.top,r:r.right,b:r.bottom,w:r.width,h:r.height,vis:getComputedStyle(e).display!=='none'&&r.right>1&&r.left<innerWidth-1}; },sel);
 const SD2=SHOT;
 (async()=>{
  const b=await chromium.launch({args:['--no-sandbox']});
@@ -28,9 +28,9 @@ const SD2=SHOT;
   const p=await b.newPage({viewport:{width:w,height:h},acceptDownloads:true}); const errs=[]; p.on('pageerror',e=>errs.push(e.message));
   await prep(p); if(th) await p.evaluate(t=>document.documentElement.setAttribute('data-theme',t),th);
   await p.evaluate(()=>{ showPage('plans'); }); await p.waitForTimeout(1500);
-  const openL=async()=>{ await p.evaluate(()=>{ const l=document.getElementById('pesL'); if(getComputedStyle(l).display==='none') document.querySelector('.pes-top [data-pes=vl]').click(); }); await p.waitForTimeout(300); };
-  const openR=async()=>{ await p.evaluate(()=>{ const l=document.getElementById('pesR'); if(getComputedStyle(l).display==='none') document.querySelector('.pes-top [data-pes=vr]').click(); }); await p.waitForTimeout(300); };
-  const closePan=async()=>{ await p.evaluate(()=>{ ['pesL','pesR'].forEach(i=>{ const l=document.getElementById(i); if(l&&getComputedStyle(l).display!=='none'&&window.innerWidth<900) l.querySelector('[data-pes=vl],[data-pes=vr]').click(); }); }); await p.waitForTimeout(300); };
+  const openL=async()=>{ await p.evaluate(()=>{ if(!pesVol.l) document.querySelector('.pes-top [data-pes=vl]').click(); }); await p.waitForTimeout(300); };
+  const openR=async()=>{ await p.evaluate(()=>{ if(!pesVol.r) document.querySelector('.pes-top [data-pes=vr]').click(); }); await p.waitForTimeout(300); };
+  const closePan=async()=>{ await p.evaluate(()=>{ if(window.innerWidth<900){ if(pesVol.l) document.querySelector('.pes-top [data-pes=vl]').click(); if(pesVol.r) document.querySelector('.pes-top [data-pes=vr]').click(); } }); await p.waitForTimeout(300); };
   const vis=async s=>{ const r=await rect(p,s); return !!(r&&r.vis&&r.w>0); };
   /* --- disposition --- */
   ok(await p.evaluate(()=>!!document.querySelector('#pesGrid #pesL')&&!!document.querySelector('#pesGrid #pesR')&&!!document.querySelector('#pesGrid #planPixiHost canvas')),'grande vue au milieu, volets de chaque côté ('+tag+')');
