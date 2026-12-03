@@ -3031,8 +3031,8 @@ let _pdfLibs = null;
 function loadPdfLibs(){
   if(_pdfLibs) return _pdfLibs;
   const load = src=>new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=src; s.onload=res; s.onerror=()=>rej(new Error('script')); document.head.appendChild(s); });
-  _pdfLibs = load('lib/jspdf.umd.min.js').catch(()=>load('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'))
-    .then(()=>load('lib/jspdf.plugin.autotable.min.js').catch(()=>load('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js')))
+  _pdfLibs = load('lib/jspdf.umd.min.js')
+    .then(()=>load('lib/jspdf.plugin.autotable.min.js'))
     .then(()=>{ const Orig=window.jspdf.jsPDF; if(Orig.__trw) return Orig;
      /* langue choisie : chaque texte écrit dans un PDF passe par la même table de traduction (texte exact seulement) */
      try{ const Wr=function(){ const d=new (Function.prototype.bind.apply(Orig,[null].concat(Array.prototype.slice.call(arguments))))(); const o=d.text; if(typeof o==='function') d.text=function(t){ const a=Array.prototype.slice.call(arguments); try{ if(window.dimTrPdf) a[0]=window.dimTrPdf(t); }catch(_){ } return o.apply(this,a); }; return d; };
@@ -5932,15 +5932,19 @@ document.addEventListener('dblclick', e=>{
 });
 function planSvgHtml(pl){ return piecesOverlayHtml(pl, planMode==='pieces', planPieceSel, planPoly, 'planPieceSelect'); }
 /* Le plan du RDC (repérage) est aussi un plan de l'onglet Plans : mêmes pièces, même niveau */
-function ensureRdcPlan(){
-  let pl = planById('PL-RDC');
-  if(!pl){
-    const niv = state.niveaux.includes('R+0') ? 'R+0' : state.niveaux[0];
-    pl = {id:'PL-RDC', nom:'RDC — repérage', niveau:niv, w:2224, h:1121, src:'@rdc'};
-    state.plans.unshift(pl);
-  }
-  return pl;
+function ensureRdcPlan(){ /* plus de plan par défaut : les plans ne sont créés que lorsque l'utilisateur dépose un plan */
+  return planById('PL-RDC')||null;
 }
+/* plan par défaut d'anciens projets (« RDC — repérage », sans fichier ni ouvrage ni zone) : il ne s'affiche plus ; un plan qui a un fichier, un ouvrage ou une zone n'est jamais masqué */
+function planVideDefaut(pl){
+  if(!pl||pl.id!=='PL-RDC'||pl.src!=='@rdc'||window.RT_PLAN_SRC||pl.vec) return false;
+  const id=pl.id;
+  if((state.tasks||[]).some(t=>(t.pos&&t.pos.planId===id)||(t.vec&&t.vec.planId===id)||t.planId===id)) return false;
+  if((state.zonesChantier||[]).some(z=>z.poly&&z.poly.planId===id)) return false;
+  if((state.objets||[]).some(o=>o.planId===id)||(state.cloisons||[]).some(c=>c.planId===id)) return false;
+  return true;
+}
+function plansVisibles(){ return (state.plans||[]).filter(p=>!planVideDefaut(p)); }
 function planSrc(pl){ return pl.src==='@rdc' ? (window.RT_PLAN_SRC||'') : pl.src; }
 /* Affichage du tableau : l'image est décodée UNE fois (adresse blob mémorisée) au lieu d'être réinjectée en base64 à chaque clic ou re-rendu */
 var _pvCache = {};
@@ -5969,6 +5973,7 @@ function planPolyCancel(){ planPoly = []; renderPlans(true); }
 function planPolyClose(){
   const pl = planById(planSel); if(!pl || planPoly.length<3){ miniAlert('Placez au moins 3 points pour fermer la pièce.'); return; }
   const pts = planPoly.slice();
+  if(window._pesZone){ window._pesZone=false; pesZoneNommer(pl, pts); return; }
   if(stairFlow && stairFlow.step==='draw'){ stairCommit(pl, pts); return; }
   pieceCreateFlow(pl, pts, z=>{ planPoly = []; planPieceSel = z.id; planMode = 'pieces'; planTraceZone = null; pzAfterEdit(); });
 }
@@ -6614,7 +6619,7 @@ function planCollAllDone(id, val){
   persist(); renderPlans(true); renderTravaux();
 }
 /* ===================== ÉTUDES : bascule Exé / Conception — base de données des règles de conception par famille ===================== */
-/* L'onglet Études n'existe plus : Conception est dans Paramètres › Règles de conception ; le plan s'ouvre par la commande « Plan » des rubans (planEspaceOuvrir). */
+/* L'onglet Études n'existe plus et les règles de conception n'ont plus d'interface (données conservées, valeurs par défaut internes) ; le plan s'ouvre par la commande « Plan » des rubans (planEspaceOuvrir). */
 var etudesMode = 'exe';
 function etudesSetMode(m){ planEspaceOuvrir(); }
 function applyConceptionSeed(merged){
@@ -6632,74 +6637,6 @@ function applyConceptionSeed(merged){
   const txt = 'La commande d’un équipement de circulation se situe dans la circulation, pour des raisons fonctionnelles.';
   if(!ft.reglesConception.some(r=>r.texte===txt)) ft.reglesConception.push({id:'rc-'+Date.now().toString(36), texte:txt, exemple:'Portes automatiques n°1 et n°2 : bouton de commande côté circulation, 10 cm du bâti, 1,30 m à l’axe (limite haute PMR).', date:'29/10/2026'});
 }
-var concFiltre = '';
-function concAddRegle(ftId){
-  const ft = (state.familleTypes||[]).find(f=>f.id===ftId); if(!ft) return;
-  miniPrompt('Nouvelle règle de conception pour « '+ft.nom+' » :', '', v=>{
-    v = (v||'').trim(); if(!v) return;
-    ft.reglesConception = ft.reglesConception||[];
-    ft.reglesConception.push({id:uid('rc'), texte:v, exemple:'', date:todayStr()});
-    persist(); conceptionRefresh();
-  });
-}
-function concEditRegle(ftId, rid, champ){
-  const ft = (state.familleTypes||[]).find(f=>f.id===ftId); if(!ft) return;
-  const r = (ft.reglesConception||[]).find(x=>x.id===rid); if(!r) return;
-  miniPrompt(champ==='exemple'?'Exemple / cas d’application :':'Règle de conception :', r[champ]||'', v=>{
-    if(v===null || v===undefined) return; v = (v||'').trim();
-    if(champ==='texte' && !v) return;
-    r[champ] = v; persist(); conceptionRefresh();
-  });
-}
-function concDelRegle(ftId, rid){
-  const ft = (state.familleTypes||[]).find(f=>f.id===ftId); if(!ft) return;
-  miniConfirm('Supprimer cette règle de conception ?', ()=>{ ft.reglesConception = (ft.reglesConception||[]).filter(x=>x.id!==rid); persist(); conceptionRefresh(); });
-}
-function concAddFamille(syId){
-  const sy = systemeById(syId); if(!sy) return;
-  miniPrompt('Nom de la nouvelle famille dans « '+sy.nom+' » :', '', v=>{
-    v = (v||'').trim(); if(!v) return;
-    state.familleTypes.push({id:uid('ft'), nom:v, icone:'📋', items:['Zone sécurisée','Zone propre en fin d’intervention'], lot:null, familleBaseId:'ft-base-pieces', systemeId:syId, tachesTypes:[], reglesConception:[]});
-    persist(); conceptionRefresh();
-  });
-}
-function conceptionRefresh(keepFocus){ const w=document.getElementById('prmConception'); if(!w) return; renderConception(w); if(keepFocus){ const i=document.getElementById('concQ'); if(i){ i.focus(); try{ i.setSelectionRange(i.value.length,i.value.length); }catch(e){} } } }
-function renderConception(wrap){
-  const q = concFiltre.trim().toLowerCase();
-  const fams = (state.familleTypes||[]).filter(f=>!f.estBase);
-  const match = f=> !q || (f.nom||'').toLowerCase().includes(q) || (f.reglesConception||[]).some(r=>((r.texte||'')+' '+(r.exemple||'')).toLowerCase().includes(q));
-  const nbRegles = fams.reduce((a,f)=>a+(f.reglesConception||[]).length,0);
-  const famCard = f=>{
-    const rs = f.reglesConception||[];
-    const rows = rs.map((r,i)=>`<div class="rc-row">
-        <div class="rc-n">R${i+1}</div>
-        <div class="rc-t"><div class="rc-txt" onclick="concEditRegle('${f.id}','${r.id}','texte')">${esc(r.texte)}</div>
-          <div class="rc-ex" onclick="concEditRegle('${f.id}','${r.id}','exemple')">${r.exemple?'Exemple : '+esc(r.exemple):'<i>+ ajouter un exemple</i>'}</div>
-          ${r.date?`<small>${esc(r.date)}</small>`:''}</div>
-        <button type="button" class="ghost rc-del" onclick="concDelRegle('${f.id}','${r.id}')" aria-label="Supprimer la règle">×</button>
-      </div>`).join('');
-    return `<details class="rc-fam" ${q?'open':''}><summary><span>${esc(f.icone||'📋')} ${esc(f.nom)}</span><span class="rc-cnt">${rs.length} règle${rs.length>1?'s':''}</span></summary>
-      <div class="rc-body">${rows||'<p class="empty-note">Aucune règle de conception pour cette famille.</p>'}
-      <button type="button" class="add-inline" onclick="concAddRegle('${f.id}')">+ Règle de conception</button></div></details>`;
-  };
-  let body = '';
-  (state.metiers||[]).forEach(mt=>{
-    const sys = (state.systemes||[]).filter(s=>s.metierId===mt.id);
-    let mh = '';
-    sys.forEach(sy=>{
-      const fs = fams.filter(f=>f.systemeId===sy.id && match(f));
-      if(q && !fs.length) return;
-      mh += `<div class="rc-sys"><div class="rc-sys-h"><b>${esc(sy.nom)}</b><button type="button" class="ghost" style="padding:2px 8px; font-size:11.5px;" onclick="concAddFamille('${sy.id}')">+ Famille</button></div>${fs.map(famCard).join('')||'<p class="empty-note">Aucune famille.</p>'}</div>`;
-    });
-    if(!mh) return;
-    const n = fams.filter(f=>sys.some(s=>s.id===f.systemeId)).reduce((a,f)=>a+(f.reglesConception||[]).length,0);
-    body += `<details class="rc-met" ${q?'open':''}><summary><span>${esc(mt.nom)}</span><span class="rc-cnt">${n} règle${n>1?'s':''}</span></summary>${mh}</details>`;
-  });
-  const orphans = fams.filter(f=>!(state.systemes||[]).some(s=>s.id===f.systemeId) && match(f));
-  if(orphans.length) body += `<details class="rc-met"><summary><span>Familles sans métier</span><span class="rc-cnt">${orphans.length}</span></summary><div class="rc-sys">${orphans.map(famCard).join('')}</div></details>`;
-  wrap.innerHTML = `<div class="rc-bar"><input type="search" id="concQ" placeholder="Rechercher une famille ou une règle…" value="${esc(concFiltre)}" oninput="concFiltre=this.value;conceptionRefresh(true)" aria-label="Rechercher une règle de conception" style="width:100%;min-height:44px;box-sizing:border-box;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper,#fff);color:var(--ink)"></div><p class="empty-note">${nbRegles} règle${nbRegles>1?'s':''} de conception.</p>${body||'<p class="empty-note">Aucune famille.</p>'}`;
-}
-
 /* ===== GED : base de données des plans (niveau · corps d'état · type de plan · plan · phase …), façon Notion ===== */
 var gedF = {q:'', niv:'', corps:''};
 const GED_TYPES = ['Plan de repérage','Plan de terminaux','Plan d’exécution','Plan de synthèse','Plan de réservations','Plan de calepinage','Schéma','Coupe / façade','Autre'];
@@ -6707,7 +6644,7 @@ const GED_PHASES = ['ESQ','APS','APD','PRO','DCE','EXE','DOE'];
 const GED_STAT = ['En attente','À jour','Périmé'];
 var gedOpen = new Set();
 function gedSyncPlans(){ state.ged = state.ged||[]; let ch=false; try{ if(window.RT_PLAN_SRC&&typeof ensureRdcPlan==='function') ensureRdcPlan(); }catch(e){}
-  (state.plans||[]).forEach(pl=>{ if((state.gedMasques||[]).includes(pl.id)) return; if(!state.ged.some(r=>r.planId===pl.id)){ state.ged.push({id:'G'+pl.id, planId:pl.id, niveau:pl.niveau||'', corps:'', type:'Plan de repérage', nom:pl.nom||pl.id, phase:'', indice:'', date:'', statut:'avis', lien:''}); ch=true; } });
+  (state.plans||[]).forEach(pl=>{ if((state.gedMasques||[]).includes(pl.id)||planVideDefaut(pl)) return; if(!state.ged.some(r=>r.planId===pl.id)){ state.ged.push({id:'G'+pl.id, planId:pl.id, niveau:pl.niveau||'', corps:'', type:'Plan de repérage', nom:pl.nom||pl.id, phase:'', indice:'', date:'', statut:'avis', lien:''}); ch=true; } });
   if(ch) persist(); }
 function gedRows(){ state.ged = state.ged||[]; return state.ged; }
 function gedPlanOf(r){ if(r.snapSrc) return null; return r.planId?planById(r.planId):(state.plans||[]).find(p=>(p.nom||p.id)===r.nom); }
@@ -6770,11 +6707,12 @@ function renderPlans(keepScroll){
   const wrap = document.getElementById('plansWrap'); if(!wrap) return;
   if(window.RT_PLAN_SRC) ensureRdcPlan();
   const vp = document.getElementById('planView'); const sTop = vp?vp.scrollTop:0, sLeft = vp?vp.scrollLeft:0;
-  const plans = state.plans||[];
+  const plans = plansVisibles();
+  if(planSel&&planVideDefaut(planById(planSel))) planSel='';
   if(plans.length && !planById(planSel) && !planSelNivVide) planSel = plans[0].id;
   const pl = planById(planSel);
   const mem = Math.round(plans.reduce((a,p)=>a+(p.src==='@rdc'?0:(p.src||'').length)+(p.prev&&p.prev.src&&p.prev.src!=='@rdc'?p.prev.src.length:0),0)*0.75/1024/1024*10)/10;
-  const head = `<div class="pes-top"><button type="button" class="ghost pes-back" onclick="planEspaceFermer()" aria-label="Retour" title="Retour à la page d’origine">‹ Retour</button>${planSelHtml('pg',pl)}${planOuvBarHtml(pl)}</div>
+  const head = `<div class="pes-top"><button type="button" class="ghost pes-back" onclick="planEspaceFermer()" aria-label="Retour" title="Retour à la page d’origine">‹ Retour</button>${pesFiltresHtml(pl)}${planSelHtml('pg',pl)}${planOuvBarHtml(pl)}<span class="pes-sp"></span><button type="button" class="pes-ic" data-pes="vr" aria-pressed="${pesVol.r}" aria-label="Volet Ouvrages" title="Ouvrages">${PES_IC.r}</button></div>${pesSubHtml(pl)}
     <div class="pes-cmd"><button class="ghost" type="button" onclick="planDrawerToggle()">☰ Panneaux</button><button class="ghost" onclick="pdbOuvrir()">🔨 Liste des ouvrages</button>${window.plpEntryHtml?window.plpEntryHtml(pl?pl.id:''):''}</div>`;
   const collsHtml = (state.collections||[]).map(c=>{
     const stp = collStats(c, pl?pl.id:null), stt = collStats(c, null);
@@ -6827,10 +6765,11 @@ function renderPlans(keepScroll){
       </div>`;
     legendHtml = `<div class="fam-legend" style="margin-top:8px;"><div style="font:600 12px var(--font-titre),sans-serif; margin-bottom:3px;">Légende — familles du niveau ${esc(pl.niveau)}</div>${famLegendHtml(pl.niveau,'data-pfam',null)}</div>`;
   }
-  const _sk = (planPieceSel||'')+'|'+(typeof planCloSel!=='undefined'?planCloSel||'':''); if(_sk!==_pbSel){ if(planPieceSel||(typeof planCloSel!=='undefined'&&planCloSel)) planDrawer = true; _pbSel = _sk; }
-  wrap.innerHTML = head + `<div class="plans-layout"><div>${viewer}</div>
+  const _sk = (planPieceSel||'')+'|'+(typeof planCloSel!=='undefined'?planCloSel||'':''); if(_sk!==_pbSel){ /* espace graphique en volets : le dock Panneaux ne s'ouvre plus tout seul à la sélection */ _pbSel = _sk; }
+  wrap.innerHTML = head + pesGridHtml(pl, `<div class="plans-layout"><div>${viewer}</div>
     <div class="pl-dock pb-drawer ${planDrawer?'open':''}"><div class="pb-dh"><b>Panneaux</b><button type="button" class="ghost" onclick="planDrawerToggle()">✕ Fermer</button></div>${planBankHtml()}${legendHtml}${piecePanelHtml(pl)}${cloisonPanelHtml(pl)}
-    <p class="empty-note" style="margin-top:8px;">Stockage des plans : ${mem} Mo (limite du navigateur ≈ 5 Mo ; utilisez des plans légers).</p></div></div>` + pieceDbHtml();
+    <p class="empty-note" style="margin-top:8px;">Stockage des plans : ${mem} Mo (limite du navigateur ≈ 5 Mo ; utilisez des plans légers).</p></div></div>`) + pieceDbHtml();
+  try{ pesWsMount(); }catch(e){ console.error(e); }
   const v2 = document.getElementById('planView'); if(v2) panZoomInit(v2, ()=>planZoom, planApplyZoom, 30, 1500, true);
   planFsApply();
   pzMarkAll();
@@ -6913,7 +6852,7 @@ function planPixiAfterRender(pl){
   planPixiLoad().then(()=>{
     if(!document.body.contains(host) || (planRender!==mode && mode!=='brut')) return;
     return PlanPixiApp.afterRender(pl, mode, host);
-  }).catch(e=>{ console.error(e); if(!planRepli) fail('Affichage simplifié : le moteur graphique n’a pas pu démarrer ('+(e&&e.message||'erreur')+').'); });
+  }).then(()=>{ try{ if(window.pesAfter) pesAfter(pl); }catch(e){ console.error(e); } }).catch(e=>{ console.error(e); if(!planRepli) fail('Affichage simplifié : le moteur graphique n’a pas pu démarrer ('+(e&&e.message||'erreur')+').'); });
 }
 /*PLANPIXI-END*/
 /*PLANSEL-BEGIN*/
@@ -6972,8 +6911,9 @@ function planOuvragesDe(pl){
   return (state.tasks||[]).filter(t=>t && ((t.pos&&t.pos.planId===pl.id) || (t.vec&&t.vec.planId===pl.id) || t.planId===pl.id || (t.zoneChantierId&&zs.has(t.zoneChantierId))));
 }
 function planOuvLot(t){
-  const id = t.lotId||'__sans'; let nom = t.lotNom||'';
+  let nom = t.lotNom||'';
   if(!nom && t.lotId){ try{ const e=((state.reperage&&state.reperage.entreprises)||[]).find(x=>x.id===t.lotId); nom = e&&e.nom || ''; }catch(_){} }
+  const id = t.lotId||(nom?'n:'+String(nom).toLowerCase():'__sans');
   return {id, nom: nom || (id==='__sans'?'Sans lot':String(id))};
 }
 function planOuvLots(pl){
@@ -6989,12 +6929,13 @@ function planSelEtat(pl){
   return ['sans lecture','sl'];
 }
 function planSelData(){
-  let met=[]; try{ met=(tvCfg().met||'').split(',').filter(Boolean).map(k=>k==='__none'?'':String(((state.metiers||[]).find(m=>m.id===k)||{}).nom||k).toLowerCase()); }catch(e){}
-  const q=planSelQ.trim().toLowerCase(), plans=state.plans||[], nivs=[];
+  const met=[]; /* le filtre métier n'existe plus dans l'espace plan : les lots sont les métiers */
+  const q=planSelQ.trim().toLowerCase(), plans=plansVisibles(), nivs=[];
   (state.niveaux||[]).forEach(n=>nivs.push(n)); plans.forEach(p=>{ const n=p.niveau||'Sans niveau'; if(!nivs.includes(n)) nivs.push(n); });
   return nivs.map(n=>{
     const all=plans.filter(p=>(p.niveau||'Sans niveau')===n); let L=all.slice();
     if(met.length) L=L.filter(p=>met.includes(String(p.lot||'').toLowerCase()));
+    if(typeof pesLot==='string'&&pesLot) L=L.filter(p=>String(p.lot||'').toLowerCase()===pesLot.toLowerCase());
     if(q) L=L.filter(p=>[p.nom,p.typeDoc,p.lot,n].join(' ').toLowerCase().includes(q));
     const lots={}; L.forEach(p=>{ const k=p.lot||'Sans lot'; (lots[k]=lots[k]||[]).push(p); });
     return {niveau:n, tot:all.length, plans:L, filtre:!!met.length, lots:Object.keys(lots).sort().map(k=>({nom:k,plans:lots[k]}))};
@@ -7052,7 +6993,7 @@ function planDeposer(niv){
   try{ if(typeof window.depotDocument==='function'){ window.depotDocument({type:'plan', niveau:niv||'', source:'espace-plan'}); return; } }catch(e){ console.error(e); }
   planNewFile('');
 }
-function planVideHtml(niv){ return `<div class="psl-vide" id="planVide"><p>Aucun plan pour ce niveau et ce lot</p><button type="button" class="ghost" onclick="planDeposer(${JSON.stringify(niv||'').replace(/"/g,'&quot;')})">⬆ Déposer un document</button></div>`; }
+function planVideHtml(niv){ return `<div class="psl-vide" id="planVide"><p>${plansVisibles().length?'Aucun plan pour ce niveau et ce lot':'Aucun plan — déposez un plan'}</p><button type="button" class="ghost" onclick="planDeposer(${JSON.stringify(niv||'').replace(/"/g,'&quot;')})">⬆ Déposer un document</button></div>`; }
 /* Ouvrages associés : compteur + commande par lot (pas d'icône œil : une case à bascule par lot) */
 function planOuvBarHtml(pl){
   if(!pl) return '';
@@ -7072,7 +7013,7 @@ function planEspaceOuvrir(id){
   const cur=[...document.querySelectorAll('.page.active')].find(x=>x.id!=='page-plans');
   window._planRetour = cur ? cur.id : (window._planRetour||'');
   window._planRetourDoc = !cur && document.getElementById('pjDb') && document.getElementById('pjDb').classList.contains('on');
-  if(!document.body.classList.contains('plan-esp-on')) window._planRetourY = window.pageYOffset||0;
+      if(!document.body.classList.contains('plan-esp-on')) window._planRetourY = window.pageYOffset||0;
   if(id && planById(id)){ const p=planById(id); planSel=id; planSelNivVide=''; state.repPlanParNiv=state.repPlanParNiv||{}; state.repPlanParNiv[p.niveau]=id; try{ travauxNiveauActif=p.niveau; }catch(e){} }
   try{ closeTabMenu(); }catch(e){}
   document.getElementById('page-plans').classList.add('active'); document.body.classList.add('plan-esp-on');
@@ -7082,13 +7023,560 @@ function planEspaceOuvrir(id){
 function planEspaceFermer(){
   planSelOpen='';
   document.getElementById('page-plans').classList.remove('active'); document.body.classList.remove('plan-esp-on','plan-fs-on');
-  { const y=window._planRetourY||0; window._planRetourY=0; if(y){ try{ document.documentElement.classList.remove('fp-lock'); document.body.classList.remove('fp-lock'); window.scrollTo(0,y); }catch(e){} } } /* retour exactement à la page d'origine, au même endroit (avant tout nouveau rendu) */
+      { const y=window._planRetourY||0; window._planRetourY=0; if(y){ try{ document.documentElement.classList.remove('fp-lock'); document.body.classList.remove('fp-lock'); window.scrollTo(0,y); }catch(e){} } } /* retour exactement à la page d'origine, au même endroit (avant tout nouveau rendu) */
   try{ if(window.PlanPixiApp) PlanPixiApp.detach(); }catch(e){}
   try{ renderTravaux(); if(window.rtRender) window.rtRender(); }catch(e){}
   try{ window.dispatchEvent(new CustomEvent('plan-espace-ferme')); }catch(e){}
 }
 document.addEventListener('click',e=>{ const b=e.target.closest&&e.target.closest('[data-pplan]'); if(b){ e.preventDefault(); e.stopPropagation(); planEspaceOuvrir(b.dataset.pplan||''); } },true);
 /*PLANSEL-END*/
+/*PLANESP-BEGIN*/
+/* Espace graphique : grande vue au milieu, volet « Pièces » (zones) à gauche, volet « Ouvrages » à droite, barre de filtres au-dessus ; fenêtre « Ajouter un ouvrage » (manuel ou avec un devis lu par l'IA). Données : state.zonesChantier, state.tasks, state.finDocs. */
+(function(){ const st=document.createElement('style'); st.textContent=`
+.pes-top{gap:4px}.pes-top select{min-height:44px;max-width:150px;padding:0 8px;border:1px solid var(--line);border-radius:10px;background:var(--panel,#fff);color:var(--ink);font-size:13px}
+.pes-ic{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0;border:0;background:transparent;color:var(--ink);cursor:pointer;font-size:18px}
+.pes-ic svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.pes-ic[aria-pressed="true"]{color:var(--blueprint,#CC5F00)}
+.pes-sp{flex:1}
+.pes-grid.pes-ws{height:calc(100vh - 118px);min-height:440px}
+.pes-ws .ws-c{overflow:auto}.pes-ws .ws-tg{display:none!important}.pes-ws .ws-pc{padding:0 4px}
+.pes-ws .pes-h b,.pes-ws .pes-h small,.pes-ws .pes-h [data-pes=vl],.pes-ws .pes-h [data-pes=vr]{display:none}
+.pes-ws .ws-pb{font-size:14px}
+.pes-ws .pes-pan{max-height:none;border:0;border-radius:0;overflow:visible;padding:0 2px}
+.pes-mid{min-width:0}
+.pes-pan{box-sizing:border-box;max-height:calc(100vh - 120px);overflow:auto;padding:0 6px;background:var(--panel,#fff);color:var(--ink);border:1px solid var(--line);border-radius:12px}
+.pes-rz{align-self:stretch;cursor:col-resize;touch-action:none;position:relative}.pes-rz::after{content:"";position:absolute;left:2px;top:30%;bottom:30%;width:2px;border-radius:2px;background:var(--line)}
+.pes-h{display:flex;align-items:center;gap:6px;min-height:48px;position:sticky;top:0;background:var(--panel,#fff);z-index:2}.pes-h b{font-size:15px}.pes-h small{color:var(--ink-soft)}
+.pes-row{display:flex;align-items:center;gap:6px;width:100%;min-height:44px;padding:4px 8px;border:0;border-radius:8px;background:transparent;color:var(--ink);text-align:left;cursor:pointer;font-size:13.5px}
+.pes-row:hover{background:color-mix(in srgb,var(--blueprint,#CC5F00) 10%,transparent)}.pes-row.on{background:color-mix(in srgb,var(--blueprint,#CC5F00) 22%,transparent);font-weight:700}
+.pes-nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pes-row small{color:var(--ink-soft)}
+.pes-tx{min-height:44px;padding:0 8px;border:0;background:transparent;color:var(--ink);font-size:12.5px;text-decoration:underline;cursor:pointer}
+.pes-lot>summary{display:flex;align-items:center;min-height:44px;padding:0 6px;cursor:pointer;font-weight:600;font-size:13.5px;list-style:none}.pes-lot>summary::-webkit-details-marker{display:none}
+.pes-lot>summary::before{content:"\\25B8";margin-right:8px;font-size:11px;transition:transform .15s}.pes-lot[open]>summary::before{transform:rotate(90deg)}
+.pes-add{position:sticky;bottom:0;display:block;width:calc(100% - 4px);min-height:48px;margin:6px 0;border:0;border-radius:10px;background:var(--blueprint,#CC5F00);color:#fff;font-weight:700;font-size:14px;cursor:pointer}
+.pad-ov{position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:10px}
+.pad{box-sizing:border-box;width:min(900px,100%);max-height:calc(100vh - 20px);display:flex;flex-direction:column;overflow:hidden;background:var(--panel,#fff);color:var(--ink);border-radius:14px;padding:6px 14px 14px}
+.pad-h{display:flex;align-items:center;justify-content:space-between;min-height:48px}.pad-h b{font-size:17px}
+.pad-ctx{display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:12.5px;color:var(--ink-soft);margin-bottom:8px}
+.pad-ctx label,.pad-fl{display:flex;flex-direction:column;gap:3px;font-size:12.5px;color:var(--ink-soft)}
+.pad select,.pad input[type=text],.pad input[type=date],.pad input[type=search],.pad textarea{box-sizing:border-box;min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:var(--paper,#fff);color:var(--ink);font-size:14px;font-family:inherit}
+.pad textarea{padding:8px 10px;width:100%}
+.pad-body{overflow:auto;min-height:0}
+.pad-choix{display:grid;grid-template-columns:1fr 1fr;gap:10px}.pad-big{min-height:96px;border:1px solid var(--line);border-radius:12px;background:var(--paper,#fff);color:var(--ink);font-size:16px;font-weight:700;cursor:pointer;padding:10px}
+.pad-big small{display:block;font-weight:400;color:var(--ink-soft);font-size:12.5px;margin-top:4px}
+.pad-grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.pad-fl.w{grid-column:1/-1}
+.pad-f{display:flex;gap:8px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap}
+.pad-b,.pad-pri{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--paper,#fff);color:var(--ink);font-size:14px;cursor:pointer}.pad-pri{background:var(--blueprint,#CC5F00);border-color:var(--blueprint,#CC5F00);color:#fff;font-weight:700}
+.pad-path{display:flex;gap:8px;align-items:center;margin-bottom:8px}.pad-path input{flex:1;min-width:0}.pad-path label{font-size:13px;color:var(--ink-soft)}
+.pad-cols{display:grid;grid-template-columns:170px minmax(0,1fr);gap:8px;min-height:240px;max-height:46vh}
+.pad-lots,.pad-dv{overflow:auto;border:1px solid var(--line);border-radius:10px;padding:4px}
+.pad-lot,.pad-dvr{display:block;width:100%;min-height:44px;padding:0 10px;border:0;border-radius:8px;background:transparent;color:var(--ink);text-align:left;cursor:pointer;font-size:13.5px}
+.pad-lot.on,.pad-dvr.on{background:color-mix(in srgb,var(--blueprint,#CC5F00) 22%,transparent);font-weight:700}
+.pad-msg{min-height:20px;margin:8px 0 0;font-size:13px;color:var(--ink)}
+.pad-r{display:grid;grid-template-columns:minmax(0,1fr) 72px auto auto;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.pad-r input{width:100%}.pad-n{font-size:12px;color:var(--ink-soft);grid-column:1/-1}.pad-sub{grid-column:1/-1}
+@media (max-width:640px){.pad-choix,.pad-grid2{grid-template-columns:1fr}.pad-cols{grid-template-columns:1fr;max-height:none}.pad-lots{max-height:130px}.pad-r{grid-template-columns:minmax(0,1fr) 64px 44px}.pad-r .pad-st{grid-column:1/-1}}
+
+#pesOv{position:absolute;inset:0;pointer-events:none;z-index:6;overflow:hidden}
+#pesOv .pz-x{position:absolute;top:6px;right:6px;pointer-events:auto;width:44px;height:44px;border:0;background:transparent;color:var(--ink);cursor:pointer;padding:0;display:flex;align-items:center;justify-content:center}
+#pesOv .pz-x svg,.pes-ic svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+#pesOv .pz-bc{position:absolute;top:10px;left:76px;pointer-events:none;font-weight:700;font-size:14px;color:var(--ink);text-shadow:0 0 4px var(--panel,#fff),0 0 4px var(--panel,#fff)}
+#pesOv .pz-cnt{position:absolute;transform:translate(-50%,-50%);min-width:26px;padding:2px 8px;text-align:center;border-radius:999px;font-weight:700;font-size:13px;color:var(--ink);background:color-mix(in srgb,var(--panel,#fff) 82%,transparent)}
+#pesOv .pz-pt{position:absolute;pointer-events:auto;box-sizing:border-box;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;border:2px solid #fff;color:#fff;font-weight:800;font-size:16px;display:flex;align-items:center;justify-content:center;cursor:grab;touch-action:none;padding:0;box-shadow:0 1px 5px rgba(0,0,0,.45);user-select:none}
+#pesOv .pz-pt.sel{outline:3px dotted var(--ink);outline-offset:3px}
+#pesOv .pz-pt.dr{cursor:grabbing;opacity:.85}
+.pes-zrow{border:2px dotted var(--blueprint,#CC5F00)!important}.pes-zrow small{font-size:11px}
+.pes-lrow.on{outline:2px dotted var(--ink);outline-offset:-2px}.pes-pc{font-variant-numeric:tabular-nums;color:var(--ink-soft)}
+.pes-fiche{margin:4px 2px 10px;padding:8px;border-radius:10px;background:color-mix(in srgb,var(--blueprint,#CC5F00) 8%,transparent)}
+.pes-seg{display:flex;gap:4px;margin-bottom:6px}.pes-seg button{flex:1;min-height:44px;border:0;border-radius:8px;background:transparent;color:var(--ink);font-size:13px;cursor:pointer}.pes-seg button.on{background:color-mix(in srgb,var(--blueprint,#CC5F00) 24%,transparent);font-weight:700}
+.pes-fiche dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:13px}.pes-fiche dt{color:var(--ink-soft)}.pes-fiche dd{margin:0}
+.pes-num{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--blueprint,#CC5F00);color:#fff;font-size:12px;font-weight:800;flex:none}
+.pes-fh{display:flex;align-items:center;gap:8px;margin-bottom:6px}.pes-num-sel{outline:2px dotted var(--ink);outline-offset:2px}
+.pes-st button.on{background:color-mix(in srgb,var(--blueprint,#CC5F00) 30%,transparent)}
+.pes-pct{display:flex;align-items:center;justify-content:center;gap:14px;min-height:48px}.pes-pv{font-size:20px;min-width:70px;text-align:center}
+.pes-dt{display:flex;gap:8px;flex-wrap:wrap}.pes-dt label{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-soft)}.pes-dt input{min-height:44px;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;background:var(--paper,#fff);color:var(--ink);padding:0 6px;max-width:150px}
+.pes-ph{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.pes-ph img{width:44px;height:44px;object-fit:cover;border-radius:6px}.pes-phn{font-size:13px;color:var(--ink-soft)}
+.pes-das{margin:8px 0;border-top:1px solid var(--line)}.pes-das>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700}.pes-das button.dsr{display:block;width:100%;min-height:44px;text-align:left;border:0;background:transparent;color:var(--ink);cursor:pointer;border-radius:8px;padding:4px 8px;font-size:13.5px}.pes-das button.dsr:hover{background:color-mix(in srgb,var(--blueprint,#CC5F00) 10%,transparent)}
+.pes-tb{display:inline-flex;align-items:center;gap:6px;text-decoration:none!important;font-weight:600}.pes-tb svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.pes-sub{display:flex;flex-direction:column;gap:6px;padding:6px 8px;margin:2px 0 6px;border-radius:10px;background:var(--panel,#fff);border:1px solid var(--line)}
+.pes-vues{flex-direction:row;flex-wrap:wrap}.pes-vues button{flex:1;min-width:140px;min-height:48px;border:0;border-radius:8px;background:transparent;color:var(--ink);font-weight:600;cursor:pointer;text-align:left;padding:4px 10px}.pes-vues button small{display:block;font-weight:400;color:var(--ink-soft)}.pes-vues button.on{background:color-mix(in srgb,var(--blueprint,#CC5F00) 24%,transparent)}
+.pes-slide{display:flex;align-items:center;gap:6px}.pes-slide input[type=range]{flex:1;min-width:80px;min-height:44px}.pes-note{color:var(--ink-soft)}
+.pes-lh{display:flex;align-items:center;margin:6px 6px 0}.pes-lots{margin-bottom:4px}.pes-chk{font-size:18px}
+.pes-bot{position:sticky;bottom:0;background:var(--panel,#fff);padding:4px 0}.pes-exp{position:relative}.pes-exb{display:inline-flex;align-items:center;gap:6px;text-decoration:none!important;font-weight:600}.pes-exb svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.pes-exm{display:flex;flex-direction:column;margin:2px 0 6px}.pes-exm button{min-height:44px;border:0;background:transparent;color:var(--ink);text-align:left;padding:0 10px;border-radius:8px;cursor:pointer;font-size:13.5px}.pes-exm button:hover{background:color-mix(in srgb,var(--blueprint,#CC5F00) 12%,transparent)}
+#pesOv .pz-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#pesOv .pz-w{position:absolute;display:flex;align-items:center;gap:6px;margin:-22px 0 0 -22px;pointer-events:none}#pesOv .pz-w .pz-pt{position:static;margin:0;flex:none}
+#pesOv .pz-lb{font-size:13px;font-weight:700;color:var(--ink);white-space:nowrap;text-shadow:0 0 4px var(--panel,#fff),0 0 4px var(--panel,#fff),0 0 4px var(--panel,#fff)}
+#pesOv .pz-leg{position:absolute;left:76px;top:40px;pointer-events:auto;background:color-mix(in srgb,var(--panel,#fff) 92%,transparent);border-radius:10px;padding:0 8px;font-size:12.5px;color:var(--ink)}#pesOv .pz-leg summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700}#pesOv .pz-leg p{margin:2px 0;display:flex;align-items:center;gap:6px}
+.pz-sw{display:inline-block;width:26px;height:14px;border:2px solid #888;border-radius:3px;flex:none}.pz-sw.pz-ok{background:#3E86D6;border-color:#3E86D6}.pz-sw.pz-neutre{background:#6F8FB5;border-color:#6F8FB5}.pz-sw.pz-fait{background:#2E8B57;border-color:#2E8B57}.pz-sw.pz-none{border-style:dashed;background:transparent}
+.pz-sw.pz-avance{border-color:#6FCF97;background:radial-gradient(circle,#fff 1.5px,#6FCF97 2px) 0 0/8px 8px}.pz-sw.pz-retard{border-color:#C0392B;background:repeating-linear-gradient(45deg,#C0392B 0 4px,#e9a39b 4px 7px)}
+`; document.head.appendChild(st); })();
+var pesVol = (function(){ let v={}; try{ v=JSON.parse(localStorage.getItem('pes_vol')||'{}')||{}; }catch(e){} const wide=window.innerWidth>=900; return {l:v.l===undefined?wide:!!v.l, r:v.r===undefined?wide:!!v.r, wl:v.wl||260, wr:v.wr||300}; })();
+var pesLot='', pesLotsOpen={};
+function pesVolSave(){ try{ localStorage.setItem('pes_vol',JSON.stringify(pesVol)); }catch(e){} }
+function pesVolToggle(k){ pesVol[k]=!pesVol[k]; if(window.innerWidth<900 && pesVol[k]) pesVol[k==='l'?'r':'l']=false; pesVolSave(); if(window._pesWs&&document.getElementById('pesGrid')) pesWsApply(); else renderPlans(true); }
+const PES_IC={ly:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg>',ck:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',pv:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',nx:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',dl:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>',mo:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>',pl:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>',cam:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',l:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>',r:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>',z:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v14H5z" stroke-dasharray="3 2"/><path d="M12 9v6M9 12h6"/></svg>',x:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',rc:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="7" width="16" height="10" rx="1"/></svg>'};
+function pesNivOpts(cur){ const N=[]; (state.niveaux||[]).forEach(n=>N.push(n)); (state.plans||[]).forEach(p=>{ const n=p.niveau||'Sans niveau'; if(!N.includes(n)) N.push(n); }); return N.map(n=>`<option value="${esc(n)}" ${n===cur?'selected':''}>${esc(n)}</option>`).join(''); }
+function pesLotNoms(){ const a=[]; const add=n=>{ n=String(n||'').trim(); if(n&&!a.some(x=>x.toLowerCase()===n.toLowerCase())) a.push(n); }; try{ window.lotsApi.ensure().forEach(l=>add(l.nom)); }catch(e){} try{ finLots().forEach(add); }catch(e){} (state.plans||[]).forEach(p=>add(p.lot)); (state.tasks||[]).forEach(t=>add(t.lotNom)); try{ ((state.reperage&&state.reperage.entreprises)||[]).forEach(e=>add(e.nom)); }catch(e){} return a; }
+function pesGridHtml(pl,mid){
+  window._pesMid=mid; window._pesPl=pl;
+  return `<div class="pes-grid pes-ws" id="pesGrid"></div>`;
+}
+/* composant commun « Espace de travail » (workspaceMount) : centre = vue Pixi ; volets Pièces (gauche) et Ouvrages (droite) */
+const pesPhone=()=>{ try{ return window.matchMedia('(max-width:899px)').matches; }catch(e){ return false; } };
+let _pesSyncing=false, _pesObs=null;
+function pesWsMount(){
+  const host=document.getElementById('pesGrid'); if(!host||typeof workspaceMount!=='function') return;
+  const pl=window._pesPl, ph=pesPhone();
+  try{ if(_pesObs) _pesObs.disconnect(); }catch(e){}
+  _pesSyncing=true;
+  const ws=workspaceMount(host,{id:'plan-espace',centre:`<div class="pes-mid">${window._pesMid||''}</div>`,
+    gauche:[{id:'pieces',titre:'Pièces',contenu:`<div class="pes-pan pes-l" id="pesL" aria-label="Pièces">${pesPiecesHtml(pl)}</div>`,largeur:pesVol.wl,visible:true}],
+    droite:[{id:'ouvrages',titre:'Ouvrages',contenu:`<div class="pes-pan pes-r" id="pesR" aria-label="Ouvrages">${pesOuvHtml(pl)}</div>`,largeur:pesVol.wr,visible:true}]});
+  window._pesWs=ws;
+  const colG=host.querySelector('.ws-g'), colD=host.querySelector('.ws-d'), hG=host.querySelector('.ws-hg'), hD=host.querySelector('.ws-hd');
+  if(hG) hG.classList.add('pes-rzl'); if(hD) hD.classList.add('pes-rzr');
+  const D=ws.exporterDisposition().panneaux;
+  if(!ph){ /* bureau : l'état du composant (mémorisé) fait foi, à défaut notre réglage */ if(D.pieces.visible===false) pesVol.l=false; else if(D.pieces.visible) pesVol.l=pesVol.l!==false; }
+  pesWsApply(); _pesSyncing=false;
+  const sync=()=>{ if(_pesSyncing) return; const p2=pesPhone(); const dd=ws.exporterDisposition().panneaux;
+    if(p2){ pesVol.l=colG.classList.contains('tiroir-ouvert'); pesVol.r=colD.classList.contains('tiroir-ouvert'); }
+    else { pesVol.l=!!dd.pieces.visible; pesVol.r=!!dd.ouvrages.visible; pesVol.wl=dd.pieces.largeur; pesVol.wr=dd.ouvrages.largeur; }
+    pesVolSave(); };
+  try{ _pesObs=new MutationObserver(sync); [colG,colD].forEach(c=>_pesObs.observe(c,{attributes:true,attributeFilter:['class','hidden']})); }catch(e){}
+  host.addEventListener('pointerup',()=>setTimeout(sync,0));
+}
+function pesWsApply(){
+  const w=window._pesWs; if(!w) return; const host=w.element, ph=pesPhone(); _pesSyncing=true;
+  try{
+    const D=w.exporterDisposition().panneaux;
+    [['l','pieces','.ws-g','.ws-tgg'],['r','ouvrages','.ws-d','.ws-tgd']].forEach(([k,id,cs,ts])=>{
+      if(ph){ if(!D[id].visible) w.afficher(id); const col=host.querySelector(cs), open=col.classList.contains('tiroir-ouvert'); if(open!==!!pesVol[k]){ const t=host.querySelector(ts); if(t) t.click(); } }
+      else { if(!!D[id].visible!==!!pesVol[k]){ if(pesVol[k]) w.afficher(id); else w.masquer(id); } if(pesVol[k]&&D[id].replie) w.replier(id,false); }
+    });
+  }catch(e){ console.error(e); }
+  _pesSyncing=false;
+}
+function pesView(){ try{ return window.PlanPixiApp&&PlanPixiApp.getView&&PlanPixiApp.getView(); }catch(e){ return null; } }
+document.addEventListener('click',e=>{
+  const q=s=>e.target.closest&&e.target.closest(s); let b;
+  if((b=q('[data-pes="zclose"]'))){ pesBack(); return; }
+  if((b=q('[data-pfiche]'))){ pesFiche=b.dataset.pfiche; try{ localStorage.setItem('pes_fiche',pesFiche); }catch(x){} if(pesFiche==='det'&&pesZ.sel) try{ (window.ficheOuvrir||openTaskDetail)(pesZ.sel); }catch(x){} renderPlans(true); return; }
+  if((b=q('[data-pst]'))&&pesZ.sel){ const t=taskById(pesZ.sel); if(t){ const k=b.dataset.pst; setTPct(t,k==='afaire'?0:k==='fait'?100:((t.etat==='encours'&&t.pct>=5&&t.pct<=95)?t.pct:50)); try{ persist(); }catch(x){} renderPlans(true); } return; }
+  if((b=q('[data-ppct]'))&&pesZ.sel){ const t=taskById(pesZ.sel); if(t){ setTPct(t,tPct(t)+(+b.dataset.ppct)); try{ persist(); }catch(x){} renderPlans(true); } return; }
+  if((b=q('[data-pphoto]'))){ const i=document.getElementById('pesPh'); if(i) i.click(); return; }
+  if((b=q('[data-pz]'))){ const id=b.dataset.pz; planPieceSel = planPieceSel===id?null:id; planCloSel=null; planMode='pieces'; pesZ.sel=null; if(window.innerWidth<900){ pesVol.l=false; } try{ const v=pesView(); if(v&&!planPieceSel) v.select([]); }catch(x){} pesSoft(); return; }
+  if((b=q('[data-pprop]'))){ planVecFocus(planSel,b.dataset.pprop); if(window.innerWidth<900){ pesVol.l=false; renderPlans(true); } return; }
+  if((b=q('[data-po]'))){ const v=pesView(); if(v){ try{ v.select(['ov:'+b.dataset.po]); v.focus(['ov:'+b.dataset.po]); }catch(x){} } if(window.innerWidth<900){ pesVol.r=false; renderPlans(true); } return; }
+  if((b=q('[data-pes]'))){ const k=b.dataset.pes;
+    if(k==='vl'||k==='vr'){ pesVolToggle(k==='vl'?'l':'r'); }
+    else if(k==='zone'||k==='zrect'){ if(window.innerWidth<900) pesVol.l=false; pesZoneStart(k==='zrect'); }
+    else if(k==='ouv'){ pesAjouterOuvrage(); }
+    else if(k==='depl'||k==='repl'){ document.querySelectorAll('#pesR .pes-lot').forEach(d=>{ d.open=(k==='depl'); pesLotsOpen[d.dataset.pl]=(k==='depl'); }); }
+  }
+});
+document.addEventListener('dblclick',e=>{ const b=e.target.closest&&e.target.closest('[data-po]'); if(b){ try{ (window.ficheOuvrir||openTaskDetail)(b.dataset.po); }catch(x){} } });
+document.addEventListener('pointerdown',e=>{
+  const h=e.target.closest&&e.target.closest('.pes-rz'); if(!h) return; e.preventDefault(); const k=h.dataset.rz, g=document.getElementById('pesGrid'); if(!g) return;
+  const x0=e.clientX, w0=k==='l'?pesVol.wl:pesVol.wr;
+  const mv=ev=>{ const w=Math.max(180,Math.min(520,Math.round(k==='l'?w0+ev.clientX-x0:w0-(ev.clientX-x0)))); if(k==='l'){ pesVol.wl=w; g.style.setProperty('--pl',w+'px'); } else { pesVol.wr=w; g.style.setProperty('--pr',w+'px'); } };
+  const up=()=>{ document.removeEventListener('pointermove',mv); document.removeEventListener('pointerup',up); pesVolSave(); };
+  document.addEventListener('pointermove',mv); document.addEventListener('pointerup',up);
+});
+/* ---------- zones : on dessine, on donne un nom, la zone apparaît dans le volet Pièces (bâtiment et niveau viennent du plan) ---------- */
+function pesZoneStart(rect){
+  window._pesZone=true; pieceRect=!!rect; planMode='piece'; planPoly=[]; planSelOpen='';
+  try{ if(window.matchMedia('(max-width:899px)').matches){ pesVol.l=false; pesVol.r=false; } }catch(e){}
+  renderPlans(true); try{ clipToast(rect?'Cliquez 3 points : un côté, puis la largeur.':'Cliquez les sommets de la zone, puis re-cliquez le 1er point pour terminer.'); }catch(e){}
+}
+function pesZoneNommer(pl,pts){
+  miniPrompt('Nom de la zone :','',v=>{
+    v=(v||'').trim(); if(!v){ planPoly=[]; planMode='pieces'; renderPlans(true); return; }
+    const par=(state.lastPieceZone&&zoneById(state.lastPieceZone)&&zoneById(state.lastPieceZone).niveau===pl.niveau&&!zoneById(state.lastPieceZone).poly)?state.lastPieceZone:((state.zonesChantier||[]).find(z=>z.niveau===pl.niveau&&!z.poly)||{}).id||'';
+    const z={id:uid('Z'),nom:v,niveau:pl.niveau,parentId:par,poly:{planId:pl.id,pts:pts.map(p=>[Math.round(p[0]*10000)/10000,Math.round(p[1]*10000)/10000])}};
+    state.zonesChantier.push(z); try{ pacLier(z); }catch(e){}
+    planPoly=[]; planPieceSel=z.id; planMode='pieces'; pesVol.l=true; pesVolSave(); persist(); try{ pzAfterEdit(); }catch(e){ renderPlans(true); }
+  });
+  /* annulation du nom : on sort du tracé */
+}
+/* ---------- création d'un ouvrage ---------- */
+function pesCreerOuvrage(o){
+  const z=o.zoneId?zoneById(o.zoneId):null, lot=o.lot||'', nk=s=>String(s||'').toLowerCase();
+  let mid=''; try{ const L=window.lotsApi.ensure().find(l=>nk(l.nom)===nk(lot)); mid=(L&&L.metierId)||''; }catch(e){} if(!mid){ const m=(state.metiers||[]).find(x=>nk(x.nom)===nk(lot)); mid=m?m.id:''; }
+  let pos=null; if(o.planId){ const c=z&&z.poly&&z.poly.pts&&z.poly.pts.length>=3?pieceCentroid(z.poly.pts):[.5,.5], k=(o.rang||0); pos={planId:o.planId,x:+Math.min(.98,c[0]+(k%5)*.012).toFixed(4),y:+Math.min(.98,c[1]+Math.floor(k/5)*.012).toFixed(4),auto:true}; }
+  const extra={zone:z?z.nom:'',zoneChantierId:z?z.id:null,zoneChantierIds:z?[z.id]:[],etat:'afaire',lotId:null,metierId:mid||null,lotNom:lot,pos};
+  if(o.qte!=null&&o.qte!==''){ extra.qte=o.qte; extra.unite=o.unite||''; }
+  const t=taskBase(nextTaskId(),o.nom,o.niveau,extra);
+  if(o.debut){ t.quand=o.debut; } if(o.fin){ t.dateFin=o.fin; t.butoir=o.fin; const d0=o.debut||o.fin; try{ t.dureeEstimee=Math.max(1,dtDays(d0,o.fin)+1); }catch(e){} }
+  t.sousTaches=(o.sous||[]).map(s=>String(s).trim()).filter(Boolean).map(s=>({id:uid('s'),texte:s,fait:false}));
+  state.tasks.unshift(t); return t;
+}
+function pesApresCreation(){ try{ if(typeof dtSync==='function') dtSync(); }catch(e){} try{ persist(); }catch(e){} try{ renderAll(); }catch(e){} try{ renderPlans(true); }catch(e){} }
+/* ---------- fenêtre « Ajouter un ouvrage » ---------- */
+var PAD=null;
+function pesAjouterOuvrage(zoneId){
+  if(document.getElementById('padOv')) return;
+  const pl=planById(planSel); if(!pl){ try{ miniAlert('Choisissez d’abord un plan.'); }catch(e){} return; }
+  PAD={zoneId:zoneId||planPieceSel||'',planId:pl.id,niveau:pl.niveau,mode:'choix',lot:pesLot||'',lignes:[],file:null,devisId:'',msg:'',offre:false};
+  padDraw();
+}
+function padClose(){ const o=document.getElementById('padOv'); if(o) o.remove(); PAD=null; }
+function padBat(niv){ try{ const id=(state.nivBat||{})[niv], b=(state.batiments||[]).find(x=>x.id===id)||(state.batiments||[])[0]; return b?b.nom:''; }catch(e){ return ''; } }
+function padNb(l){ const q=parseFloat(String(l.qte==null?'':l.qte).replace(',','.')); return (Number.isInteger(q)&&q>=1&&q<=30&&/^(|u|un|unité|unités|pce|pièce|pièces|ens|ensemble|nb|nombre|fft)$/i.test(String(l.unite||'').trim()))?q:1; }
+function padDevisDuLot(lot){ const nk=s=>String(s||'').toLowerCase(); return finAll().filter(d=>d.type==='devis').filter(d=>{ let l=d.lot||''; if(!l&&d.consultationId){ const c=(state.consultations||[]).find(x=>x.id===d.consultationId); l=c?c.lot:''; } return !lot||nk(l)===nk(lot); }); }
+function padDraw(){
+  if(!PAD) return; let o=document.getElementById('padOv');
+  if(!o){ o=document.createElement('div'); o.id='padOv'; o.className='pad-ov'; o.setAttribute('role','dialog'); o.setAttribute('aria-modal','true'); document.body.appendChild(o); o.addEventListener('click',padClick); o.addEventListener('input',padInput); o.addEventListener('change',padInput); }
+  const lots=pesLotNoms(), Z=piecesOfNiveau(PAD.niveau), titre={choix:'Ajouter un ouvrage',manuel:'Ajouter un ouvrage — manuellement',devis:'Ajouter un ouvrage — avec un devis (IA)',prop:'Ouvrages du devis'}[PAD.mode];
+  let body='';
+  if(PAD.mode==='choix') body=`<div class="pad-choix"><button type="button" class="pad-big" data-pad="m-manuel">Manuellement<small>Je donne le nom de l’ouvrage</small></button><button type="button" class="pad-big" data-pad="m-devis">Avec un devis (IA)<small>L’assistant lit un devis et propose la liste</small></button></div>`;
+  else if(PAD.mode==='manuel') body=`<div class="pad-grid2"><label class="pad-fl w">Nom de l’ouvrage<input type="text" id="padNom" autocomplete="off"></label><label class="pad-fl">Lot<select id="padLot"><option value="">Sans lot</option>${lots.map(n=>`<option ${n.toLowerCase()===PAD.lot.toLowerCase()?'selected':''}>${esc(n)}</option>`).join('')}</select></label><span></span><label class="pad-fl">Date de début (facultatif)<input type="date" id="padD1"></label><label class="pad-fl">Date de fin (facultatif)<input type="date" id="padD2"></label></div><p class="pad-msg" role="alert">${esc(PAD.msg)}</p><div class="pad-f"><button type="button" class="pad-b" data-pad="choix">Retour</button><button type="button" class="pad-pri" data-pad="ajouter">Ajouter</button></div>`;
+  else if(PAD.mode==='devis'){
+    const D=padDevisDuLot(PAD.lot);
+    body=`<div class="pad-path"><label for="padPath">Chemin</label><input type="text" id="padPath" readonly value="${esc(PAD.file?PAD.file.name:(PAD.devisId?((finById(PAD.devisId)||{}).titre||PAD.devisId):''))}" placeholder="Aucun devis choisi"><button type="button" class="pad-b" data-pad="chercher">Chercher un devis…</button><input type="file" id="padFile" hidden accept=".pdf,image/*"></div>`
+     +`<div class="pad-cols"><nav class="pad-lots" aria-label="Lots">${lots.map(n=>`<button type="button" class="pad-lot ${n.toLowerCase()===PAD.lot.toLowerCase()?'on':''}" data-pad="lot" data-v="${esc(n)}">${esc(n)}</button>`).join('')||'<p class="empty-note">Aucun lot.</p>'}</nav><div class="pad-dv">${D.map(d=>`<button type="button" class="pad-dvr ${PAD.devisId===d.id?'on':''}" data-pad="dv" data-v="${esc(d.id)}">${esc(finLabel(d))} — ${esc(d.titre||d.societe||'')}</button>`).join('')||'<p class="empty-note">Aucun devis de ce lot dans le projet. Cherchez un fichier sur l’ordinateur.</p>'}</div></div>`
+     +`<p class="pad-msg" role="alert">${esc(PAD.msg)}</p><div class="pad-f"><button type="button" class="pad-b" data-pad="choix">Retour</button>${PAD.offre?'<button type="button" class="pad-b" data-pad="m-manuel">Saisir à la main</button>':''}<button type="button" class="pad-pri" data-pad="valider-d">Valider</button></div>`;
+  } else if(PAD.mode==='prop'){
+    body=`<p class="ppx-note">Lot : ${esc(PAD.lot||'Sans lot')}. Modifiez chaque ligne avant de valider.</p>`+PAD.lignes.map((l,i)=>`<div class="pad-r" data-i="${i}"><input type="text" data-f="nom" value="${esc(l.nom)}" aria-label="Nom de l’ouvrage"><input type="text" data-f="qte" value="${esc(l.qte==null?'':l.qte)}" inputmode="decimal" aria-label="Quantité"><button type="button" class="pad-b pad-st" data-pad="sous" data-i="${i}">Créer des sous-tâches</button><button type="button" class="pes-ic" data-pad="del" data-i="${i}" aria-label="Retirer la ligne">${PES_IC.x}</button><span class="pad-n">${padNb(l)} ouvrage${padNb(l)>1?'s':''}${l.unite?' · unité '+esc(l.unite):''}</span>${l.subOpen?`<div class="pad-sub"><textarea data-f="sous" rows="3" placeholder="Une sous-tâche par ligne">${esc((l.sous||[]).join('\n'))}</textarea></div>`:''}</div>`).join('')
+     +`<button type="button" class="pes-tx" data-pad="addl">＋ Ajouter une ligne</button><p class="pad-msg" role="alert">${esc(PAD.msg)}</p><div class="pad-f"><button type="button" class="pad-b" data-pad="m-devis">Retour</button><button type="button" class="pad-pri" data-pad="valider-p">Valider</button></div>`;
+  }
+  o.innerHTML=`<div class="pad"><div class="pad-h"><b>${titre}</b><button type="button" class="pes-ic" data-pad="close" aria-label="Fermer">${PES_IC.x}</button></div><div class="pad-ctx"><span>Bâtiment : ${esc(padBat(PAD.niveau)||'—')}</span><span>Niveau : ${esc(PAD.niveau||'—')}</span><label>Zone<select id="padZone"><option value="">Sans zone</option>${Z.map(z=>`<option value="${esc(z.id)}" ${z.id===PAD.zoneId?'selected':''}>${esc(z.nom||'Zone')}</option>`).join('')}</select></label></div><div class="pad-body">${body}</div></div>`;
+}
+function padVal(id){ const e=document.getElementById(id); return e?e.value:''; }
+function padInput(e){
+  if(!PAD) return; const t=e.target;
+  if(t.id==='padZone'){ PAD.zoneId=t.value; return; }
+  if(t.id==='padFile'){ const f=t.files&&t.files[0]; if(f){ PAD.file=f; PAD.devisId=''; PAD.msg=''; PAD.offre=false; padDraw(); } return; }
+  const r=t.closest&&t.closest('.pad-r'); if(r&&t.dataset.f){ const l=PAD.lignes[+r.dataset.i]; if(!l) return; if(t.dataset.f==='sous') l.sous=t.value.split('\n'); else l[t.dataset.f]=t.value; if(t.dataset.f==='qte'){ const n=r.querySelector('.pad-n'); if(n) n.textContent=padNb(l)+' ouvrage'+(padNb(l)>1?'s':'')+(l.unite?' · unité '+l.unite:''); } }
+}
+function padClick(e){
+  const b=e.target.closest&&e.target.closest('[data-pad]'); if(!b){ if(e.target.id==='padOv') padClose(); return; } if(!PAD) return; const a=b.dataset.pad;
+  if(a==='close'){ padClose(); return; }
+  if(a==='choix'){ PAD.mode='choix'; PAD.msg=''; padDraw(); return; }
+  if(a==='m-manuel'){ PAD.mode='manuel'; PAD.msg=''; padDraw(); return; }
+  if(a==='m-devis'){ PAD.mode='devis'; PAD.msg=''; padDraw(); return; }
+  if(a==='lot'){ PAD.lot=b.dataset.v; PAD.devisId=''; padDraw(); return; }
+  if(a==='dv'){ PAD.devisId=b.dataset.v; PAD.file=null; PAD.msg=''; padDraw(); return; }
+  if(a==='chercher'){ const f=document.getElementById('padFile'); if(f) f.click(); return; }
+  if(a==='ajouter'){
+    const nom=padVal('padNom').trim(); if(!nom){ PAD.msg='Donnez un nom à l’ouvrage.'; const m=document.querySelector('#padOv .pad-msg'); if(m) m.textContent=PAD.msg; return; }
+    const d1=padVal('padD1'), d2=padVal('padD2'); if(d1&&d2&&d2<d1){ const m=document.querySelector('#padOv .pad-msg'); if(m) m.textContent='La date de fin est avant la date de début.'; return; }
+    pesCreerOuvrage({nom,lot:padVal('padLot'),zoneId:PAD.zoneId,planId:PAD.planId,niveau:PAD.niveau,debut:d1,fin:d2});
+    padClose(); pesApresCreation(); try{ clipToast('Ouvrage ajouté'); }catch(x){} return; }
+  if(a==='valider-d'){ padValiderDevis(); return; }
+  if(a==='sous'){ const l=PAD.lignes[+b.dataset.i]; if(l){ l.subOpen=!l.subOpen; padDraw(); } return; }
+  if(a==='del'){ PAD.lignes.splice(+b.dataset.i,1); padDraw(); return; }
+  if(a==='addl'){ PAD.lignes.push({nom:'',qte:'',unite:'',sous:[]}); padDraw(); return; }
+  if(a==='valider-p'){ padValiderListe(); return; }
+}
+async function padValiderDevis(){
+  const DL=window.DevisLecture;
+  if(PAD.file){
+    PAD.msg='Lecture du devis par l’assistant IA…'; padDraw();
+    let r; try{ r = typeof window.dvlLire==='function' ? await window.dvlLire(PAD.file,PAD.file.name,PAD.file.type) : {ok:false,msg:'L’assistant IA n’est pas disponible pour l’instant.'}; }catch(e){ r={ok:false}; }
+    if(!PAD) return;
+    if(!r||!r.ok||!r.norm||!r.norm.devis){ PAD.msg=((r&&r.msg)||'La lecture du devis n’a pas abouti.')+' Rien n’a été modifié. Vous pouvez saisir les ouvrages à la main.'; PAD.offre=true; padDraw(); return; }
+    const et=DL.etatVide(); PAD.src={norm:r.norm,nom:PAD.file.name}; if(!PAD.lot){ const lo=String((r.norm.devis&&(r.norm.devis.titre||r.norm.devis.lot_ou_systeme||r.norm.devis.lot))||'').trim(); if(lo) PAD.lot=lo; } PAD.lignes=r.norm.devis.lignes.map(l=>{ const v=DL.valeur(l,et); return {nom:v.designation||'',nom0:v.designation||'',qte:v.qte==null?'':v.qte,unite:v.unite||'',sous:[],lid:l.id}; });
+  } else if(PAD.devisId){ const d=finById(PAD.devisId); PAD.src={fin:d}; PAD.lignes=((d&&d.lignes)||[]).map(l=>({nom:l.libelle||l.designation||'',qte:l.qte==null?'':l.qte,unite:l.unite||'',sous:[],lid:l.id})); }
+  else { PAD.msg='Choisissez un devis dans la liste, ou cherchez un fichier sur l’ordinateur.'; padDraw(); return; }
+  if(!PAD.lignes.length){ PAD.msg='Aucune ligne n’a été lue dans ce devis. Vous pouvez saisir les ouvrages à la main.'; PAD.offre=true; padDraw(); return; }
+  PAD.mode='prop'; PAD.msg=''; padDraw();
+}
+function padValiderListe(){
+  const L=PAD.lignes.filter(l=>String(l.nom||'').trim()); if(!L.length){ PAD.msg='Ajoutez au moins une ligne avec un nom.'; padDraw(); return; }
+  let doc=null; const DL=window.DevisLecture;
+  if(PAD.src&&PAD.src.fin) doc=PAD.src.fin;
+  else if(PAD.src&&PAD.src.norm&&DL){ try{ const R={id:'DVL-'+Date.now().toString(36),devis:PAD.src.norm.devis,etat:DL.etatVide(),source:{docId:'',nom:PAD.src.nom}}; doc=DL.construire(R,{uid:uid,numero:finNumero('devis'),today:todayISO(),lotsConnus:(typeof finLots==='function'?finLots():[])}); if(doc){ doc.lot=PAD.lot||doc.lot||''; finAll().push(doc); } }catch(e){ console.error(e); doc=null; } }
+  if(!PAD.lot&&doc&&doc.lot) PAD.lot=doc.lot;
+  let rang=0, n=0; const E=window.assocEng;
+  L.forEach(l=>{ const nb=padNb(l), line=doc&&((doc.lignes||[]).find(x=>x.id===l.lid)||(doc.lignes||[]).find(x=>!x._pesUsed&&String(x.libelle||'').trim().toLowerCase()===String(l.nom0||l.nom).trim().toLowerCase()))||null; if(line) line._pesUsed=true;
+    for(let k=0;k<nb;k++){ const t=pesCreerOuvrage({nom:String(l.nom).trim()+(nb>1?' '+(k+1):''),lot:PAD.lot,zoneId:PAD.zoneId,planId:PAD.planId,niveau:PAD.niveau,qte:nb>1?1:(l.qte===''?null:l.qte),unite:l.unite,sous:l.sous,rang:rang++}); n++; try{ if(line&&E) E.lier(line,t.id,'espace-plan'); }catch(e){ console.error(e); } } });
+  if(doc) (doc.lignes||[]).forEach(x=>{ delete x._pesUsed; });
+  padClose(); pesApresCreation(); try{ clipToast(n+' ouvrage'+(n>1?'s':'')+' ajouté'+(n>1?'s':'')); }catch(x){}
+}
+
+/* ---------- vue simplifiée / détaillée, filtres (lots, temps, état), zoom de zone, remplissage des zones selon l'avancement, pastilles déplaçables, fiche, export ---------- */
+var pesZ={sel:null,lot:null}, pesZKey='', pesAnim=0, pesRaf=0, pesLots=[], pesLast='', pesFPlan='', pesLP=false;
+var pesVue=(function(){ try{ return localStorage.getItem('pes_vue')==='det'?'det':'simp'; }catch(e){ return 'simp'; } })();
+var pesFiche=(function(){ try{ return localStorage.getItem('pes_fiche')==='det'?'det':'simp'; }catch(e){ return 'simp'; } })();
+var pesUi={vue:false,tps:false,exp:'',multi:false,leg:false};
+function pesSyncPlan(){ if(pesFPlan===planSel) return; pesFPlan=planSel; pesLots=[]; pesLast=''; try{ const o=JSON.parse(localStorage.getItem('pes_f_'+planSel)||'{}'); if(Array.isArray(o.lots)) pesLots=o.lots; }catch(e){} }
+function pesSaveF(){ try{ localStorage.setItem('pes_f_'+planSel,JSON.stringify({lots:pesLots})); }catch(e){} }
+/* mêmes règles que le curseur de temps et le filtre d'état existants (travVisible), sans le filtre métier : les lots sont les métiers */
+function pesTvOk(t){
+  const c=tvCfg(), r=tvRange(), cr=tvCreated(t);
+  if(c.etat==='retard'){ if(!(window.actLate&&actLate(t))) return false; } else if(c.etat&&(t.etat||'afaire')!==c.etat) return false;
+  if(c.dt){ const inR=d=>!!d&&String(d).slice(0,10)>=r.du&&String(d).slice(0,10)<=r.au;
+    if(c.dt.includes('c')&&!inR(cr)) return false; if(c.dt.includes('d')&&!inR(t.quand)) return false; if(c.dt.includes('f')&&!inR(t.dateFin||t.butoir)) return false; return true; }
+  return !cr||cr<=r.au;
+}
+function pesInZone(t,zid){ return t.zoneChantierId===zid||(t.zoneChantierIds||[]).includes(zid); }
+function pesZoneOuv(pl,zid){ return planOuvragesDe(pl).filter(t=>pesInZone(t,zid)); }
+function pesBase(pl){ let L=planOuvragesDe(pl); if(planPieceSel) L=L.filter(t=>pesInZone(t,planPieceSel)); return L.filter(pesTvOk); }
+function pesLotOk(t){ return !pesLots.length||pesLots.includes(planOuvLot(t).id); }
+function pesFiltres(pl){ return pesBase(pl).filter(pesLotOk); }
+function pesOuvListe(pl){ return pesFiltres(pl); }
+function pesLotPct(L){ if(!L.some(t=>t.etat==='fait'||t.etat==='encours')) return null; return tPctMean(L); }
+function pesLotsDe(pl){ const g={}; pesBase(pl).forEach(t=>{ const l=planOuvLot(t); (g[l.id]=g[l.id]||{id:l.id,nom:l.nom,L:[]}).L.push(t); }); return Object.keys(g).map(k=>g[k]).sort((a,b)=>String(a.nom).localeCompare(b.nom)); }
+/* état d'une zone : remplissage de gauche à droite = avancement ; couleur = avancement réel comparé à l'avancement attendu aujourd'hui (dates début / fin) */
+var PES_COL={fait:'#2E8B57',ok:'#3E86D6',avance:'#6FCF97',retard:'#C0392B',neutre:'#6F8FB5',none:'#8A8A8A'};
+var PES_LAB={none:'Sans ouvrage',ok:'Dans les temps',avance:'En avance',retard:'En retard',fait:'Terminé',neutre:'Sans dates'};
+function pesZoneState(L){
+  if(!L.length) return {n:0,pct:0,cls:'none'};
+  const pct=Math.round(L.reduce((s,t)=>s+tPct(t),0)/L.length), today=todayISO(), D=86400000;
+  const ex=L.map(t=>{ const a=t.quand&&new Date(t.quand+'T12:00:00'), b=(t.dateFin||t.butoir)&&new Date(String(t.dateFin||t.butoir).slice(0,10)+'T12:00:00'); if(!a||!b||isNaN(a)||isNaN(b)) return null; const x=new Date(today+'T12:00:00'); return Math.max(0,Math.min(100,100*(x-a+D)/(b-a+D))); }).filter(v=>v!=null);
+  let cls; if(pct>=100) cls='fait'; else if(!ex.length) cls='neutre'; else { const att=ex.reduce((s,v)=>s+v,0)/ex.length; cls=pct<att-5?'retard':pct>att+5?'avance':'ok'; }
+  return {n:L.length,pct,cls};
+}
+function pesZoneStateOf(pl,z){ return pesZoneState(pesZoneOuv(pl,z.id).filter(pesTvOk).filter(pesLotOk)); }
+/* pastilles : ouvrages affichés ; zone zoomée = ceux de la zone, sinon ceux de toutes les zones du plan */
+function pesPast(pl){
+  const Z=planPieceSel?[zoneById(planPieceSel)].filter(Boolean):piecesOfNiveau(pl.niveau).filter(z=>z.poly&&z.poly.planId===pl.id), out=[];
+  Z.forEach(z=>{ const a=pesZoneOuv(pl,z.id).filter(pesTvOk).filter(pesLotOk); a.forEach((t,i)=>out.push({t,i:i+1,z,n:a.length})); });
+  if(!planPieceSel){ /* ouvrages posés sur le plan mais hors de toute zone */
+    const zs=new Set((state.zonesChantier||[]).filter(z=>z.poly&&z.poly.planId===pl.id).map(z=>z.id));
+    const a=planOuvragesDe(pl).filter(t=>t.pos&&t.pos.planId===pl.id&&typeof t.pos.x==='number'&&!(t.zoneChantierId&&zs.has(t.zoneChantierId))&&!(t.zoneChantierIds||[]).some(i=>zs.has(i))).filter(pesTvOk).filter(pesLotOk);
+    a.forEach((t,i)=>out.push({t,i:i+1,z:null,n:a.length})); }
+  return out;
+}
+function pesNumOf(t){ const p=pesPast(planById(planSel)).find(x=>x.t.id===t.id); return p?p.i:0; }
+function pesShowPast(){ return pesVue==='det'||(!!planPieceSel&&pesLots.length>0); }
+function pesEtatCol(t){ return t.etat==='fait'?'#4C7A5B':t.etat==='encours'?'#C98A2B':'#B4432D'; }
+function pesExpHtml(k){
+  return `<div class="pes-exp"><button type="button" class="pes-tx pes-exb" data-pes="exp" data-pexp="${k}" aria-expanded="${pesUi.exp===k}">${PES_IC.dl}<span>Exporter</span></button>`
+   + (pesUi.exp===k?`<div class="pes-exm"><button type="button" data-pexf="csv" data-pexk="${k}">Excel (tableau .csv)</button><button type="button" data-pexf="pdf" data-pexk="${k}">PDF (note + image + tableau)</button><button type="button" data-pexf="png" data-pexk="${k}">Image PNG de la vue</button></div>`:'')+`</div>`;
+}
+function pesFiltresHtml(pl){
+  pesSyncPlan();
+  return `<button type="button" class="pes-ic" data-pes="vl" aria-pressed="${pesVol.l}" aria-label="Volet Pièces" title="Pièces">${PES_IC.l}</button>`
+   + `<button type="button" class="pes-tx pes-tb" data-pes="vue" aria-expanded="${pesUi.vue}" title="Vue">${PES_IC.ly}<span>Vue</span></button>`
+   + `<button type="button" class="pes-tx pes-tb" data-pes="tps" aria-expanded="${pesUi.tps}" title="Temps et état">${PES_IC.ck}<span>Temps · État</span></button>`;
+}
+function pesSubHtml(pl){
+  let h='';
+  if(pesUi.vue) h+=`<div class="pes-sub pes-vues"><button type="button" data-pvue="simp" class="${pesVue==='simp'?'on':''}">Vue simplifiée<small>zones seulement</small></button><button type="button" data-pvue="det" class="${pesVue==='det'?'on':''}">Vue détaillée<small>tous les ouvrages</small></button></div>`;
+  if(pesUi.tps){ const c=tvCfg(), st=tvSteps(), k=tvIdx(st), cur=st[k];
+    const sc=(m,l)=>`<button type="button" class="${c.scale===m?'on':''}" onclick="pesTv('tvSet',['scale','${m}'])">${l}</button>`, et=(m,l)=>`<button type="button" class="${(c.etat||'')===m?'on':''}" onclick="pesTv('tvSet',['etat','${m}'])">${l}</button>`;
+    h+=`<div class="pes-sub pes-tps"><div class="pes-seg">${sc('jour','Jour')}${sc('semaine','Semaine')}${sc('mois','Mois')}${sc('annee','Année')}</div>`
+     +`<div class="pes-slide"><button type="button" class="pes-ic" onclick="pesTv('tvStep',[-1])" aria-label="Reculer" title="Reculer">${PES_IC.pv}</button><input type="range" min="0" max="${st.length-1}" step="1" value="${k}" id="pesTvR" aria-label="Curseur du temps" onchange="pesTv('tvPick',[this.value])"><button type="button" class="pes-ic" onclick="pesTv('tvStep',[1])" aria-label="Avancer" title="Avancer">${PES_IC.nx}</button><button type="button" class="pes-tx" onclick="pesTv('tvToday',[])">Aujourd’hui</button></div>`
+     +`<div class="pes-seg">${[['c','Création'],['d','Début'],['f','Fin']].map(([q,l])=>`<button type="button" class="${(c.dt||'').includes(q)?'on':''}" onclick="pesTv('tvToggleDt',['${q}'])">${l}</button>`).join('')}</div>`
+     +`<div class="pes-seg pes-et">${et('','Tous')}${et('afaire','À faire')}${et('encours','En cours')}${et('retard','En retard')}${et('fait','Fait')}</div>`
+     +`<small class="pes-note">${c.dt?'Période du '+tvFr(cur.from)+' au '+tvFr(cur.to):'Ouvrages créés jusqu’au '+tvFr(cur.to)}</small></div>`; }
+  return h;
+}
+window.pesTv=function(fn,args){ try{ window[fn].apply(null,args); }catch(e){ console.error(e); } try{ renderPlans(true); }catch(e){} };
+function pesPiecesHtml(pl){
+  if(!pl) return '';
+  const Z=piecesOfNiveau(pl.niveau), pr=((pl.vec&&pl.vec.propositions&&pl.vec.propositions.pieces)||[]).filter(x=>x.statut==='a_valider');
+  const zz=planPieceSel&&Z.find(x=>x.id===planPieceSel);
+  const ic=`<button type="button" class="pes-ic" data-pes="zone" aria-label="Dessiner une zone (polygone)" title="Dessiner une zone (polygone)">${PES_IC.z}</button><button type="button" class="pes-ic" data-pes="zrect" aria-label="Dessiner une zone (rectangle)" title="Dessiner une zone (rectangle)">${PES_IC.rc}</button>`;
+  if(zz) return `<div class="pes-h"><b>Pièces</b><span class="pes-sp"></span>${ic}<button type="button" class="pes-ic" data-pes="vl" aria-label="Replier le volet" title="Replier">${PES_IC.x}</button></div>`
+   + `<div class="pes-row on pes-zrow" data-pz="${esc(zz.id)}"><span class="pes-nm"><small>Zone zoomée</small><br>${esc(zz.nom||'Zone')}</span><button type="button" class="pes-ic" data-pes="zclose" aria-label="Fermer la zone zoomée" title="Fermer">${PES_IC.x}</button></div>` + pesExpHtml('p');
+  const rows=Z.map(z=>{ const av=z.validation&&z.validation.statut==='a_valider'; return `<button type="button" class="pes-row ${planPieceSel===z.id?'on':''}" data-pz="${esc(z.id)}"><span class="pes-nm">${esc(z.nom||'Zone')}</span>${av?'<em class="psl-e av">à valider</em>':''}<small>${pesZoneOuv(pl,z.id).length}</small></button>`; }).join('')
+    + pr.map(x=>`<button type="button" class="pes-row" data-pprop="${esc(x.id)}"><span class="pes-nm">${esc(x.nom||'Pièce')}</span><em class="psl-e av">proposée</em></button>`).join('');
+  return `<div class="pes-h"><b>Pièces</b><small>(${Z.length+pr.length})</small><span class="pes-sp"></span>${ic}<button type="button" class="pes-ic" data-pes="vl" aria-label="Replier le volet" title="Replier">${PES_IC.x}</button></div>`
+    + (rows||'<p class="empty-note">Aucune zone. Dessinez une zone sur le plan puis donnez-lui un nom.</p>') + pesExpHtml('p');
+}
+function pesFicheHtml(t){
+  const n=pesNumOf(t), ph=t.photos||[], p=tPct(t);
+  const st=(k,l)=>`<button type="button" data-pst="${k}" class="${(t.etat||'afaire')===k?'on':''}">${l}</button>`;
+  return `<div class="pes-fiche"><div class="pes-fh"><span class="pes-num pes-num-sel">${n||''}</span><b>${esc(t.quoi||'')}</b></div>`
+   + `<div class="pes-seg"><button type="button" data-pfiche="simp" class="${pesFiche==='simp'?'on':''}">Fiche simplifiée</button><button type="button" data-pfiche="det" class="${pesFiche==='det'?'on':''}">Fiche détaillée</button></div>`
+   + `<div class="pes-seg pes-st">${st('afaire','À faire')}${st('encours','En cours')}${st('fait','Fait')}</div>`
+   + `<div class="pes-pct"><button type="button" class="pes-ic" data-ppct="-5" aria-label="Moins 5 %" title="−5 %">${PES_IC.mo}</button><b class="pes-pv">${p} %</b><button type="button" class="pes-ic" data-ppct="5" aria-label="Plus 5 %" title="+5 %">${PES_IC.pl}</button></div>`
+   + `<div class="pes-dt"><label>Du <input type="date" data-pdate="quand" value="${esc(t.quand||'')}"></label><label>au <input type="date" data-pdate="dateFin" value="${esc(t.dateFin||'')}"></label></div>`
+   + `<div class="pes-ph"><button type="button" class="pes-ic" data-pphoto="1" aria-label="Ajouter des photos" title="Photo">${PES_IC.cam}</button><span class="pes-phn">${ph.length} photo${ph.length>1?'s':''}</span>${ph.slice(0,8).map(u=>`<img src="${u}" alt="">`).join('')}<input type="file" id="pesPh" accept="image/*" multiple ${window.matchMedia&&matchMedia('(pointer:coarse)').matches?'capture="environment"':''} hidden></div></div>`;
+}
+function pesOuvHtml(pl){
+  if(!pl) return '';
+  const G=pesLotsDe(pl), L=pesFiltres(pl), z=planPieceSel&&zoneById(planPieceSel), sel=pesZ.sel&&taskById(pesZ.sel), num={}; pesPast(pl).forEach(x=>num[x.t.id]=x.i);
+  const ET={afaire:'à faire',encours:'en cours',fait:'fait'};
+  const lots=G.map(l=>{ const p=pesLotPct(l.L), on=pesLots.includes(l.id); return `<button type="button" class="pes-row pes-lrow ${on?'on':''}" data-plot="${esc(l.id)}" aria-pressed="${on}">${pesUi.multi?`<span class="pes-chk">${on?'☑':'☐'}</span>`:''}<span class="pes-nm">${esc(l.nom)}</span><span class="pes-pc">${p==null?'—':p+' %'}</span></button>`; }).join('');
+  const det=G.filter(l=>!pesLots.length||pesLots.includes(l.id)).map(x=>`<details class="pes-lot" data-pl="${esc(x.id)}" ${pesLotsOpen[x.id]?'open':''} ontoggle="pesLotsOpen[this.dataset.pl]=this.open"><summary>${esc(x.nom)} (${x.L.length})</summary>${x.L.map(t=>`<button type="button" class="pes-row ${pesZ.sel===t.id?'on':''}" data-po="${esc(t.id)}">${num[t.id]?`<span class="pes-num">${num[t.id]}</span>`:''}<span class="pes-nm">${esc(t.quoi||t.id)}</span><small>${ET[t.etat]||''}</small></button>`).join('')}</details>`).join('');
+  return `<div class="pes-h"><b>Ouvrages</b><small>(${L.length})</small><span class="pes-sp"></span><button type="button" class="pes-ic" data-pes="vr" aria-label="Replier le volet" title="Replier">${PES_IC.x}</button></div>`
+   + (z?`<p class="ppx-note" style="margin:0 6px">Zone : ${esc(z.nom||'')}</p>`:'')
+   + (sel?pesFicheHtml(sel):'')
+   + (G.length?`<div class="pes-lh"><b>Lots</b><span class="pes-sp"></span><button type="button" class="pes-tx" data-pes="multi" aria-pressed="${pesUi.multi}">Sélection multiple</button></div><div class="pes-lots" id="pesLots">${lots}</div><div><button type="button" class="pes-tx" data-pes="depl">Tout déplier</button><button type="button" class="pes-tx" data-pes="repl">Tout replier</button></div>`:'')
+   + (det||'<p class="empty-note">Aucun ouvrage'+(z?' dans cette zone':'')+'.</p>')
+   + `<div class="pes-bot"><button type="button" class="pes-add" data-pes="ouv">＋ Ajouter un ouvrage</button>${pesExpHtml('o')}</div>`;
+}
+function pesSoft(){ const pl=planById(planSel), L=document.getElementById('pesL'), R=document.getElementById('pesR'); if(!pl||!L||!R||!document.getElementById('pesOv')&&!pesView()){ renderPlans(true); return; } L.innerHTML=pesPiecesHtml(pl); R.innerHTML=pesOuvHtml(pl); try{ pesWsApply(); }catch(e){} try{ pesAfter(pl); }catch(e){ console.error(e); } }
+window.pesSoft=pesSoft;
+function pesBack(){ planPieceSel=null; pesZ.sel=null; try{ const v=pesView(); if(v) v.select([]); }catch(e){} pesSoft(); }
+function pesSelPast(id){ const t=taskById(id); if(!t) return; if(!planPieceSel){ const zid=t.zoneChantierId||(t.zoneChantierIds||[])[0]; if(zid&&zoneById(zid)) planPieceSel=zid; } pesZ.sel=id; if(pesFiche==='det') try{ (window.ficheOuvrir||openTaskDetail)(id); }catch(e){} if(window.innerWidth<900){ pesVol.r=true; pesVol.l=false; } pesSoft(); }
+function pesLotClick(id,ev){
+  const pl=planById(planSel), ids=pesLotsDe(pl).map(l=>l.id), multi=(ev&&(ev.ctrlKey||ev.metaKey))||pesUi.multi||pesLP; pesLP=false;
+  if(ev&&ev.shiftKey&&pesLast&&ids.includes(pesLast)){ const a=ids.indexOf(pesLast), b=ids.indexOf(id); pesLots=ids.slice(Math.min(a,b),Math.max(a,b)+1); }
+  else if(multi){ pesLots=pesLots.includes(id)?pesLots.filter(x=>x!==id):pesLots.concat([id]); pesLast=id; }
+  else { pesLots=(pesLots.length===1&&pesLots[0]===id)?[]:[id]; pesLast=id; }
+  if(pesLots.length>=ids.length&&ids.length>1&&!(ev&&ev.shiftKey)) pesLots=pesLots; pesSaveF();
+  if(pesZ.sel&&!pesFiltres(pl).some(t=>t.id===pesZ.sel)) pesZ.sel=null;
+  pesSoft();
+}
+document.addEventListener('pointerdown',e=>{ const b=e.target.closest&&e.target.closest('[data-plot]'); if(!b||e.pointerType==='mouse') return; clearTimeout(window._pesLT); window._pesLT=setTimeout(()=>{ pesLP=true; try{ navigator.vibrate&&navigator.vibrate(20); }catch(x){} },500); });
+document.addEventListener('pointerup',()=>clearTimeout(window._pesLT)); 
+document.addEventListener('click',e=>{
+  const q=s=>e.target.closest&&e.target.closest(s); let b;
+  if((b=q('[data-plot]'))){ e.stopImmediatePropagation(); pesLotClick(b.dataset.plot,e); return; }
+  if((b=q('[data-po]'))&&!q('#pesDas')){ e.stopImmediatePropagation(); pesSelPast(b.dataset.po); return; }
+  if((b=q('[data-pvue]'))){ pesVue=b.dataset.pvue; try{ localStorage.setItem('pes_vue',pesVue); }catch(x){} pesUi.vue=false; renderPlans(true); return; }
+  if((b=q('[data-pes="vue"]'))){ e.stopImmediatePropagation(); pesUi.vue=!pesUi.vue; pesUi.tps=false; renderPlans(true); return; }
+  if((b=q('[data-pes="tps"]'))){ e.stopImmediatePropagation(); pesUi.tps=!pesUi.tps; pesUi.vue=false; renderPlans(true); return; }
+  if((b=q('[data-pes="multi"]'))){ e.stopImmediatePropagation(); pesUi.multi=!pesUi.multi; renderPlans(true); return; }
+  if((b=q('[data-pes="exp"]'))){ e.stopImmediatePropagation(); const k=b.dataset.pexp; pesUi.exp=pesUi.exp===k?'':k; renderPlans(true); return; }
+  if((b=q('[data-pexf]'))){ e.stopImmediatePropagation(); pesExporter(b.dataset.pexk,b.dataset.pexf); return; }
+},true);
+/* ---------- export de la sélection en cours ---------- */
+function pesSlug(s){ return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-zA-Z0-9]+/g,'-').replace(/^-|-$/g,'').toLowerCase()||'x'; }
+function pesProjet(){ try{ return (window.PILOTAGE_PROJET&&window.PILOTAGE_PROJET.nom)||(state.projet&&state.projet.nom)||(state.projNom)||'projet'; }catch(e){ return 'projet'; } }
+function pesScopeTxt(pl){
+  const c=tvCfg(), a=[]; if(planPieceSel){ const z=zoneById(planPieceSel); a.push('zone '+(z?z.nom:'')); }
+  if(pesLots.length){ const n=pesLotsDe(pl).filter(l=>pesLots.includes(l.id)).map(l=>l.nom); a.push('lots '+n.join(', ')); }
+  if(c.etat) a.push('état '+c.etat); if(c.dt) a.push('temps '+c.dt+' '+tvRange().du+' → '+tvRange().au);
+  a.push(pesVue==='det'?'vue détaillée':'vue simplifiée'); return a;
+}
+function pesExportData(kind){
+  const pl=planById(planSel), E=window.assocEng, ZS=piecesOfNiveau(pl.niveau).filter(z=>!planPieceSel||z.id===planPieceSel);
+  const filtered=pesScopeTxt(pl).length>1&&!!(planPieceSel||pesLots.length||tvCfg().etat||tvCfg().dt);
+  let entetes, lignes;
+  if(kind==='p'){
+    entetes=['Nom','Niveau','Surface (m²)','Nombre d’ouvrages','Avancement par lot','État'];
+    lignes=ZS.map(z=>{ const L=pesZoneOuv(pl,z.id).filter(pesTvOk).filter(pesLotOk), s=pesZoneState(L); let surf=''; try{ if(z.poly&&z.poly.pts&&z.poly.pts.length>=3){ const R=PlanPixiCore.repereOf(pl), P=z.poly.pts.map(p=>PlanPixiCore.toWorld(R,p[0],p[1])); surf=Math.round(polyAreaN(P)*10)/10; } }catch(e){}
+      const g={}; L.forEach(t=>{ const l=planOuvLot(t); (g[l.nom]=g[l.nom]||[]).push(t); });
+      return [z.nom||'',z.niveau||pl.niveau||'',surf,s.n,Object.keys(g).map(k=>{ const p=pesLotPct(g[k]); return k+' '+(p==null?'—':p+' %'); }).join(' ; '),PES_LAB[s.cls]]; });
+  } else {
+    entetes=['N°','Nom','Lot','Zone','Niveau','Statut','Avancement (%)','Début','Fin','Quantité','Devis associé','Photos'];
+    const ET={afaire:'À faire',encours:'En cours',fait:'Fait'}, D=finAll().filter(d=>d.type==='devis'), P=pesPast(pl), num={}; P.forEach(x=>num[x.t.id]=x.i);
+    let L=pesFiltres(pl); if(!planPieceSel) L=L.filter(t=>true);
+    lignes=L.map(t=>{ let dv=''; try{ dv=E.lignesDeOuvrage(D,t.id).map(r=>(r.d.numero?'N° '+r.d.numero+' ':'')+(r.d.titre||'Devis')).join(' ; '); }catch(e){}
+      const zn=(t.zoneChantierId&&zoneById(t.zoneChantierId))?zoneById(t.zoneChantierId).nom:(t.zone||''); return [num[t.id]||'',t.quoi||'',planOuvLot(t).nom,zn,t.niveau||'',ET[t.etat]||'À faire',tPct(t),t.quand||'',t.dateFin||'',t.qte==null?'':(t.qte+(t.unite?' '+t.unite:'')),dv,(t.photos||[]).length]; });
+  }
+  let msg='Export de la sélection : '+pesScopeTxt(pl).join(' · ');
+  if(!lignes.length){ /* rien d'affiché : toute la vue */ msg='Export de toute la vue (rien n’est sélectionné)';
+    if(kind==='p') lignes=piecesOfNiveau(pl.niveau).map(z=>{ const s=pesZoneState(pesZoneOuv(pl,z.id)); return [z.nom||'',z.niveau||pl.niveau||'','',s.n,'',PES_LAB[s.cls]]; });
+    else lignes=planOuvragesDe(pl).map((t,i)=>[i+1,t.quoi||'',planOuvLot(t).nom,t.zone||'',t.niveau||'',t.etat||'afaire',tPct(t),t.quand||'',t.dateFin||'','','',(t.photos||[]).length]); }
+  else if(!filtered) msg='Export de toute la vue';
+  const z=planPieceSel&&zoneById(planPieceSel), d=localISO(new Date());
+  return {entetes,lignes,msg,nom:[pesProjet(),pl.niveau||'niveau',z?z.nom:'toutes-zones',d].map(pesSlug).join('-'),titre:(kind==='p'?'Pièces':'Ouvrages')+' — '+(pl.nom||'')+' — '+(pl.niveau||'')};
+}
+function pesDl(blob,nom){
+  try{ const f=new File([blob],nom,{type:blob.type}); if(window.matchMedia&&matchMedia('(pointer:coarse)').matches&&navigator.canShare&&navigator.canShare({files:[f]})&&navigator.share){ navigator.share({files:[f],title:nom}).catch(()=>{}); return; } }catch(e){}
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=nom; document.body.appendChild(a); a.click(); setTimeout(()=>{ try{ URL.revokeObjectURL(a.href); a.remove(); }catch(x){} },3000);
+}
+function pesVueBlob(){ return new Promise(res=>{ const v=pesView(); if(!v){ res(null); return; } try{ v.renderNow(); v.canvas.toBlob(b=>res(b),'image/png'); }catch(e){ res(null); } }); }
+async function pesExporter(kind,fmt){
+  pesUi.exp=''; const D=pesExportData(kind);
+  try{ clipToast(D.msg); }catch(e){}
+  if(fmt==='csv'){ const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"'; const txt='﻿'+[D.entetes].concat(D.lignes).map(r=>r.map(q).join(';')).join('\r\n'); pesDl(new Blob([txt],{type:'text/csv;charset=utf-8'}),D.nom+'.csv'); }
+  else if(fmt==='png'){ const b=await pesVueBlob(); if(b) pesDl(b,D.nom+'.png'); else { try{ clipToast('Image indisponible sur cet appareil.'); }catch(e){} } }
+  else if(fmt==='pdf'){ try{ await loadPdfLibs(); const J=window.jspdf.jsPDF, doc=new J({unit:'mm',format:'a4',orientation:'landscape'}), W=doc.internal.pageSize.getWidth(), H=doc.internal.pageSize.getHeight(), tx=pdfTxt; let y=14;
+      doc.setFontSize(14); doc.text(tx(D.titre),10,y); y+=6; doc.setFontSize(9); doc.text(tx(D.msg),10,y); y+=5;
+      const b=await pesVueBlob(); if(b){ const u=await new Promise(r=>{ const f=new FileReader(); f.onload=()=>r(f.result); f.readAsDataURL(b); }); const iw=90, ih=Math.min(60,iw*0.66); try{ doc.addImage(u,'PNG',W-iw-10,14,iw,ih); }catch(x){} }
+      y=Math.max(y,14+66); const cw=(W-20)/D.entetes.length; doc.setFontSize(8); doc.setFont(undefined,'bold'); D.entetes.forEach((h,i)=>doc.text(tx(h),10+i*cw,y)); doc.setFont(undefined,'normal'); y+=5;
+      D.lignes.forEach(r=>{ if(y>H-12){ doc.addPage(); y=14; } r.forEach((c,i)=>doc.text(tx(String(c==null?'':c)).slice(0,Math.max(6,Math.floor(cw/1.6))),10+i*cw,y)); y+=5; });
+      pesDl(doc.output('blob'),D.nom+'.pdf'); }catch(e){ console.error(e); try{ clipToast('PDF indisponible : utilisez le tableau (.csv).'); }catch(x){} } }
+  renderPlans(true);
+}
+/* ---------- zoom ---------- */
+function pesCamTween(c0,c1){ const v=pesView(); if(!v) return; const my=++pesAnim; v.setCamera(c0);
+  /* petit délai : un double-clic sur la zone (ajouter un ouvrage) ne doit pas être gêné par le cadrage */
+  setTimeout(()=>{ if(my!==pesAnim) return; const t0=performance.now(); (function st(now){ if(my!==pesAnim) return; const u=Math.min(1,(now-t0)/350), e=1-Math.pow(1-u,3); v.setCamera({x:c0.x+(c1.x-c0.x)*e,y:c0.y+(c1.y-c0.y)*e,k:c0.k*Math.pow(c1.k/c0.k,e)}); if(u<1) requestAnimationFrame(st); })(t0); },320); }
+function pesAfter(pl){
+  const v=pesView(); if(!v||!pl) return;
+  const key=pl.id+'|'+(planPieceSel||'');
+  if(key!==pesZKey){ const prev=pesZKey.split('|')[1]; pesZKey=key; window._pesSelT=Date.now(); if((prev||'')!==(planPieceSel||'')) pesZ.sel=null;
+    const c0=v.getCamera(); let c1=null;
+    try{ if(planPieceSel){ v.focus(['pc:'+planPieceSel]); } else { v.fit(); } c1=v.getCamera(); }catch(e){}
+    if(c1&&c0&&(c1.k!==c0.k||c1.x!==c0.x||c1.y!==c0.y)){ pesCamTween(c0,c1); }
+  }
+  pesOverlay(pl);
+}
+var PES_LEG=[['none','Sans ouvrage','contour seul'],['ok','Dans les temps','bleu'],['avance','En avance','vert clair, pointillé'],['retard','En retard','rouge, hachuré'],['fait','Terminé','vert, plein'],['neutre','Sans dates','bleu-gris']];
+function pesOverlay(pl){
+  const host=document.getElementById('planPixiHost'); if(!host) return;
+  let ov=document.getElementById('pesOv'); if(!ov){ ov=document.createElement('div'); ov.id='pesOv'; host.appendChild(ov); }
+  const zone=planPieceSel&&zoneById(planPieceSel), Z=piecesOfNiveau(pl.niveau).filter(z=>z.poly&&z.poly.planId===pl.id);
+  let svg='<svg class="pz-svg" aria-hidden="true"><defs><pattern id="pzh" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="#fff" stroke-width="2.5" opacity=".6"/></pattern><pattern id="pzd" width="8" height="8" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="1.6" fill="#fff" opacity=".8"/></pattern></defs>', h='';
+  Z.forEach((z,i)=>{ const s=pesZoneStateOf(pl,z), col=PES_COL[s.cls]; z._pzs=s;
+    svg+=`<g data-zs="${esc(z.id)}"><clipPath id="pzc${i}"><rect data-cr="1"/></clipPath><polygon data-bg="1" fill="none" stroke="${col}" stroke-width="2.5" ${s.cls==='none'?'stroke-dasharray="5 4"':''}/>${s.pct>0&&s.cls!=='none'?`<g clip-path="url(#pzc${i})"><polygon data-fl="1" fill="${col}" fill-opacity="${s.cls==='fait'?.62:.5}"/>${s.cls==='retard'?'<polygon data-fl="1" fill="url(#pzh)"/>':''}${s.cls==='avance'?'<polygon data-fl="1" fill="url(#pzd)"/>':''}</g>`:''}</g>`; });
+  svg+='</svg>'; h+=svg;
+  if(zone){ h+=`<div class="pz-bc">Plan › ${esc(zone.nom||'Zone')}</div><button type="button" class="pz-x" data-pes="zclose" aria-label="Fermer le zoom" title="Fermer">${PES_IC.x}</button>`; }
+  if(pesShowPast()){ pesPast(pl).forEach(x=>{ const t=x.t; h+=`<div class="pz-w" data-pw="${esc(t.id)}"><button type="button" class="pz-pt ${pesZ.sel===t.id?'sel':''}" data-ppt="${esc(t.id)}" style="background:${pesEtatCol(t)}" aria-label="${esc(t.quoi||'Ouvrage')}">${x.i}</button>${planPieceSel&&pesVue==='det'||planPieceSel?`<span class="pz-lb">${x.i} ${esc(t.quoi||'')} ${tPct(t)} %</span>`:''}</div>`; }); }
+  Z.forEach(z=>{ const s=z._pzs; h+=`<span class="pz-cnt" data-pcz="${esc(z.id)}" title="${esc(PES_LAB[s.cls])}">${s.n?s.pct+' % · '+s.n:'—'}</span>`; });
+  h+=`<details class="pz-leg" ${pesUi.leg?'open':''} ontoggle="pesUi.leg=this.open"><summary>Légende</summary><div>${PES_LEG.map(x=>`<p><i class="pz-sw pz-${x[0]}"></i><b>${x[1]}</b> <small>${x[2]}</small></p>`).join('')}<p><small>Remplissage de gauche à droite = avancement.</small></p></div></details>`;
+  ov.innerHTML=h; pesPlace(pl);
+  if(!pesRaf){ let last=''; (function loop(){ const o=document.getElementById('pesOv'), v=pesView(); if(!o||!v){ pesRaf=0; return; } const c=v.getCamera(), k=c.x+'|'+c.y+'|'+c.k; if(k!==last){ last=k; try{ pesPlace(planById(planSel)); }catch(e){} } pesRaf=requestAnimationFrame(loop); })(); }
+}
+function pesDefaultPos(zone,n,i){
+  const pts=zone.poly.pts, xs=pts.map(p=>p[0]), ys=pts.map(p=>p[1]), x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+  const cols=Math.max(1,Math.ceil(Math.sqrt(n*(x1-x0)/Math.max(.001,(y1-y0))))), rows=Math.ceil(n/cols);
+  return [x0+(x1-x0)*((i%cols)+.5)/cols, y0+(y1-y0)*(Math.floor(i/cols)+.5)/rows];
+}
+function pesPlace(pl){
+  const ov=document.getElementById('pesOv'), v=pesView(); if(!ov||!v||!pl) return; const C=PlanPixiCore, R=C.repereOf(pl), sc=n=>{ const w=C.toWorld(R,n[0],n[1]); return v.worldToScreen(w[0],w[1]); };
+  ov.querySelectorAll('g[data-zs]').forEach(g=>{ const z=zoneById(g.dataset.zs); if(!z||!z.poly) return; const P=z.poly.pts.map(sc), pts=P.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ');
+    g.querySelectorAll('polygon').forEach(p=>p.setAttribute('points',pts));
+    const r=g.querySelector('rect[data-cr]'); if(r){ const xs=P.map(p=>p[0]), ys=P.map(p=>p[1]), x0=Math.min(...xs), x1=Math.max(...xs), s=z._pzs||{pct:0}; r.setAttribute('x',x0); r.setAttribute('y',Math.min(...ys)-2); r.setAttribute('width',Math.max(0,(x1-x0)*s.pct/100)); r.setAttribute('height',Math.max(...ys)-Math.min(...ys)+4); } });
+  const P2={}; pesPast(pl).forEach(x=>P2[x.t.id]=x);
+  ov.querySelectorAll('.pz-w').forEach(el=>{ if(el.classList.contains('dr')) return; const x=P2[el.dataset.pw]; if(!x) return; const t=x.t;
+    const n=(t.pos&&t.pos.planId===pl.id&&!t.pos.auto&&typeof t.pos.x==='number')?[t.pos.x,t.pos.y]:(x.z?pesDefaultPos(x.z,x.n,x.i-1):[t.pos.x,t.pos.y]), s=sc(n); el.style.left=s[0]+'px'; el.style.top=s[1]+'px'; });
+  ov.querySelectorAll('.pz-cnt').forEach(el=>{ const z=zoneById(el.dataset.pcz); if(!z||!z.poly) return; const s=sc(pieceCentroid(z.poly.pts)); el.style.left=s[0]+'px'; el.style.top=s[1]+'px'; });
+}
+document.addEventListener('pointerdown',e=>{
+  const el=e.target.closest&&e.target.closest('.pz-pt'); if(!el) return; const v=pesView(), pl=planById(planSel); if(!v||!pl) return;
+  const wr=el.parentNode, id=el.dataset.ppt, ov=document.getElementById('pesOv'), r0=ov.getBoundingClientRect(); let moved=false; const x0=e.clientX,y0=e.clientY;
+  try{ el.setPointerCapture(e.pointerId); }catch(x){}
+  const mv=ev=>{ if(!moved&&Math.hypot(ev.clientX-x0,ev.clientY-y0)<5) return; moved=true; wr.classList.add('dr'); wr.style.left=(ev.clientX-r0.left)+'px'; wr.style.top=(ev.clientY-r0.top)+'px'; };
+  const up=ev=>{ el.removeEventListener('pointermove',mv); el.removeEventListener('pointerup',up); el.removeEventListener('pointercancel',up); wr.classList.remove('dr');
+    if(!moved){ pesSelPast(id); return; }
+    const w=v.screenToWorld(ev.clientX-r0.left,ev.clientY-r0.top), wx=w.x!==undefined?w.x:w[0], wy=w.y!==undefined?w.y:w[1], R=PlanPixiCore.repereOf(pl), n=PlanPixiCore.toNorm(R,wx,wy), t=taskById(id);
+    if(t){ t.pos={planId:pl.id,x:+Math.max(0,Math.min(1,n[0])).toFixed(4),y:+Math.max(0,Math.min(1,n[1])).toFixed(4),mx:+wx.toFixed(3),my:+wy.toFixed(3)}; try{ persist(); }catch(x){} }
+    pesPlace(pl); };
+  el.addEventListener('pointermove',mv); el.addEventListener('pointerup',up); el.addEventListener('pointercancel',up);
+});
+document.addEventListener('click',e=>{ const b=e.target.closest&&e.target.closest('[data-pdet]'); if(b){ try{ (window.ficheOuvrir||openTaskDetail)(b.dataset.pdet); }catch(x){} } });
+window.pesAfter=pesAfter; window.pesHideOuv=true;
+/* double-clic sur la zone sélectionnée : « Ajouter un ouvrage » pour cette zone (le 1er clic a déjà sélectionné la zone) */
+document.addEventListener('dblclick',e=>{
+  try{ const cv=e.target.closest&&e.target.closest('#planPixiHost canvas'); const v=pesView(); if(!cv||!v||!planPieceSel||planMode!=='pieces') return;
+    const z=zoneById(planPieceSel), pl=planById(planSel); if(!z||!z.poly||!pl) return; const r=cv.getBoundingClientRect(), w=v.screenToWorld(e.clientX-r.left,e.clientY-r.top), R=PlanPixiCore.repereOf(pl), P=z.poly.pts.map(p=>PlanPixiCore.toWorld(R,p[0],p[1]));
+    if(Date.now()-(window._pesSelT||0)<900||PlanPixiCore.ptInPoly(w.x!==undefined?w.x:w[0],w.y!==undefined?w.y:w[1],P)) pesAjouterOuvrage(planPieceSel); }catch(x){}
+},true);
+document.addEventListener('change',async e=>{
+  const d=e.target.closest&&e.target.closest('[data-pdate]'); if(d&&pesZ.sel){ const t=taskById(pesZ.sel); if(t){ t[d.dataset.pdate]=d.value; if(d.dataset.pdate==='dateFin') t.butoir=d.value; try{ if(t.quand&&t.dateFin) t.dureeEstimee=Math.max(1,dtDays(t.quand,t.dateFin)+1); }catch(x){} try{ persist(); }catch(x){} } return; }
+  if(e.target.id==='pesPh'&&pesZ.sel){ const t=taskById(pesZ.sel); if(!t) return; t.photos=t.photos||[]; for(const f of e.target.files){ try{ t.photos.push(await readFileAsDataUrl(f)); }catch(x){} } e.target.value=''; try{ persist(); }catch(x){} renderPlans(true); }
+});
+/* ---------- fiche détaillée : section « Devis associé » (données et fonctions de l'association devis ↔ ouvrages) ---------- */
+var DAS={open:false,mode:'',devis:null};
+function pesDevisHtml(t){
+  const E=window.assocEng, A=window.achatsEng, D=finAll().filter(d=>d.type==='devis'), rows=(E&&E.lignesDeOuvrage?E.lignesDeOuvrage(D,t.id):[]);
+  const cur=rows.map(r=>{ let ids=[]; try{ ids=A.ensemble(r.l).ids; }catch(e){} const ouvs=ids.map(taskById).filter(Boolean); let R={statut:'À vérifier'}; try{ R=A.statut(r.l,ouvs,{}); }catch(e){}
+    return `<button type="button" class="dsr" data-das="open" data-did="${esc(r.d.id)}"><b>${r.d.numero?'N° '+esc(r.d.numero)+' · ':''}${esc(r.d.titre||'Devis')}</b>${r.d.lot?' · '+esc(r.d.lot):''}<br><small>${esc(r.l.libelle||r.l.designation||'Ligne')} · qté ${r.l.qte==null||r.l.qte===''?'—':esc(r.l.qte)} · montant ${r.l.montant==null||r.l.montant===''?'—':esc(r.l.montant)} · <b>${esc(R.statut)}</b></small></button>`; }).join('');
+  let ch='';
+  if(DAS.mode==='devis'){ const lot=String(t.lotNom||'').toLowerCase(), L=D.filter(d=>!lot||String(d.lot||'').toLowerCase()===lot), L2=L.length?L:D;
+    ch=`<p class="ppx-note">Choisissez le devis${L.length?' du lot « '+esc(t.lotNom)+' »':''}.</p>`+(L2.map(d=>`<button type="button" class="dsr" data-das="pick" data-did="${esc(d.id)}">${d.numero?'N° '+esc(d.numero)+' · ':''}${esc(d.titre||'Devis')}${d.societe?' · '+esc(d.societe):''}</button>`).join('')||'<p class="empty-note">Aucun devis dans le projet.</p>'); }
+  else if(DAS.mode==='ligne'){ const d=D.find(x=>x.id===DAS.devis); ch=`<p class="ppx-note">Choisissez la ligne du devis.</p>`+((d&&d.lignes||[]).map(l=>`<button type="button" class="dsr" data-das="ligne" data-lid="${esc(l.id)}">${esc(l.libelle||l.designation||'Ligne')} · qté ${l.qte==null||l.qte===''?'—':esc(l.qte)}</button>`).join('')||'<p class="empty-note">Ce devis n’a pas de ligne.</p>'); }
+  return `<summary>Devis associé</summary>`+(cur||'<p class="empty-note">Aucun devis associé</p>')+(ch||`<button type="button" class="pes-tx" data-das="lier">${cur?'Changer de devis':'Lier à un devis'}</button>`);
+}
+function pesDevisInject(id){
+  const t=taskById(id), mb=document.getElementById('modalBody'); if(!t||!mb||mb.querySelector('#pesDas')) return;
+  const d=document.createElement('details'); d.className='pes-das'; d.id='pesDas'; d.dataset.tid=id; d.open=false; d.innerHTML=pesDevisHtml(t); DAS.mode=''; mb.appendChild(d);
+  d.addEventListener('toggle',()=>{ DAS.open=d.open; });
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest&&e.target.closest('#pesDas [data-das]'); if(!b) return; const box=document.getElementById('pesDas'), t=taskById(box.dataset.tid), E=window.assocEng, k=b.dataset.das; if(!t) return;
+  e.stopPropagation();
+  if(k==='open'){ try{ finOpenEdit(b.dataset.did); }catch(x){} return; }
+  if(k==='lier'){ DAS.mode='devis'; }
+  else if(k==='pick'){ DAS.devis=b.dataset.did; DAS.mode='ligne'; }
+  else if(k==='ligne'){ const dv=finById(DAS.devis), l=dv&&(dv.lignes||[]).find(x=>x.id===b.dataset.lid);
+    if(l){ finAll().filter(d=>d.type==='devis').forEach(d=>(d.lignes||[]).forEach(x=>{ if(x!==l&&E.lienDe(x,t.id)) E.delier(x,t.id); })); E.lier(l,t.id,'fiche'); try{ persist(); }catch(x){} }
+    DAS.mode=''; }
+  box.innerHTML=pesDevisHtml(t); box.open=true;
+},true);
+window.pesDevisInject=pesDevisInject;
+
+/*PLANESP-END*/
+
 
 
 /* ===================== SUPABASE (stockage central des données) ===================== */
@@ -10621,7 +11109,7 @@ async function ficheExportPdf(id, mode){
   await saveFile(filename, blob);
   try{ clipToast(mode==='sms'?'PDF prêt : dans le menu de partage, choisissez « Messages »':'PDF prêt : dans le menu de partage, choisissez « Mail »'); }catch(e){}
 }
-function openTaskDetail(id){ try{ pgDimViewReset(id); }catch(_){ } window._ficheIaId=id; try{ localStorage.setItem('pg_lastFiche',String(id)); }catch(_){ } openTaskDetail0(id); try{ const mb=document.getElementById('modalBody'); if(mb && !mb.querySelector('.fiche-exp-bar')){ const bar=document.createElement('div'); bar.className='fiche-exp-bar'; bar.innerHTML=`<button type="button" class="tf-exp" onclick="ficheExportAsk('${String(id).replace(/'/g,'')}')" title="Exporter la fiche" aria-label="Exporter la fiche">📤</button>`; const x=mb.querySelector('.close-x'); if(x && x.nextSibling) mb.insertBefore(bar, x.nextSibling); else mb.prepend(bar); const br=mb.querySelector('h3 .td-brush[onclick^="brushOpen"]'); if(br){ br.classList.add('td-brush-bar'); bar.appendChild(br); } } }catch(e){ console.error(e); } { const bd=document.querySelector('#modalBody .modal-date-etat'); if(bd) bd.remove(); } setTimeout(()=>{ const q=document.getElementById("e-quoi"); if(q) bibAttach(q); try{ tpRender(id); }catch(e){ console.error(e); } },0); }
+function openTaskDetail(id){ try{ pgDimViewReset(id); }catch(_){ } window._ficheIaId=id; try{ localStorage.setItem('pg_lastFiche',String(id)); }catch(_){ } openTaskDetail0(id); try{ const mb=document.getElementById('modalBody'); if(mb && !mb.querySelector('.fiche-exp-bar')){ const bar=document.createElement('div'); bar.className='fiche-exp-bar'; bar.innerHTML=`<button type="button" class="tf-exp" onclick="ficheExportAsk('${String(id).replace(/'/g,'')}')" title="Exporter la fiche" aria-label="Exporter la fiche">📤</button>`; const x=mb.querySelector('.close-x'); if(x && x.nextSibling) mb.insertBefore(bar, x.nextSibling); else mb.prepend(bar); const br=mb.querySelector('h3 .td-brush[onclick^="brushOpen"]'); if(br){ br.classList.add('td-brush-bar'); bar.appendChild(br); } } }catch(e){ console.error(e); } { const bd=document.querySelector('#modalBody .modal-date-etat'); if(bd) bd.remove(); } setTimeout(()=>{ const q=document.getElementById("e-quoi"); if(q) bibAttach(q); try{ tpRender(id); }catch(e){ console.error(e); } try{ if(window.pesDevisInject) pesDevisInject(id); }catch(e){ console.error(e); } },0); }
 /* ===== Mini-plan dans la fiche : seule la pastille de l’ouvrage, à placer ou déplacer ===== */
 var tpZoom = 1, tpPlanSel = {};
 function tpPinShape(t){ const p=t.pos||{}, f=p.forme, z=p.sz; if(!f||f==='rond'||f==='libre') return ''; const c=tpColor(t); const base='margin:0;transform:translate(-50%,-50%);'; if(f==='cercle'&&z) return base+'background:transparent !important;border:3px solid '+c+';width:'+z.w*100+'%;height:'+z.h*100+'%;'; if(f==='rect'&&z) return base+'border-radius:3px;width:'+z.w*100+'%;height:'+z.h*100+'%;'; if(f==='ligne'&&z) return base+'border-radius:2px;height:5px;width:'+z.w*100+'%;'; if(f==='tri') return base+'border-radius:0;clip-path:polygon(50% 0,100% 100%,0 100%);'; return ''; }
@@ -20643,7 +21131,7 @@ textarea.dvlIn{min-height:64px;resize:vertical}
     if(a==='open'){ ouvrir(b.dataset.id); return; }
     if(a==='del'){ var id=b.dataset.id; miniConfirm(T('Supprimer ce devis en cours de validation ? Rien n’a été enregistré dans le chantier.'),function(){ supprimer(id); },T('Supprimer'),T('Annuler')); }
   });
-  window.dvlOuvrir=ouvrir; window.dvlBrouillons=function(){ return ST(); };
+  window.dvlLire=lire; window.dvlOuvrir=ouvrir; window.dvlBrouillons=function(){ return ST(); };
   window.dvlTest={creer:creer,ouvrir:ouvrir,invite:function(norm,nom,docId){ INVITES.push({docId:docId||'',nom:nom||'devis.pdf',norm:norm}); invite(); }};
 })();
 </script>
@@ -26022,7 +26510,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
    const nof=!!FL.metLock;
    /* un seul bouton de création selon la mission : « Ouvrage à dimensionner » pour une mission d'élaboration / de dimensionnement, « Ouvrage » sinon (suit le changement de mission) */
    const dimM=(()=>{ try{ const m=missionActive(); return !!(FL.metLock&&m&&window.beIsDimMission&&window.beIsDimMission(m)); }catch(_){ return !!FL.metLock; } })();
-   const crer=(dimM?pjRibB('data-act="addOuvrage"',RIC.ouv,'Ouvrage à dimensionner'):pjRibB('data-act="addOuvrage" title="Créer un ouvrage"',RIC.ouv,'Ouvrage'))+pjRibB('data-act="depots" title="Dépôts de plan en cours : reprendre, reporter ou clôturer"',RIC.depot,'Dépôts en cours ('+((window.pdDepots&&window.pdDepots.compte())||0)+')')+pjRibMaquetteBtn()+pjRibB('data-pplan="" title="Ouvrir l’Espace Plan en plein écran"',RIC.plan,'Plan');
+   const crer=(dimM?pjRibB('data-act="addOuvrage"',RIC.ouv,'Ouvrage à dimensionner'):pjRibB('data-act="addOuvrage" title="Créer un ouvrage"',RIC.ouv,'Ouvrage'))+pjRibB('data-act="depots" title="Dépôts de plan en cours : reprendre, reporter ou clôturer"',RIC.depot,'Dépôts en cours ('+((window.pdDepots&&window.pdDepots.compte())||0)+')')+pjRibMaquetteBtn();
    const calc=pjRibB('data-act="descenteIA" title="Descente de charge par l’IA : pour un document ou une maquette choisi"',RIC.desc,'Descente de charge');
    const hote='';
    const proj=pjRatBtn('exe',RIC.rat)+hote+pjRibB('data-act="mbf" title="Exporter le projet en fichier .mbf (blocs A · E · T · C)"',RIC.mbf,'Exporter .mbf')+pjRibB('data-act="props"',RIC.props,'Propriétés');
@@ -26034,7 +26522,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
    +(FL.metLock?('<div class="pjd-bar"><button type="button" class="pjd-lnk" data-act="addOuvrage" style="font-weight:600;">＋ Ouvrage à dimensionner</button>'+(FL.projLock&&window.hoteOrphelinsHtml?window.hoteOrphelinsHtml(FL.projLock):'')+'</div>'):'')
    +'<div class="pjd-bar">'+(FL.metLock?[]:chips).map(c=>'<button type="button" class="pjd-chip" data-chip="'+c[0]+'"><em>'+c[1]+' :</em> '+esc(c[2])+' <span data-x="'+c[0]+'" title="Retirer">✕</span></button>').join('')
    +(FL.metLock?'':'<button type="button" class="pjd-lnk" data-act="filt">+ Filtre</button>'+(chips.length?'<button type="button" class="pjd-lnk" data-act="reset">Réinitialiser</button>':''))+'<span class="pjd-sp"></span>'+(FL.metLock?'':'<button type="button" class="pjd-lnk" data-act="addOuvrage" title="Créer un ouvrage">+ Ouvrage</button>')+'<button type="button" class="pjd-lnk" data-ifc-maquette="1" aria-label="Lire une maquette">Lire une maquette</button><button type="button" class="pjd-lnk" data-act="depots" title="Dépôts de plan en cours : reprendre, reporter ou clôturer">Dépôts en cours ('+((window.pdDepots&&window.pdDepots.compte())||0)+')</button>'+'<button type="button" class="pjd-lnk" data-act="descenteIA" title="Descente de charge par l’IA : pour un document ou une maquette choisi">Descente de charge</button>'+'<button type="button" class="pjd-lnk" data-act="mbf" title="Exporter le projet en fichier .mbf (blocs A · E · T · C)">Exporter .mbf</button>'+'<button type="button" class="pjd-lnk" data-act="props">Propriétés</button></div>'))
-   +'<div class="pjd-bar" style="padding-top:0"><button type="button" class="pjd-lnk" data-pplan="" title="Ouvrir l’Espace Plan en plein écran">Plan</button></div>'
+   
    +selBar()
    +'</div><div class="pjd-scroll"><table class="pjd-t" style="width:100%;min-width:'+minW+'px"><colgroup><col style="width:58px">'+cs.map(k=>'<col data-col="'+k+'" style="width:'+cw(k)+'px">').join('')+'<col style="width:34px"></colgroup><thead><tr><th class="pjd-g"><input type="checkbox" class="pjd-ck" data-all="1" aria-label="Tout sélectionner"></th>'+cs.map(k=>'<th data-sort="'+k+'" data-dcol="'+k+'" title="Appui long puis glisser pour déplacer la colonne"><span class="pjd-hl">'+COLS[k]+(SORT&&SORT.k===k?(SORT.d>0?' ▲':' ▼'):'')+'</span><i class="pjd-rz" data-rz="'+k+'" title="Glisser pour redimensionner"></i></th>').join('')+'<th class="pjd-add" data-act="props" title="Ajouter une propriété">+</th></tr></thead><tbody>'
    +(R.length?R.map(r=>'<tr data-id="'+esc(r.id)+'"'+(dnOn()?' tabindex="0"':'')+(SEL.has(r.id)?' class="sel"':'')+'><td class="pjd-g"><span class="pjd-h" title="Glisser pour déplacer la ligne">⋮⋮</span><input type="checkbox" class="pjd-ck" aria-label="Sélectionner la ligne"'+(SEL.has(r.id)?' checked':'')+'></td>'+cs.map(k=>'<td'+(MBF.includes(k)?' data-ed="'+k+'" title="Cliquer pour renseigner"':(k==='pieceArchi'?' data-sel="pieceArchi" title="Choisir la pièce archi"':(TED.includes(k)?' data-ted="'+k+'" title="'+(k==='tache'?'Double-clic pour ouvrir l’ouvrage':'Cliquer pour modifier')+'"':'')))+'>'+cell(r,k)+'</td>').join('')+'<td><span class="pjd-open" data-rowadd="'+esc(r.id)+'" title="Ajouter un ouvrage en dessous">＋</span></td></tr>'+pjDocPanel(r.id,cs.length+2)).join(''):'<tr><td class="pjd-empty" colspan="'+(cs.length+2)+'">Aucun ouvrage pour ces filtres. <button type="button" class="pjd-lnk" data-act="reset">Effacer les filtres</button></td></tr>')
@@ -26402,27 +26890,21 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
   const base=o=>Object.assign({id:'D'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),nom:'',docType:'',niveau:'',emetteur:'',phase:'',periode:'',zone:'',discipline:'Architecture',type:'',numero:'',indice:'0',format:'',etat:'aemettre',date:today,fichier:'',taille:0,etapeNom:'',auto:true},o);
   (S.batiments||[]).forEach(b=>{ const k='P:'+b.id; if(S.autoDocKeys[k]) return; const ex=L.some(d=>d.docType==='Perspective'&&(d.batId===b.id||batOf(d.niveau)===b.nom))||G.some(g=>g.type==='Perspective'&&batOf(g.niveau)===b.nom)||(S.plans||[]).some(p=>p.typeDoc==='Perspective'&&p.batiment===b.nom); if(ex) return;
    L.push(base({nom:'Perspective · '+b.nom+' (3D / maquette)',docType:'Perspective',batId:b.id})); S.autoDocKeys[k]=1; ch=true; });
-  (S.niveaux||[]).forEach(n=>{ const bid=(S.nivBat||{})[n]||''; const k='N:'+n+':'+bid; if(S.autoDocKeys[k]) return; const T=['Plan d’étage','Plan de repérage','Plan de niveau']; const ex=L.some(d=>d.niveau===n&&T.includes(d.docType))||G.some(g=>g.niveau===n&&T.includes(g.type||'Plan de niveau'))||(S.plans||[]).some(p=>p.niveau===n&&T.includes(p.typeDoc||'Plan de niveau')); if(ex) return;
-   L.push(base({nom:'Plan d’étage · '+n,docType:'Plan d’étage',niveau:n})); S.autoDocKeys[k]=1; ch=true; });
+  /* plus de plan d'étage par défaut : les plans sont déposés par l'utilisateur */
   /* documents attendus (grisés) : synchronisés en permanence avec les lots du projet (Paramètres projet > Gestion des lots) */
   const LO=Array.isArray(S.lotsProjet)?S.lotsProjet:[], hasF=f=>LO.some(l=>l.famille===f), NV=S.niveaux||[], NK=x=>String(x||'').toLowerCase().trim();
   const FL_={GO:'Gros œuvre / Structure',CC:'Clos et couvert'};
   const allowed=new Set(['','architecture'].concat(LO.map(l=>NK(l.nom))).concat(Object.keys(FL_).filter(hasF).map(f=>NK(FL_[f]))));
   /* 1. retirer les lignes grises (sans fichier) d'un lot supprimé ou d'un niveau supprimé */
-  const before=L.length; for(let k=L.length-1;k>=0;k--){ const d=L[k]; if(d.auto&&!d.fichier&&(!allowed.has(NK(d.discipline))||(d.niveau&&!NV.includes(d.niveau)))){ L.splice(k,1); ch=true; } }
+  const before=L.length; for(let k=L.length-1;k>=0;k--){ const d=L[k]; if(d.auto&&!d.fichier&&(!allowed.has(NK(d.discipline))||(d.niveau&&!NV.includes(d.niveau))||/^Plan/i.test(d.docType||''))){ L.splice(k,1); ch=true; } }
   L.forEach(d=>{ if(d.auto&&!d.fichier&&d.indice==='A'){ d.indice='0'; ch=true; } });
   const addAuto=(docType,niv,disc,withNiv)=>{
    if((S.autoDocRetires||[]).includes(docType+'|'+(niv||'')+'|'+NK(disc))) return;
    const ex=L.some(d=>d.docType===docType&&(d.niveau||'')===(niv||'')&&NK(d.discipline)===NK(disc))||G.some(g=>g.type===docType&&(g.niveau||'')===(niv||'')&&NK(g.corps)===NK(disc))||(S.plans||[]).some(p=>p.typeDoc===docType&&(p.niveau||'')===(niv||'')&&NK(p.lot)===NK(disc));
    if(ex) return; ch=true;
    L.push(base({nom:docType+(niv?' · '+niv:'')+(withNiv?' · '+disc:''),docType,niveau:niv||'',discipline:disc})); };
-  /* architecture : minimum pour tout projet (toiture, façade, plan d'étage par niveau) + un plan par niveau pour chaque lot CEA créé */
-  addAuto('Plan de toiture','','Architecture'); addAuto('Plan de façade','','Architecture');
-  NV.forEach(n=>{ const T=['Plan d’étage','Plan de repérage','Plan de niveau']; const ex=L.some(d=>d.niveau===n&&T.includes(d.docType)&&(!d.discipline||NK(d.discipline)==='architecture'))||G.some(g=>g.niveau===n&&T.includes(g.type||'Plan de niveau'))||(S.plans||[]).some(p=>p.niveau===n&&T.includes(p.typeDoc||'Plan de niveau')); if(!ex){ addAuto('Plan d’étage',n,'Architecture'); } });
-  LO.filter(l=>l.famille!=='GO'&&l.famille!=='CC'&&l.famille!=='CET'&&NK(l.nom)!=='architecture').forEach(l=>{ NV.forEach(n=>addAuto('Plan '+l.nom,n,l.nom)); });
-  if(hasF('GO')){ const goNom=((LO.find(l=>l.famille==='GO')||{}).nom)||FL_.GO; NV.forEach(n=>{ addAuto('Plan de coffrage',n,goNom); addAuto('Plan de ferraillage',n,goNom); }); }
-  if(hasF('CC')) NV.forEach(n=>{ addAuto('Plan de démolition extérieur',n,'Clos et couvert'); addAuto('Plan d’étanchéité',n,'Clos et couvert'); });
-  LO.filter(l=>l.famille==='CET').forEach(l=>{ NV.forEach(n=>{ addAuto('Plan LT',n,l.nom,1); addAuto('Plan de distribution',n,l.nom,1); addAuto('Plan de terminaux',n,l.nom,1); }); addAuto('Synoptique','',l.nom,1); });
+  /* plus de plans par défaut (architecture, lots, coffrage, étanchéité…) : un plan n'existe que si l'utilisateur le dépose */
+  LO.filter(l=>l.famille==='CET').forEach(l=>{ addAuto('Synoptique','',l.nom,1); });
   if(ch){ try{ persist(); }catch(_){} } }
  function dbRenderDocs(d){
   try{ gedSyncPlans(); }catch(_){} ensurePlanning(); try{ ensureAutoDocs(); }catch(e){ console.error(e); }
@@ -26450,7 +26932,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
   if(!d._q){ d._q=1; d.addEventListener('input',e=>{ const i=e.target.closest('.pjd-q'); if(!i) return; FL.q=i.value; const p=i.selectionStart; dbRenderDocs(d); const n=d.querySelector('.pjd-q'); if(n){ n.focus(); try{ n.setSelectionRange(p,p); }catch(_){} } }); }
   const RBD=dnOn()?(()=>{
    const nof=!!FL.metLock;
-   const crer='<span class="pjd-clbar">'+clBtn()+'</span>'+pjRibB('data-dact="add"',RIC.doc,'Document')+pjRibMaquetteBtn()+pjRibB('data-pplan="" title="Ouvrir l’Espace Plan en plein écran"',RIC.plan,'Plan');
+   const crer='<span class="pjd-clbar">'+clBtn()+'</span>'+pjRibB('data-dact="add"',RIC.doc,'Document')+pjRibMaquetteBtn();
    const doc=pjRibB('data-dact="upd" title="Mettre à jour un document (coché, ou à choisir)"',RIC.maj,'Mettre à jour un document')+pjRibB('data-dact="props"',RIC.props,'Propriétés')+pjRatBtn('etude',RIC.rat);
    const filt=nof?'':chips.map(pjRibChip).join('')+pjRibB('data-act="filt"',RIC.filtre,'Filtre')+(chips.length?pjRibB('data-act="reset"',RIC.reset,'Réinitialiser'):'');
    const rech='<input type="search" class="pjd-q" placeholder="Rechercher dans les documents…" value="'+esc(FL.q||'')+'">';
@@ -26461,7 +26943,6 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
    +(FL.metLock&&pjRatBtn('etude')?('<div class="pjd-bar">'+pjRatBtn('etude')+'</div>'):'')
    +'<div class="pjd-bar">'+(FL.metLock?[]:chips).map(c=>'<button type="button" class="pjd-chip" data-chip="'+c[0]+'"><em>'+c[1]+' :</em> '+esc(c[2])+' <span data-x="'+c[0]+'" title="Retirer">✕</span></button>').join('')
    +'<input type="search" class="pjd-q" placeholder="Rechercher dans les documents…" value="'+esc(FL.q||'')+'">'+(FL.metLock?'':'<button type="button" class="pjd-lnk" data-act="filt">+ Filtre</button>'+(chips.length?'<button type="button" class="pjd-lnk" data-act="reset">Réinitialiser</button>':''))+'<span class="pjd-sp"></span><button type="button" class="pjd-lnk" data-dact="add">+ Document</button><button type="button" class="pjd-lnk" data-ifc-maquette="1" aria-label="Lire une maquette">Lire une maquette</button><button type="button" class="pjd-lnk" data-dact="upd" title="Mettre à jour un document (coché, ou à choisir)">✎ Mettre à jour un document</button><span class="pjd-clbar">'+clBtn()+'</span><button type="button" class="pjd-lnk" data-dact="props">Propriétés</button></div>'))
-   +'<div class="pjd-bar" style="padding-top:0"><button type="button" class="pjd-lnk" data-pplan="" title="Ouvrir l’Espace Plan en plein écran">Plan</button></div>'
    +selBar()+'</div>'+(window.depotDocument?window.depotDocument.legende():'')+'<div class="pjd-scroll"><table class="pjd-t" style="width:100%;min-width:'+(cs.reduce((a,k)=>a+cw(k),0)+84+58)+'px"><colgroup><col style="width:58px">'+cs.map(k=>'<col data-col="'+k+'" style="width:'+cw(k)+'px">').join('')+'<col style="width:84px"></colgroup><thead><tr><th class="pjd-g"><input type="checkbox" class="pjd-ck" data-all="1" aria-label="Tout sélectionner"></th>'+cs.map(k=>'<th data-dsort="'+k+'" data-dcol="'+k+'" title="Appui long puis glisser pour déplacer la colonne"><span class="pjd-hl">'+DCOLS[k]+(DSORT&&DSORT.k===k?(DSORT.d>0?' ▲':' ▼'):'')+'</span><i class="pjd-rz" data-rz="'+k+'" title="Glisser pour redimensionner"></i></th>').join('')+'<th></th></tr></thead><tbody>'
    +(R.length?R.map(r=>'<tr data-did="'+esc(r.id)+'"'+(dnOn()?' tabindex="0"':'')+(SEL.has(r.id)||r._nf?' class="'+(SEL.has(r.id)?'sel ':'')+(r._nf?'nofile':'')+'"':'')+'><td class="pjd-g"><span class="pjd-h" title="Glisser pour déplacer la ligne">⋮⋮</span><input type="checkbox" class="pjd-ck" aria-label="Sélectionner la ligne"'+(SEL.has(r.id)?' checked':'')+'></td>'+cs.map(k=>'<td'+attr(k,r)+'>'+cell(r,k)+'</td>').join('')+'<td><button type="button" class="pjd-clb pjd-trait" data-dtrait="'+esc(r.id)+'" aria-label="'+esc(trl(CLB))+'" title="'+esc((window.docTrait&&window.docTrait.raisonCreerLier([r.id]))?trl(window.docTrait.raisonCreerLier([r.id])):trl(CLB))+'"'+((window.docTrait&&window.docTrait.raisonCreerLier([r.id]))?' aria-disabled="true"':'')+'>'+CLSP+'</button><span class="pjd-open" data-rowadd="'+esc(r.id)+'" title="Ajouter un document en dessous">＋</span><span class="pjd-open" data-ddel="1" title="Supprimer">✕</span></td></tr>'+(EXP.has(r.id)?(r._subs||[]).map(u=>'<tr class="pjd-sub2"'+(u.id?' data-sub="'+esc(u.id)+'"':'')+'><td class="pjd-g"></td>'+cs.map(k=>'<td>'+(k==='nom'?'↳ '+esc(u.vn||u.n||r.nom||''):k==='indice'?esc(u.i||''):k==='date'?esc(frDate(u.d)||''):k==='docType'?esc(r.docType||''):k==='niveau'?esc(r.niveau||''):k==='etat'?(u.st?esc(DET[visaK(u.st)]):(u.vr?'Remplacé':'')):k==='format'&&u.f?esc((/\.([A-Za-z0-9]+)$/.exec(u.f)||[])[1]||'').toUpperCase():'')+'</td>').join('')+'<td>'+(u.row?'<span class="pjd-open" data-dsubdel="'+esc(u.id)+'" title="Supprimer cet indice">✕</span>':(u.vr?'<button type="button" class="pjd-bt" '+(u.ok?'data-dver="'+esc(u.vr)+'|'+u.vi+'"':'disabled')+' aria-label="Ouvrir l\'indice '+esc(u.i||'')+'" title="'+(u.ok?'Ouvrir cet ancien indice':'Contenu de cet indice non conservé')+'">'+PJ_OPN+'</button>':''))+'</td></tr>').join(''):'')).join(''):'<tr><td class="pjd-empty" colspan="'+(cs.length+2)+'">Aucun document. Dépose un fichier ou ajoute un document.</td></tr>')
    +'</tbody></table></div></div>';
@@ -27260,7 +27741,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
   function grid(items){ return '<div class="pa-grid">'+items.map((x,i)=>'<button type="button" class="pa-app'+(x[2]?' pa-app-off':'')+'"'+(x[2]?' disabled aria-disabled="true" title="Pas encore disponible"':'')+' data-i="'+i+'"><span class="pa-ic">'+x[0]+'</span><span class="pa-lb">'+E(x[1])+'</span></button>').join('')+'</div>'; }
   /* première connexion : projet vide -> bienvenue, paramètres du projet, puis dépôt du premier plan */
   (function(){
-    const vide=()=>{ try{ const D=(state.documents||[]).filter(d=>!d.planning&&!d.auto), P=(state.plans||[]), G=(state.ged||[]).filter(g=>!g.snapSrc); return !D.length&&!P.length&&!G.length; }catch(_){ return false; } };
+    const vide=()=>{ try{ const D=(state.documents||[]).filter(d=>!d.planning&&!d.auto), P=(state.plans||[]), G=(state.ged||[]).filter(g=>!g.snapSrc); /* comme sur la v583 : sans plan par défaut, un projet sans plan ne déclenche PAS la fenêtre ; elle ne s'ouvre d'elle-même que si le projet est signalé comme nouveau (PILOTAGE_PROJET.nouveau) */ return !D.length&&!P.length&&!G.length&&!!(window.PILOTAGE_PROJET&&window.PILOTAGE_PROJET.nouveau); }catch(_){ return false; } };
     let n=0; const t=setInterval(()=>{ n++; const P=window.PILOTAGE_PROJET, ss=document.getElementById('syncStatus'); const ready=P&&P.id&&typeof state!=='undefined'&&state&&ss&&!/Initialisation|Connexion au stockage/.test(ss.textContent); if(!ready){ if(n>90) clearInterval(t); return; } clearInterval(t);
       try{ if(!vide()||(window.paIsAdmin&&!window.paIsAdmin())) return; const k='pj_welcome_'+P.id; if(sessionStorage.getItem(k)) return; sessionStorage.setItem(k,'1'); setTimeout(()=>{ if(vide()&&!document.getElementById('dwWin')) window.pjWelcome(); },1200); }catch(_){} },1000);
     window.pjWelcome=function(){
@@ -27561,7 +28042,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
 
 /* ===== Mode test : étiquette TEST, bouton Évaluation, demandes d'accès et comptes d'essai (administrateur général) ===== */
 (function(){
-  const VER='v583';
+  const VER='v584';
   window.PILOTAGE_VER=VER;
   const E=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const P=()=>window.PILOTAGE_PROJET||{}, glob=()=>!!P().global, ACC=b=>window.PILOTAGE_ACC?window.PILOTAGE_ACC(b):Promise.reject(new Error('Hors connexion'));
