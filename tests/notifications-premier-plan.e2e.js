@@ -28,6 +28,10 @@ const MSG='Fichier trop volumineux (15 Mo maximum).';
   /* une erreur ne disparaît pas toute seule ; un succès discret, si */
   await p.evaluate(m=>{ window.clipToast(m); window.clipToast('Enregistré'); },MSG); await p.waitForTimeout(4600);
   ok(await p.evaluate(()=>[...document.querySelectorAll('#notifLayer .nf')].map(x=>x.className)).then(c=>c.some(x=>/nf-err/.test(x))&&!c.some(x=>/nf-ok/.test(x))),w+' : l’erreur reste, le succès disparaît seul'); await ferme();
+  /* messages en français simple : les erreurs techniques sont traduites, les messages déjà clairs sont gardés */
+  ok(await p.evaluate(()=>window.notifSimple('TypeError: Failed to fetch')).then(t=>/connexion/i.test(t)&&!/TypeError|fetch/.test(t)),w+' : erreur réseau brute traduite en français simple');
+  ok(await p.evaluate(()=>window.notifSimple('Cannot read properties of undefined')).then(t=>!/undefined/.test(t)),w+' : erreur technique remplacée');
+  ok(await p.evaluate(m=>window.notifSimple(m),MSG)===MSG,w+' : un message déjà clair reste tel quel');
   /* plusieurs messages : empilés sans se recouvrir */
   await p.evaluate(()=>{ window.clipToast('Première erreur impossible'); window.clipToast('Deuxième erreur impossible'); }); await p.waitForTimeout(250);
   ok(await p.evaluate(()=>{ const a=[...document.querySelectorAll('#notifLayer .nf')].map(x=>x.getBoundingClientRect()); return a.length===2&&(a[0].bottom<=a[1].top+1||a[1].bottom<=a[0].top+1); }),w+' : plusieurs messages empilés'); await ferme();
