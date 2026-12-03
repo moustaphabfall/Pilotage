@@ -28,7 +28,7 @@ const SEED=()=>{
  const shot=async(p,nom)=>{ if(CAPT) await p.screenshot({path:path.join(CAPT,'DEPOT-'+nom+'.png')}); };
  /* 1. clic « + Document » : l'explorateur s'ouvre directement, sans fenêtre avant */
  let {p,errs}=await neuf(1100);
- ok(await p.evaluate(()=>typeof window.depotDocument==='object'),'module chargé');
+ ok(await p.evaluate(()=>typeof window.depotDocument==='function'&&typeof window.depotDocument.ouvrir==='function'),'module chargé');
  await p.evaluate(()=>{ const l=lotsApi.ensure(); window.__lots=l.map(x=>x.nom+'|'+x.famille); });
  await p.evaluate(()=>{ if(!lotsApi.ensure().some(l=>l.nom==='Cloisons')) lotsApi.addLot('Cloisons','CEA'); if(!lotsApi.ensure().some(l=>l.nom==='Chauffage')) lotsApi.addLot('Chauffage','CET'); if(!lotsApi.ensure().some(l=>l.nom==='Peinture')) lotsApi.addLot('Peinture','CEA'); });
  const [fc]=await Promise.all([p.waitForEvent('filechooser',{timeout:4000}),p.evaluate(()=>{ const bt=document.querySelector('#pjDb [data-dact="add"]'); bt.click(); })]);
