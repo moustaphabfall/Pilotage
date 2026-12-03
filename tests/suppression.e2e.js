@@ -9,7 +9,7 @@ const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
   const p=await (await b.newContext({viewport:{width:w,height:900}})).newPage(); const errs=[]; p.on('pageerror',e=>errs.push(e.message));
   await p.goto(URL_); await p.waitForTimeout(1300);
   await p.evaluate(()=>{
-   state.projet={nom:'JO'}; state.niveaux=['RDC']; state.metiers=[{id:'m1',nom:'Gros œuvre'}];
+   state.projet={nom:'JO'}; state.niveaux=['RDC']; state.lotsProjet=(state.lotsProjet||[]).concat([{id:'LCET',nom:'Électricité CET',famille:'CET'}]); state.metiers=[{id:'m1',nom:'Gros œuvre'}];
    state.documents=[]; for(let i=1;i<=12;i++) state.documents.push({id:'D'+i,nom:'Doc '+i,docType:'Plan',niveau:'RDC',indice:'A',etat:'aemettre',date:'',fichier:'',taille:0});
    state.tasks=[{id:'T1',quoi:'Mur',niveau:'RDC',metierId:'m1',etat:'afaire',dependances:[]},{id:'T2',quoi:'Dalle',niveau:'RDC',metierId:'m1',etat:'afaire',dependances:['T1']},{id:'T3',quoi:'Poteau',niveau:'RDC',metierId:'m1',etat:'afaire'}];
    state.interlocuteurs=[{id:'I1',nom:'Martin',taches:[{taskId:'T1'},{taskId:'T3'}]}];
@@ -68,7 +68,7 @@ const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
   ok(r.tache&&r.autre,'ouvrage supprimé, les autres intacts'); ok(r.dep,'dépendances nettoyées'); ok(r.inter,'interlocuteurs nettoyés'); ok(r.doc,'document lié nettoyé'); ok(r.graphe,'graphe du planning nettoyé'); ok(r.toast,'message « 1 ouvrage supprimé »');
   await p.evaluate(()=>{ window.pgSupprOuvrages(['T2']); }); ok(await p.evaluate(()=>!state.tasks.some(t=>t.id==='T2')),'suppression directe d’un ouvrage');
   /* ligne de plan dans la GED : ne revient pas */
-  await p.evaluate(()=>{ state.ged=[]; state.plans[0].niveau='RDC'; gedSyncPlans(); }); const g1=await p.evaluate(()=>state.ged.length); ok(g1>=1,'une ligne de plan existe dans la GED');
+  await p.evaluate(()=>{ state.ged=[]; if(!state.plans[0]) state.plans.push({id:'PL-RDC',nom:'Plan RDC',niveau:'RDC',w:800,h:400}); state.plans[0].niveau='RDC'; gedSyncPlans(); }); const g1=await p.evaluate(()=>state.ged.length); ok(g1>=1,'une ligne de plan existe dans la GED');
   await p.evaluate(()=>{ const id=state.ged[0].id; gedDel(id); }); await confirmer(p);
   await p.evaluate(()=>{ gedSyncPlans(); }); ok(await p.evaluate(()=>state.ged.length===0),'ligne de plan supprimée : elle ne revient pas');
   ok(errs.length===0,'aucune erreur de page (ouvrages) : '+errs.join('|')); await p.context().close(); }
@@ -80,7 +80,7 @@ const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
   await tester('entreprise',()=>deleteEntreprise(0),()=>state.entreprises.length===0&&state.interlocuteurs.every(i=>i.entreprise===''));
   await tester('métier',()=>{ try{ deleteMetier('m1'); }catch(e){} },()=>!state.metiers.some(m=>m.id==='m1'));
   await tester('cloison et son ouvrage',()=>cloisonRemove&&cloDelAsk(['C1']),()=>!state.cloisons.some(c=>c.id==='C1')&&!state.tasks.some(t=>t.id==='T3')&&!state.interlocuteurs.some(i=>(i.taches||[]).some(x=>x.taskId==='T3')));
-  await p.evaluate(()=>{ planSel='PL-RDC'; planDelete(); }); ok(await p.evaluate(()=>/ne se supprime pas/.test(document.getElementById('miniPromptMsg').textContent)),'plan par défaut : message clair au lieu d’un échec silencieux'); await p.evaluate(()=>document.getElementById('miniPromptOkBtn').click());
+  ok(await p.evaluate(()=>!(state.plans||[]).some(x=>x.id==='PL-RDC'&&!x.src&&!x.fichier)),'plus de plan par défaut vide créé automatiquement'); await p.evaluate(()=>document.getElementById('miniPromptOkBtn').click());
   await p.evaluate(()=>{ state.plans.push({id:'PL-2',nom:'Plan 2',niveau:'RDC',w:800,h:400,src:''}); state.ged.push({id:'GPL-2',planId:'PL-2',niveau:'RDC',type:'Plan de repérage',nom:'Plan 2'}); persist(); });
   await tester('plan et sa ligne de documents',()=>{ planSel='PL-2'; planDelete(); },()=>!state.plans.some(x=>x.id==='PL-2')&&!state.ged.some(r=>r.planId==='PL-2'));
   await tester('REX',()=>rexDelete('R1'),()=>!state.rex.some(r=>r.id==='R1'));
