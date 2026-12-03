@@ -155,7 +155,7 @@ async function mesure(p,w,nom){ const m=await p.evaluate(MESURE); ok(m.scrollX<=
   await clic(p,'rv_retourMission'); await p.waitForTimeout(250);
   /* 8. plus d'écran séparé dans Études ; la descente de charge n'est pas touchée */
   await p.evaluate(()=>{ closeModal(); window.__dbRender(); const d=document.getElementById('pjDb'); d.classList.add('on'); window.__dbRender(); });
-  ok(await p.evaluate(()=>!document.querySelector('[data-act="revit"]')&&!document.querySelector('[data-act="revitBack"]')&&!!document.querySelector('[data-act="descente"]')),tag+' : l’ancien écran « Depuis Revit » a quitté Études, la descente de charge reste');
+  ok(await p.evaluate(()=>!document.querySelector('[data-act="revit"]')&&!document.querySelector('[data-act="revitBack"]')&&!!document.querySelector('[data-act="descenteIA"]')),tag+' : l’ancien écran « Depuis Revit » a quitté Études, la commande « Descente de charge » reste (nouvel outil)');
   await p.evaluate(()=>{ closeModal(); window.dcV2Open(); }); await p.waitForTimeout(200);
   ok(await p.evaluate(()=>!!document.querySelector('[data-dc="voie_plugin"]')),tag+' : « Depuis un plugin » de la descente de charge toujours là');
   ok(errs.length===0,tag+' : aucune erreur de page '+errs.join('|'));

@@ -31,7 +31,7 @@ const LEC=()=>({message:'Plan de chauffage lu.',lecture:{niveaux:[{nom:'RDC',cot
 (async()=>{
  const b=await chromium.launch({args:['--no-sandbox']});
  const DBL=l=>{ window.__corps=[]; window.__mode='ok'; window.__lec=l; window.dimIaCall=function(c){ window.__corps.push(1); return Promise.resolve({resp:{ok:true},j:{data:JSON.parse(JSON.stringify(window.__lec))}}); }; };
- async function neuf(w,h){ const p=await b.newPage({viewport:{width:w,height:h||900}}); const errs=[]; p.on('pageerror',e=>errs.push(e.message)); await p.goto(URL_); await p.waitForTimeout(1200); await p.evaluate(SEED); await p.evaluate(DBL,LEC()); return {p,errs}; }
+ async function neuf(w,h){ const p=await b.newPage({viewport:{width:w,height:h||900}}); const errs=[]; p.on('pageerror',e=>errs.push(e.message)); await p.addInitScript(()=>{ try{ localStorage.setItem('planLectureAncienne','1'); }catch(e){} }); /* test des tableaux de la procédure de dépôt avec l'ancienne lecture (repli explicite) */ await p.goto(URL_); await p.waitForTimeout(1200); await p.evaluate(SEED); await p.evaluate(DBL,LEC()); return {p,errs}; }
  const clic=(p,a,id)=>p.click('#pdPage [data-a="'+a+'"]'+(id?'[data-id="'+id+'"]':''));
  const step=p=>p.evaluate(()=>window.pdTest.etat()&&window.pdTest.etat().step);
  const ck=(p,id)=>p.evaluate(id=>{ const e=document.querySelector('#pdPage [data-a="ck"][data-k="l"][data-id="'+id+'"]'); return e&&e.getAttribute('aria-checked'); },id);
