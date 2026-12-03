@@ -6958,6 +6958,9 @@ html body.plan-fs-on .rt-root.rt-fs .rt-tools>#rtZout,html body.plan-fs-on .rt-r
 html body.plan-fs-on .rt-root.rt-fs:has(#rtPlan.rt-noplan) #rtPal{display:none!important}
 body.plan-esp-on #jrWrap{display:none!important}
 body.plan-esp-on{overflow:hidden}
+/* PAGES-PLEINES : Ouvrages / Documents du projet et Espace Plan sont de vraies pages entières : la page d'origine est masquée (hauteur nulle, rien à faire défiler) et le fond ne défile jamais */
+body.pj-db-on .wrap>.page:not(#page-plans),body.plan-esp-on .wrap>.page:not(#page-plans){display:none!important}
+html.fp-lock,body.fp-lock{overflow:hidden!important;overscroll-behavior:none}
 body.plan-esp-on #page-plans{display:block!important;position:fixed;inset:0;z-index:4000;overflow:auto;background:var(--paper,#F3F5F2);padding:10px 12px calc(12px + env(safe-area-inset-bottom,0px))}
 #page-plans:not(.active) .pes-top{display:none}
 `; document.head.appendChild(st); })();
@@ -7069,6 +7072,7 @@ function planEspaceOuvrir(id){
   const cur=[...document.querySelectorAll('.page.active')].find(x=>x.id!=='page-plans');
   window._planRetour = cur ? cur.id : (window._planRetour||'');
   window._planRetourDoc = !cur && document.getElementById('pjDb') && document.getElementById('pjDb').classList.contains('on');
+  if(!document.body.classList.contains('plan-esp-on')) window._planRetourY = window.pageYOffset||0;
   if(id && planById(id)){ const p=planById(id); planSel=id; planSelNivVide=''; state.repPlanParNiv=state.repPlanParNiv||{}; state.repPlanParNiv[p.niveau]=id; try{ travauxNiveauActif=p.niveau; }catch(e){} }
   try{ closeTabMenu(); }catch(e){}
   document.getElementById('page-plans').classList.add('active'); document.body.classList.add('plan-esp-on');
@@ -7078,6 +7082,7 @@ function planEspaceOuvrir(id){
 function planEspaceFermer(){
   planSelOpen='';
   document.getElementById('page-plans').classList.remove('active'); document.body.classList.remove('plan-esp-on','plan-fs-on');
+  { const y=window._planRetourY||0; window._planRetourY=0; if(y){ try{ document.documentElement.classList.remove('fp-lock'); document.body.classList.remove('fp-lock'); window.scrollTo(0,y); }catch(e){} } } /* retour exactement à la page d'origine, au même endroit (avant tout nouveau rendu) */
   try{ if(window.PlanPixiApp) PlanPixiApp.detach(); }catch(e){}
   try{ renderTravaux(); if(window.rtRender) window.rtRender(); }catch(e){}
   try{ window.dispatchEvent(new CustomEvent('plan-espace-ferme')); }catch(e){}
@@ -27556,7 +27561,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
 
 /* ===== Mode test : étiquette TEST, bouton Évaluation, demandes d'accès et comptes d'essai (administrateur général) ===== */
 (function(){
-  const VER='v582';
+  const VER='v583';
   window.PILOTAGE_VER=VER;
   const E=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const P=()=>window.PILOTAGE_PROJET||{}, glob=()=>!!P().global, ACC=b=>window.PILOTAGE_ACC?window.PILOTAGE_ACC(b):Promise.reject(new Error('Hors connexion'));
@@ -27588,7 +27593,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
     w.onpointerdown=e=>{ if(e.target===w){ e.preventDefault(); if(back) onBack(); else close(); } }; return w; }
 
   /* ---- Évaluation, observation, suggestion, problème : disponible à tout moment, sur toutes les pages ---- */
-  const TY={evaluation:['⭐','Évaluation','Votre retour sur cette version test'],observation:['🔎','Observation','Votre observation'],suggestion:['💡','Suggestion','Fonctionnalité à ajouter ou à modifier'],probleme:['⚠️','Problème','Le problème rencontré']};
+  const TY={evaluation:['⭐','Évaluation','Votre retour sur cette version'],observation:['🔎','Observation','Votre observation'],suggestion:['💡','Suggestion','Fonctionnalité à ajouter ou à modifier'],probleme:['⚠️','Problème','Le problème rencontré']};
   function evHome(){ const w=show('💬 Évaluation','<div class="pa-grid">'+Object.keys(TY).map(k=>tile(TY[k][0],TY[k][1],k)).join('')+'</div>',false);
     w.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>evForm(b.dataset.k)); }
   function pageNow(){ try{ const a=document.querySelector('.page.active, .page.on, section.page:not([hidden])'); return (a&&a.id)||location.hash||''; }catch(_){ return ''; } }
@@ -61459,5 +61464,23 @@ html body .pjd-mode button:focus-visible{outline:2px solid #B88A00;outline-offse
  window.docFichePageClose=close;
  window.docFichePageOpenId=()=>ID;
 })();
+</script>
+<script id="pagesPleinesJs">
+/* PAGES-PLEINES : une page entière (Ouvrages / Documents du projet, Espace Plan) remplace la page d'origine : menu surligné sur « Travaux », fond verrouillé ; les fiches plein écran (fiche de document) et les fenêtres verrouillent le fond sans le masquer ; au retour, le menu suit la page d'origine */
+(function(){ try{
+ const B=document.body, H=document.documentElement; let was=false;
+ const full=()=>B.classList.contains('pj-db-on')||B.classList.contains('plan-esp-on');
+ const lock=()=>{ const ov=document.getElementById('overlay'); return full()||B.classList.contains('plan-fs-on')||B.classList.contains('lv-open')||!!document.getElementById('fdPage')||!!(ov&&ov.classList.contains('open')); };
+ const tab=key=>{ const t=document.querySelector('nav.tab-menu .tab[data-page="'+key+'"]'); if(!t) return; document.querySelectorAll('nav.tab-menu .tab').forEach(x=>x.classList.toggle('active',x===t)); const l=document.getElementById('menuLbl'); if(l) l.textContent=t.textContent.trim(); };
+ const flag=(el,c,on)=>{ if(el.classList.contains(c)!==on) el.classList.toggle(c,on); };
+ function sync(){ try{
+  const f=full(), L=lock(); flag(B,'fp-on',f); flag(B,'fp-lock',L); flag(H,'fp-lock',L);
+  const fd=!!document.getElementById('fdPage'); [document.querySelector('.wrap'),document.getElementById('pjDb')].forEach(e=>{ if(!e) return; if(fd) e.setAttribute('inert',''); else e.removeAttribute('inert'); });
+  if(f!==was){ was=f; if(f) tab('travaux'); else { const a=[...document.querySelectorAll('.wrap>.page.active')].find(x=>x.id!=='page-plans'); if(a) tab(a.id.replace(/^page-/,'')); } }
+ }catch(e){ console.error(e); } }
+ const mo=new MutationObserver(sync); mo.observe(B,{attributes:true,attributeFilter:['class'],childList:true});
+ const ov=document.getElementById('overlay'); if(ov) mo.observe(ov,{attributes:true,attributeFilter:['class']});
+ window.pagesPleinesSync=sync; sync();
+}catch(e){ console.error(e); } })();
 </script>
 </body></html>

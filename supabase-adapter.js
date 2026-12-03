@@ -143,11 +143,11 @@
   async function invitUI(tok){
     const call = async body=>{ const r = await fetch(cfg.url+'/functions/v1/acces', {method:'POST', headers:{'Content-Type':'application/json', apikey:cfg.anonKey, Authorization:'Bearer '+cfg.anonKey}, body:JSON.stringify(body)}); const j = await r.json().catch(()=>({})); return {ok:r.ok && !j.error, j}; };
     let info; try{ info = await call({action:'invit_info', token:tok}); }catch(e){ info = {ok:false, j:{error:'Connexion impossible. Réessayez avec du réseau.'}}; }
-    if(!info.ok) return new Promise(res=>{ const d = screen('<div class="box"><div class="tst">TEST · version d’essai</div><h2>🔗 Lien d’invitation</h2><p>'+esc(info.j.error||'Lien invalide')+'</p><button id="ivGo">Aller à la connexion</button></div>'); d.querySelector('#ivGo').onclick = ()=>res(''); });
+    if(!info.ok) return new Promise(res=>{ const d = screen('<div class="box"><div class="tst">Version d’essai</div><h2>🔗 Lien d’invitation</h2><p>'+esc(info.j.error||'Lien invalide')+'</p><button id="ivGo">Aller à la connexion</button></div>'); d.querySelector('#ivGo').onclick = ()=>res(''); });
     const mail = info.j.email||'', par = info.j.par||'';
     return new Promise(res=>{
       const draw = err=>{
-        const d = screen('<form><div class="tst">TEST · version d’essai</div><h2>🔐 Créez votre compte</h2><p>'+(par?'<b>'+esc(par)+'</b> vous a invité(e) à rejoindre <b>Been11</b>.':'Vous avez été invité(e) à rejoindre <b>Been11</b>.')+'</p><small>Identifiant : '+esc(mail)+'</small><small>Choisissez votre mot de passe (8 caractères minimum).</small>'
+        const d = screen('<form><div class="tst">Version d’essai</div><h2>🔐 Créez votre compte</h2><p>'+(par?'<b>'+esc(par)+'</b> vous a invité(e) à rejoindre <b>Been11</b>.':'Vous avez été invité(e) à rejoindre <b>Been11</b>.')+'</p><small>Identifiant : '+esc(mail)+'</small><small>Choisissez votre mot de passe (8 caractères minimum).</small>'
           +'<input name="p1" type="password" placeholder="Nouveau mot de passe" minlength="8" required autocomplete="new-password"><input name="p2" type="password" placeholder="Confirmer le mot de passe" minlength="8" required autocomplete="new-password"><div class="e">'+esc(err||'')+'</div><button type="submit" id="ivOk">Enregistrer et continuer</button></form>');
         d.querySelector('form').onsubmit = async ev=>{ ev.preventDefault(); const f = new FormData(ev.target), a = f.get('p1'), b2 = f.get('p2');
           if(a!==b2){ draw('Les deux mots de passe ne sont pas identiques.'); return; }
@@ -195,7 +195,7 @@
       /* version d'essai : un mois à partir de la première connexion ; au-delà, seul l'administrateur général peut rouvrir le compte */
       let st = null; try{ const r = await sb.rpc('pj_essai_statut'); if(!r.error) st = r.data; }catch(e){}
       if(st && st.expire){
-        await new Promise(()=>{ const d = screen('<div class="box"><div class="tst">TEST · version d’essai</div><h2>⌛ Période d’essai terminée</h2><p>Votre accès à la version test s’est terminé le '+esc(st.fin)+'. Merci pour vos retours : l’administrateur peut rouvrir votre compte.</p><button class="l" id="pgOut">Se déconnecter</button></div>'); d.querySelector('#pgOut').onclick = async ()=>{ await sb.auth.signOut(); location.reload(); }; });
+        await new Promise(()=>{ const d = screen('<div class="box"><div class="tst">Version d’essai</div><h2>⌛ Période d’essai terminée</h2><p>Votre accès à la version d’essai s’est terminé le '+esc(st.fin)+'. Merci pour vos retours : l’administrateur peut rouvrir votre compte.</p><button class="l" id="pgOut">Se déconnecter</button></div>'); d.querySelector('#pgOut').onclick = async ()=>{ await sb.auth.signOut(); location.reload(); }; });
       }
       window.PILOTAGE_ESSAI = (st && st.essai) ? st : null;
       const {data, error} = await sb.from('profiles').select('nom,role,approuve').eq('id', user.id).maybeSingle();
@@ -234,7 +234,7 @@
     /* première connexion : aucun projet -> la seule chose possible est de créer un projet (écran bloquant) */
     if(!projets.length && (glob || window.PILOTAGE_ESSAI)){
       const nomC = String(me.nom||'').split(/\s+/)[0], essai = !glob && window.PILOTAGE_ESSAI;
-      await new Promise(()=>{ const d = screen('<form>'+(essai?'<div class="tst">TEST · version d’essai</div>':'')+'<h2>🏗 Veuillez créer un projet pour commencer</h2>'+(nomC?'<p>Bonjour '+esc(nomC)+', donnez un nom à votre premier projet.</p>':'')+(essai?'<p style="font-size:13px;opacity:.8">Version test jusqu’au '+esc(window.PILOTAGE_ESSAI.fin)+' : le bouton « Évaluation » reste en bas à droite de chaque page pour nous remonter vos retours.</p>':'')+'<input name="nom" type="text" placeholder="Nom du projet" required maxlength="80" autocomplete="off"><div class="e" id="pjE"></div><button type="submit" id="pjGo">Créer le projet</button><button type="button" class="l" id="pgOut">Se déconnecter</button></form>');
+      await new Promise(()=>{ const d = screen('<form>'+(essai?'<div class="tst">Version d’essai</div>':'')+'<h2>🏗 Veuillez créer un projet pour commencer</h2>'+(nomC?'<p>Bonjour '+esc(nomC)+', donnez un nom à votre premier projet.</p>':'')+(essai?'<p style="font-size:13px;opacity:.8">Version d’essai jusqu’au '+esc(window.PILOTAGE_ESSAI.fin)+' : le bouton « Évaluation » reste en bas à droite de chaque page pour nous remonter vos retours.</p>':'')+'<input name="nom" type="text" placeholder="Nom du projet" required maxlength="80" autocomplete="off"><div class="e" id="pjE"></div><button type="submit" id="pjGo">Créer le projet</button><button type="button" class="l" id="pgOut">Se déconnecter</button></form>');
         d.querySelector('#pgOut').onclick = async ()=>{ await sb.auth.signOut(); location.reload(); };
         d.querySelector('form').onsubmit = async ev=>{ ev.preventDefault(); const b = d.querySelector('#pjGo'); b.disabled = true; b.textContent = 'Création…';
           try{ const nom = String(new FormData(ev.target).get('nom')||'').trim(); let j;
