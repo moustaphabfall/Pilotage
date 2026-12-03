@@ -1571,7 +1571,7 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
     <button class="tab" data-page="travaux" onclick="tabHome('travaux')">🏗️ Travaux</button>
     <button class="tab" data-page="chantier" onclick="showPage('chantier')" hidden style="display:none">🦺 Mode chantier</button>
     <button class="tab" data-page="planif" onclick="showPage('planif')">🗓️ Planification</button>
-    <button class="tab" data-page="plans" onclick="showPage('plans')">🧠 Études</button>
+    <button class="tab" data-page="plans" hidden style="display:none!important" tabindex="-1" aria-hidden="true" onclick="showPage('plans')">🧠 Études</button>
     <button class="tab" data-page="refac" id="tabRefac" onclick="showPage('refac')">💶 Finance</button>
     <button class="tab" data-page="rex" onclick="showPage('rex')">🧠 Retours d’expérience</button>
     <button class="tab" type="button" onclick="closeTabMenu(); projParamEdit()">⚙ Paramètres (niveaux, phase)</button>
@@ -3744,7 +3744,7 @@ function render(){
   $("rtLvl").textContent=rpl.niveau;
   {const L=plansDuNiv(rpl.niveau),ps=$("rtPlanSel"),ps2=$("rtPlanSel2");ps.hidden=true;const opts=L.length?L.map(p=>`<option value="${e_(p.id)}" ${p.id===rpl.id?"selected":""}>${e_(p.nom||p.id)}</option>`).join(""):`<option value="">(aucun plan pour ${e_(rpl.niveau)})</option>`;ps.innerHTML=opts;ps2.innerHTML=opts;ps2.disabled=!L.length;
    const none=rpl.id==="__none";$("rtPlan").classList.toggle("rt-noplan",none);let nb=$("rtNoPlan");if(!nb){nb=document.createElement("div");nb.id="rtNoPlan";nb.className="rt-noplan-msg";$("rtPlan").appendChild(nb)}
-   nb.hidden=!none;nb.innerHTML='Aucun plan pour le niveau <b>'+e_(rpl.niveau)+'</b>.<br>Importez-le dans la banque de plans : onglet <b>Études</b> › « ⬆ Dépôt » sur le ruban du lot.<br><button type="button" class="rt-btn" data-rtgoplans="1">Ouvrir l’onglet Travaux</button>';}
+   nb.hidden=!none;nb.innerHTML=none?planVideHtml(rpl.niveau):'';{const h=$("tvPslHost");if(h)h.innerHTML=planSelHtml('rt',rpl)}}
   const counts={}; all.forEach(t=>{const k=t.lotId||"";counts[k]=(counts[k]||0)+1});
   $("rtFams").innerHTML=famLegendHtml(rpl.niveau,"data-rtfam",famFilter);
   $("rtEnts").innerHTML=metLotListHtml();
@@ -4643,7 +4643,6 @@ const rtBy=f=>{const r=rtView.getBoundingClientRect();rtView._zoomAt(zoom*f,r.le
 panZoomInit(rtView,()=>zoom,setZoom,.25,12,true);
 $("rtZin").onclick=()=>rtBy(1.25); $("rtZout").onclick=()=>rtBy(.8);
 $("rtPlanSel2").onchange=$("rtPlanSel").onchange=ev=>{state.repPlanParNiv=state.repPlanParNiv||{};state.repPlanParNiv[repNivActif()]=ev.target.value;persist();pieceSel=null;render()};
-document.addEventListener("click",ev=>{const g=ev.target.closest&&ev.target.closest("[data-rtgoplans]");if(g){planSel=null;showPage("plans")}});
 $("rtCloBtn").onclick=cloDrawStart;
 $("rtCloLine").onclick=()=>{cloLine=!cloLine;cloPts=[];$("rtCloLine").classList.toggle("on",cloLine);$("rtCloLine").textContent=cloLine?"🧲 Suivre le trait : oui":"🧲 Suivre le trait : non (points)";$("rtHint").textContent=cloLine?"Touchez un trait du plan : la cloison est créée le long du trait":"Cloison = une ligne : placez le 1er point, puis le 2e point";render()};
 $("rtCloUndo").onclick=()=>{cloPts.pop();render()};
@@ -4898,7 +4897,7 @@ function planBankHtml(){
   return '<div class="pb-bank">' + lots.map(lt=>{
     const ps = plans.filter(p=> lt ? lotName(p.lot)===lt : !p.lot); if(!ps.length) return '';
     const isSel = ps.some(p=>p.id===planSel);
-    return `<details class="pl-rib pb-lot" ${isSel||lots.length===1?'open':''}><summary><span>${lotIcon(lt)} <strong>${esc(lt||'Général / sans lot')}</strong> <small>${ps.length} plan(s)</small></span><button type="button" class="pb-dep" title="Déposer un plan dans ce lot" onclick="event.preventDefault();event.stopPropagation();planNewFile(${esc(JSON.stringify(lt)).replace(/'/g,'&#39;')})">⬆ Dépôt</button></summary><div class="pl-rib-body">` + nivOrder.map(n=>{
+    return `<details class="pl-rib pb-lot" ${isSel||lots.length===1?'open':''}><summary><span>${lotIcon(lt)} <strong>${esc(lt||'Général / sans lot')}</strong> <small>${ps.length} plan(s)</small></span><button type="button" class="pb-dep" title="Déposer un plan dans ce lot" onclick="event.preventDefault();event.stopPropagation();planDeposerLot(${esc(JSON.stringify(lt)).replace(/'/g,'&#39;')})">⬆ Dépôt</button></summary><div class="pl-rib-body">` + nivOrder.map(n=>{
       const pn = ps.filter(p=>p.niveau===n); if(!pn.length) return '';
       return `<div class="pb-niv"><div class="pb-niv-h">Niveau ${esc(n)}</div><div class="pb-cards">` + pn.map(p=>{
         const np = state.zonesChantier.filter(z=>z.poly && z.poly.planId===p.id).length, no = state.objets.filter(o=>o.planId===p.id).length;
@@ -6613,14 +6612,9 @@ function planCollAllDone(id, val){
   persist(); renderPlans(true); renderTravaux();
 }
 /* ===================== ÉTUDES : bascule Exé / Conception — base de données des règles de conception par famille ===================== */
-var etudesMode = (function(){ try{ return localStorage.getItem('etudesMode')||'exe'; }catch(e){ return 'exe'; } })();
-function etudesSetMode(m){ etudesMode = m; try{ localStorage.setItem('etudesMode', m); }catch(e){} renderPlans(); }
-function etudesToggleHtml(){
-  return `<div class="et-toggle" role="group" aria-label="Mode Études">
-    <button type="button" class="${etudesMode==='exe'?'on':''}" onclick="etudesSetMode('exe')">🛠️ Exé</button>
-    <button type="button" class="${etudesMode==='conception'?'on':''}" onclick="etudesSetMode('conception')">📐 Conception</button>
-  </div>`;
-}
+/* L'onglet Études n'existe plus : Conception est dans Paramètres › Règles de conception ; le plan s'ouvre par la commande « Plan » des rubans (planEspaceOuvrir). */
+var etudesMode = 'exe';
+function etudesSetMode(m){ planEspaceOuvrir(); }
 function applyConceptionSeed(merged){
   merged.migrations = merged.migrations || {}; merged.familleTypes = merged.familleTypes || []; merged.metiers = merged.metiers || []; merged.systemes = merged.systemes || [];
   merged.familleTypes.forEach(f=>{ if(!Array.isArray(f.reglesConception)) f.reglesConception = []; });
@@ -6643,7 +6637,7 @@ function concAddRegle(ftId){
     v = (v||'').trim(); if(!v) return;
     ft.reglesConception = ft.reglesConception||[];
     ft.reglesConception.push({id:uid('rc'), texte:v, exemple:'', date:todayStr()});
-    persist(); renderPlans();
+    persist(); conceptionRefresh();
   });
 }
 function concEditRegle(ftId, rid, champ){
@@ -6652,21 +6646,22 @@ function concEditRegle(ftId, rid, champ){
   miniPrompt(champ==='exemple'?'Exemple / cas d’application :':'Règle de conception :', r[champ]||'', v=>{
     if(v===null || v===undefined) return; v = (v||'').trim();
     if(champ==='texte' && !v) return;
-    r[champ] = v; persist(); renderPlans();
+    r[champ] = v; persist(); conceptionRefresh();
   });
 }
 function concDelRegle(ftId, rid){
   const ft = (state.familleTypes||[]).find(f=>f.id===ftId); if(!ft) return;
-  miniConfirm('Supprimer cette règle de conception ?', ()=>{ ft.reglesConception = (ft.reglesConception||[]).filter(x=>x.id!==rid); persist(); renderPlans(); });
+  miniConfirm('Supprimer cette règle de conception ?', ()=>{ ft.reglesConception = (ft.reglesConception||[]).filter(x=>x.id!==rid); persist(); conceptionRefresh(); });
 }
 function concAddFamille(syId){
   const sy = systemeById(syId); if(!sy) return;
   miniPrompt('Nom de la nouvelle famille dans « '+sy.nom+' » :', '', v=>{
     v = (v||'').trim(); if(!v) return;
     state.familleTypes.push({id:uid('ft'), nom:v, icone:'📋', items:['Zone sécurisée','Zone propre en fin d’intervention'], lot:null, familleBaseId:'ft-base-pieces', systemeId:syId, tachesTypes:[], reglesConception:[]});
-    persist(); renderPlans();
+    persist(); conceptionRefresh();
   });
 }
+function conceptionRefresh(keepFocus){ const w=document.getElementById('prmConception'); if(!w) return; renderConception(w); if(keepFocus){ const i=document.getElementById('concQ'); if(i){ i.focus(); try{ i.setSelectionRange(i.value.length,i.value.length); }catch(e){} } } }
 function renderConception(wrap){
   const q = concFiltre.trim().toLowerCase();
   const fams = (state.familleTypes||[]).filter(f=>!f.estBase);
@@ -6681,7 +6676,7 @@ function renderConception(wrap){
           ${r.date?`<small>${esc(r.date)}</small>`:''}</div>
         <button type="button" class="ghost rc-del" onclick="concDelRegle('${f.id}','${r.id}')" aria-label="Supprimer la règle">×</button>
       </div>`).join('');
-    return `<details class="rc-fam" ${rs.length||q?'open':''}><summary><span>${esc(f.icone||'📋')} ${esc(f.nom)}</span><span class="rc-cnt">${rs.length} règle${rs.length>1?'s':''}</span></summary>
+    return `<details class="rc-fam" ${q?'open':''}><summary><span>${esc(f.icone||'📋')} ${esc(f.nom)}</span><span class="rc-cnt">${rs.length} règle${rs.length>1?'s':''}</span></summary>
       <div class="rc-body">${rows||'<p class="empty-note">Aucune règle de conception pour cette famille.</p>'}
       <button type="button" class="add-inline" onclick="concAddRegle('${f.id}')">+ Règle de conception</button></div></details>`;
   };
@@ -6696,11 +6691,11 @@ function renderConception(wrap){
     });
     if(!mh) return;
     const n = fams.filter(f=>sys.some(s=>s.id===f.systemeId)).reduce((a,f)=>a+(f.reglesConception||[]).length,0);
-    body += `<details class="rc-met" ${n||q?'open':''}><summary><span>${esc(mt.nom)}</span><span class="rc-cnt">${n} règle${n>1?'s':''}</span></summary>${mh}</details>`;
+    body += `<details class="rc-met" ${q?'open':''}><summary><span>${esc(mt.nom)}</span><span class="rc-cnt">${n} règle${n>1?'s':''}</span></summary>${mh}</details>`;
   });
   const orphans = fams.filter(f=>!(state.systemes||[]).some(s=>s.id===f.systemeId) && match(f));
   if(orphans.length) body += `<details class="rc-met"><summary><span>Familles sans métier</span><span class="rc-cnt">${orphans.length}</span></summary><div class="rc-sys">${orphans.map(famCard).join('')}</div></details>`;
-  wrap.innerHTML = etudesToggleHtml(); /* bandes « Base de conception » et « GED » retirées : tout est dans la base Documents */
+  wrap.innerHTML = `<div class="rc-bar"><input type="search" id="concQ" placeholder="Rechercher une famille ou une règle…" value="${esc(concFiltre)}" oninput="concFiltre=this.value;conceptionRefresh(true)" aria-label="Rechercher une règle de conception" style="width:100%;min-height:44px;box-sizing:border-box;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper,#fff);color:var(--ink)"></div><p class="empty-note">${nbRegles} règle${nbRegles>1?'s':''} de conception.</p>${body||'<p class="empty-note">Aucune famille.</p>'}`;
 }
 
 /* ===== GED : base de données des plans (niveau · corps d'état · type de plan · plan · phase …), façon Notion ===== */
@@ -6771,19 +6766,14 @@ function planDrawPick(k){
 document.addEventListener('click', e=>{ const f = document.getElementById('pbFly'); if(f && f.classList.contains('open') && !e.target.closest('.pb-drawwrap')) f.classList.remove('open'); });
 function renderPlans(keepScroll){
   const wrap = document.getElementById('plansWrap'); if(!wrap) return;
-  if(etudesMode==='conception'){ renderConception(wrap); return; }
   if(window.RT_PLAN_SRC) ensureRdcPlan();
   const vp = document.getElementById('planView'); const sTop = vp?vp.scrollTop:0, sLeft = vp?vp.scrollLeft:0;
   const plans = state.plans||[];
-  if(plans.length && !planById(planSel)) planSel = plans[0].id;
+  if(plans.length && !planById(planSel) && !planSelNivVide) planSel = plans[0].id;
   const pl = planById(planSel);
   const mem = Math.round(plans.reduce((a,p)=>a+(p.src==='@rdc'?0:(p.src||'').length)+(p.prev&&p.prev.src&&p.prev.src!=='@rdc'?p.prev.src.length:0),0)*0.75/1024/1024*10)/10;
-  const head = etudesToggleHtml()+`<div class="section-head"><h2>Tableau plan</h2>
-    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-      <button class="ghost" type="button" onclick="planDrawerToggle()">☰ Panneaux</button>
-      <button class="ghost" onclick="pdbOuvrir()">🔨 Liste des ouvrages</button>
-      ${window.plpEntryHtml?window.plpEntryHtml(pl?pl.id:''):''}
-    </div></div>`;
+  const head = `<div class="pes-top"><button type="button" class="ghost pes-back" onclick="planEspaceFermer()" aria-label="Retour" title="Retour à la page d’origine">‹ Retour</button>${planSelHtml('pg',pl)}${planOuvBarHtml(pl)}</div>
+    <div class="pes-cmd"><button class="ghost" type="button" onclick="planDrawerToggle()">☰ Panneaux</button><button class="ghost" onclick="pdbOuvrir()">🔨 Liste des ouvrages</button>${window.plpEntryHtml?window.plpEntryHtml(pl?pl.id:''):''}</div>`;
   const collsHtml = (state.collections||[]).map(c=>{
     const stp = collStats(c, pl?pl.id:null), stt = collStats(c, null);
     return `<div class="coll-card ${c.id===planColl?'active':''}">
@@ -6803,7 +6793,7 @@ function renderPlans(keepScroll){
   const filtOpts = '<option value="">Toutes les familles</option>'+state.familleTypes.filter(f=>!f.estBase && state.collections.some(c=>c.familleTypeId===f.id)).map(f=>`<option value="${f.id}" ${f.id===planFilterFt?'selected':''}>${esc(famTypeLabel(f))}</option>`).join('');
   let viewer, legendHtml = '';
   if(!pl){
-    viewer = `<div class="empty-note" style="padding:30px; text-align:center;">Aucun plan. Utilisez « ⬆ Dépôt » sur un ruban de lot pour importer un plan (image PNG/JPG ou PDF).</div>`;
+    viewer = planVideHtml(planSelNivVide||((state.niveaux||[])[0]||''));
   } else {
     const objs = state.objets.filter(o=>o.planId===pl.id).filter(o=>{ if(!planFilterFt) return true; const c=collById(o.collId); return c && c.familleTypeId===planFilterFt; });
     const idx = {};
@@ -6837,7 +6827,7 @@ function renderPlans(keepScroll){
   }
   const _sk = (planPieceSel||'')+'|'+(typeof planCloSel!=='undefined'?planCloSel||'':''); if(_sk!==_pbSel){ if(planPieceSel||(typeof planCloSel!=='undefined'&&planCloSel)) planDrawer = true; _pbSel = _sk; }
   wrap.innerHTML = head + `<div class="plans-layout"><div>${viewer}</div>
-    <div class="pl-dock pb-drawer ${(planDrawer||!pl)?'open':''}"><div class="pb-dh"><b>Panneaux</b><button type="button" class="ghost" onclick="planDrawerToggle()">✕ Fermer</button></div>${planBankHtml()}${legendHtml}${piecePanelHtml(pl)}${cloisonPanelHtml(pl)}
+    <div class="pl-dock pb-drawer ${planDrawer?'open':''}"><div class="pb-dh"><b>Panneaux</b><button type="button" class="ghost" onclick="planDrawerToggle()">✕ Fermer</button></div>${planBankHtml()}${legendHtml}${piecePanelHtml(pl)}${cloisonPanelHtml(pl)}
     <p class="empty-note" style="margin-top:8px;">Stockage des plans : ${mem} Mo (limite du navigateur ≈ 5 Mo ; utilisez des plans légers).</p></div></div>` + pieceDbHtml();
   const v2 = document.getElementById('planView'); if(v2) panZoomInit(v2, ()=>planZoom, planApplyZoom, 30, 1500, true);
   planFsApply();
@@ -6856,14 +6846,15 @@ function planPixiSwitchHtml(pl){
   const b=(m,t,h)=>`<button type="button" data-ppx="${m}" aria-pressed="${planRender===m}" title="${h}" onclick="planRenderSet('${m}')">${t}</button>`;
   const ar = (typeof langAr==='function') && langAr();
   const et = pl && window.PlanDepot ? PlanDepot.etat(pl.id) : null;
-  let note = planRepli || (et ? et.msg : '') || (pl && pl.vec && pl.vec.recale===false ? 'Plan non recalé : aucune échelle ni cote exploitable. Tracé affiché sans mesures.' : '');
+  let note = planRepli || (planBrut(pl) ? 'Plan affiché sans lecture automatique' : '') || (et ? et.msg : '') || (pl && pl.vec && pl.vec.recale===false ? 'Plan non recalé : aucune échelle ni cote exploitable. Tracé affiché sans mesures.' : '');
   let val = '';
   if(!planRepli && pl) val = ar ? (planVecAPlan(pl)? '<div class="ppx-val"><span class="ppx-note">Bientôt disponible</span></div>' : '') : planVecArbreHtml(pl);
   let adv = '';
   if(!planRepli){ const R = window.PlanDepot ? PlanDepot.reglages() : (function(){ const q=state.planReglages||{}; return {porteMin:+q.porteMin||0.55, porteMax:+q.porteMax||1.15, saisi:!!(q.porteMin||q.porteMax)}; })();
     adv = ar ? '' : `<details class="ppx-adv"><summary>Paramètres avancés — lecture du plan</summary><div class="ppx-advb"><p class="ppx-note">Largeur des portes sans arc : une interruption de mur entre ces deux largeurs est lue comme une porte. Valeur à confirmer.</p>
       <div class="ppx-advr"><label>Largeur mini (m)<input type="number" step="0.05" min="0.4" max="1.5" value="${R.porteMin}" onchange="planVecReglage(this.parentNode.parentNode)" data-k="min"></label><label>Largeur maxi (m)<input type="number" step="0.05" min="0.6" max="2.5" value="${R.porteMax}" onchange="planVecReglage(this.parentNode.parentNode)" data-k="max"></label><span class="ppx-tag">${R.saisi?'saisi':'par défaut'}</span><button type="button" class="ghost" onclick="planVecReglage(null)">Rétablir</button></div></div></details>`; }
-  return `<div class="ppx-sw" role="group" aria-label="Affichage du plan">${planRepli?'':`<div class="ppx-seg">${b('vec','Vectoriel','Le plan vectoriel et les ouvrages')}${b('pdf','PDF','PDF en fond estompé, ouvrages vectoriels')}</div>`}<span class="ppx-note" id="ppxNote">${esc(note)}</span></div>${val}${adv}`;
+  const relire = (!planRepli && planBrut(pl) && !ar) ? `<button type="button" class="ghost" onclick="planRelire('${pl.id}')" title="Relancer la lecture automatique de ce plan">Relire le plan</button>` : '';
+  return `<div class="ppx-sw" role="group" aria-label="Affichage du plan">${planRepli?'':`<div class="ppx-seg">${b('vec','Vectoriel','Le plan vectoriel et les ouvrages')}${b('pdf','PDF','PDF en fond estompé, ouvrages vectoriels')}</div>`}<span class="ppx-note" id="ppxNote">${esc(note)}</span>${relire}</div>${val}${adv}`;
 }
 function planVecReglage(row){
   const go=()=>{ if(!row){ PlanDepot.reglagesRetablir(); } else { let mn=parseFloat(row.querySelector('[data-k=min]').value), mx=parseFloat(row.querySelector('[data-k=max]').value); if(!(mn>=0.4&&mn<=1.5)) mn=0.55; if(!(mx>=0.6&&mx<=2.5)) mx=1.15; if(mx<=mn+0.1) mx=mn+0.1; PlanDepot.reglagesSet(Math.round(mn*100)/100, Math.round(mx*100)/100); } renderPlans(true); };
@@ -6875,6 +6866,9 @@ function planVecLoad(){ return new Promise((ok,ko)=>{ if(window.PlanDepot) retur
 window.planLectureAncienne = function(){ try{ return localStorage.getItem('planLectureAncienne')==='1'; }catch(e){ return false; } };
 window.planTraiter = function(id, opts){ return planVecLoad().then(()=>PlanDepot.traiter(id, opts||{})).catch(e=>{ console.error(e); return {ok:false, etat:'erreur', planId:id, msg:'Lecture impossible : '+(e&&e.message||'erreur')}; }); };
 function planPdfPack(u8){ try{ if(!u8 || u8.length>30*1048576) return ''; let bin=''; const CH=0x8000; for(let i=0;i<u8.length;i+=CH) bin+=String.fromCharCode.apply(null,u8.subarray(i,i+CH)); return 'data:application/pdf;base64,'+btoa(bin); }catch(e){ return ''; } }
+/* un plan sans tracé vectoriel (PDF Revit, non vectoriel, scan, fichier mal reconnu) reste affiché : image/PDF simple, sans pièces ni ouvrages lus */
+function planBrut(pl){ const v=pl&&pl.vec; return !!pl && !(v && ((v.segments&&v.segments.length)||v.segPack||(v.murs&&v.murs.length)||(v.ouvertures&&v.ouvertures.length))); }
+function planRelire(id){ planTraiter(id,{force:true}).then(()=>{ renderPlans(true); }); }
 function planVecAPlan(pl){ return !!(pl && pl.vec && pl.vec.propositions); }
 var planVecOuv = {};
 function planVecArbreHtml(pl){
@@ -6913,13 +6907,182 @@ function planPixiAfterRender(pl){
   if(!window.WebGLRenderingContext){ fail('Affichage simplifié : WebGL est indisponible sur cet appareil.'); return; }
   if(!old) return;
   const host = document.createElement('div'); host.id='planPixiHost'; host.className='ppx-wrap'; old.innerHTML=''; old.style.display='none'; old.parentNode.insertBefore(host, old); const bd=old.closest('.pb-board'); if(bd) bd.classList.add('ppx-on');
-  const mode = planRender;
+  const mode = planBrut(pl) ? 'brut' : planRender;
   planPixiLoad().then(()=>{
-    if(!document.body.contains(host) || planRender!==mode) return;
+    if(!document.body.contains(host) || (planRender!==mode && mode!=='brut')) return;
     return PlanPixiApp.afterRender(pl, mode, host);
   }).catch(e=>{ console.error(e); if(!planRepli) fail('Affichage simplifié : le moteur graphique n’a pas pu démarrer ('+(e&&e.message||'erreur')+').'); });
 }
 /*PLANPIXI-END*/
+/*PLANSEL-BEGIN*/
+/* Sélecteur de plan (niveau › lot › plan), ouvrages associés au plan, état vide, ouverture plein écran de l'Espace Plan (commande « Plan » des rubans). Aucune donnée propre : tout vient de state.plans / state.tasks. */
+(function(){ const st=document.createElement('style'); st.textContent=`
+.psl{position:relative;display:inline-block;min-width:0;max-width:100%}
+.psl-btn{display:flex;align-items:center;gap:8px;min-height:44px;max-width:100%;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel,#fff);color:var(--ink);font-weight:600;font-size:13px;line-height:1.2;cursor:pointer}
+.psl-btn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.psl-dd{position:absolute;z-index:9600;left:0;top:calc(100% + 4px);width:min(430px,calc(100vw - 24px));max-height:min(72vh,540px);overflow:auto;background:var(--panel,#fff);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.28);padding:8px}
+.psl-q{width:100%;min-height:44px;box-sizing:border-box;margin:0 0 6px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper,#fff);color:var(--ink);font-size:14px}
+.psl-niv{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;min-height:44px;padding:0 8px;border:0;border-radius:8px;background:transparent;color:var(--ink);font-weight:700;font-size:14px;text-align:left;cursor:pointer}
+.psl-niv small{font-weight:500;color:var(--ink-soft)}.psl-niv.on{color:var(--blueprint,#CC5F00)}
+.psl-lot{padding:8px 8px 2px;font-weight:600;font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-soft)}
+.psl-pl{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;min-height:44px;padding:6px 10px 6px 18px;border:0;border-radius:8px;background:transparent;color:var(--ink);text-align:left;cursor:pointer;font-size:13.5px}
+.psl-pl:hover,.psl-pl.on{background:color-mix(in srgb,var(--blueprint,#CC5F00) 13%,transparent)}
+.psl-pl small{color:var(--ink-soft);font-size:11.5px}.psl-e{font-style:normal;font-weight:600;font-size:11px;padding:0 7px;border-radius:99px;border:1px solid currentColor;margin-left:6px}
+.psl-e.ok{color:#2F8F5B}.psl-e.av{color:#B8860B}.psl-e.nr{color:#C0392B}.psl-e.sl{color:var(--ink-soft)}
+.psl-none{padding:10px 18px;color:var(--ink-soft);font-size:13px}
+.psl-vide{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;min-height:260px;padding:24px 16px;text-align:center;color:var(--ink)}
+.psl-vide p{margin:0;font-size:16px;font-weight:600}.psl-vide .ghost{min-height:44px;min-width:44px}
+.pes-top{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 8px}.pes-top .ghost{min-height:44px;min-width:44px}
+.pes-cmd{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 6px}
+.plo{position:relative}.plo>summary{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel,#fff);color:var(--ink);font-weight:600;font-size:13px;cursor:pointer;list-style:none}
+.plo>summary::-webkit-details-marker{display:none}.plo>summary::before{content:"\\25B8";font-size:11px;transition:transform .15s}.plo[open]>summary::before{transform:rotate(90deg)}
+.plo-b{position:absolute;z-index:9600;left:0;top:calc(100% + 4px);min-width:240px;max-width:calc(100vw - 24px);background:var(--panel,#fff);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.28);padding:6px}
+.plo-l{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:0 8px;border:0;border-radius:8px;background:transparent;color:var(--ink);font-size:13.5px;text-align:left;cursor:pointer}
+.plo-l i{width:14px;height:14px;border-radius:50%;flex:none;border:2px solid currentColor}.plo-l[aria-pressed="false"]{opacity:.5}.plo-l[aria-pressed="false"] i{background:transparent!important}
+#rtPlan.rt-noplan{aspect-ratio:auto!important;min-height:280px}
+#rtPlan.rt-noplan>*:not(.rt-noplan-msg){display:none!important}
+#rtPlan.rt-noplan .rt-noplan-msg{position:static!important;display:block}
+#rtPlan.rt-noplan .rt-noplan-msg[hidden]{display:none!important}
+#rtRoot .rt-tools #rtZout,#rtRoot .rt-tools #rtZin,#rtRoot .rt-tools #rtZfit,#rtRoot .rt-tools #rtPinMinus,#rtRoot .rt-tools #rtPinPlus,#rtRoot .rt-tools #rtFsBtn,.pb-zoom button,.pb-zoom .ghost{border:0!important;background:transparent!important;box-shadow:none!important;color:var(--ink)}
+#pjPal,#pjPal .pjPalHd,#pjPal>*{box-shadow:none}
+.tv-pslrow{margin:0 0 6px}
+html body.plan-fs-on .rt-root.rt-fs #rtPal .pjPalHd{border:0!important;background:transparent!important;box-shadow:none!important}
+html body #rtPal .rt-pi .pjF{border:0!important;background:transparent!important;box-shadow:none!important}
+html body #rtPal .rt-pi.on .pjF,html body #rtPal .rt-pi.hi .pjF{background:color-mix(in srgb,#F2A900 30%,transparent)!important}
+html body.plan-fs-on .rt-root.rt-fs .rt-tools,html body.plan-fs-on .rt-root.rt-fs .rt-tools>*{box-shadow:none!important}
+html body.plan-fs-on .rt-root.rt-fs .rt-tools{border:0!important;background:transparent!important}
+html body.plan-fs-on .rt-root.rt-fs .rt-tools>#rtZout,html body.plan-fs-on .rt-root.rt-fs .rt-tools>#rtZin,html body.plan-fs-on .rt-root.rt-fs .rt-tools>#rtZfit,html body.plan-fs-on .rt-root.rt-fs .rt-tools>#rtPinMinus,html body.plan-fs-on .rt-root.rt-fs .rt-tools>#rtPinPlus,html body.plan-fs-on .rt-root.rt-fs .rt-tools>#rtFsBtn{border:0!important;background:transparent!important}
+#rtPlan.rt-noplan{background:transparent!important;color:var(--ink);box-shadow:none!important;border:0!important}
+html body.plan-fs-on .rt-root.rt-fs:has(#rtPlan.rt-noplan) #rtPal{display:none!important}
+body.plan-esp-on #jrWrap{display:none!important}
+body.plan-esp-on{overflow:hidden}
+body.plan-esp-on #page-plans{display:block!important;position:fixed;inset:0;z-index:4000;overflow:auto;background:var(--paper,#F3F5F2);padding:10px 12px calc(12px + env(safe-area-inset-bottom,0px))}
+#page-plans:not(.active) .pes-top{display:none}
+`; document.head.appendChild(st); })();
+var planSelNivVide='', planSelOpen='', planSelQ='', planOuvOpen=false;
+var PLSEL_COL=['#CC5F00','#2F7FD0','#2F8F5B','#7B3FA0','#C0392B','#B8860B','#0E8A8A','#8A5A44'];
+function planOuvragesDe(pl){
+  if(!pl) return [];
+  const zs = new Set((state.zonesChantier||[]).filter(z=>z.poly&&z.poly.planId===pl.id).map(z=>z.id));
+  return (state.tasks||[]).filter(t=>t && ((t.pos&&t.pos.planId===pl.id) || (t.vec&&t.vec.planId===pl.id) || t.planId===pl.id || (t.zoneChantierId&&zs.has(t.zoneChantierId))));
+}
+function planOuvLot(t){
+  const id = t.lotId||'__sans'; let nom = t.lotNom||'';
+  if(!nom && t.lotId){ try{ const e=((state.reperage&&state.reperage.entreprises)||[]).find(x=>x.id===t.lotId); nom = e&&e.nom || ''; }catch(_){} }
+  return {id, nom: nom || (id==='__sans'?'Sans lot':String(id))};
+}
+function planOuvLots(pl){
+  const g={}; planOuvragesDe(pl).forEach(t=>{ const L=planOuvLot(t); (g[L.id]=g[L.id]||{id:L.id,nom:L.nom,n:0}).n++; });
+  return Object.keys(g).map(k=>g[k]).sort((a,b)=>String(a.nom).localeCompare(b.nom)).map((l,i)=>Object.assign(l,{couleur:PLSEL_COL[i%PLSEL_COL.length]}));
+}
+function planOuvVis(){ try{ return (JSON.parse(localStorage.getItem('planPixi.calques')||'{}')||{}).vis||{}; }catch(e){ return {}; } }
+function planSelEtat(pl){
+  const pr = pl.vec && pl.vec.propositions;
+  if(pl.vec && pl.vec.recale===false) return ['non recalé','nr'];
+  if(pr && (pr.pieces.some(x=>x.statut==='a_valider') || pr.ouvrages.some(x=>x.statut==='a_valider'))) return ['à valider','av'];
+  if(pl.vec) return ['traité','ok'];
+  return ['sans lecture','sl'];
+}
+function planSelData(){
+  let met=[]; try{ met=(tvCfg().met||'').split(',').filter(Boolean).map(k=>k==='__none'?'':String(((state.metiers||[]).find(m=>m.id===k)||{}).nom||k).toLowerCase()); }catch(e){}
+  const q=planSelQ.trim().toLowerCase(), plans=state.plans||[], nivs=[];
+  (state.niveaux||[]).forEach(n=>nivs.push(n)); plans.forEach(p=>{ const n=p.niveau||'Sans niveau'; if(!nivs.includes(n)) nivs.push(n); });
+  return nivs.map(n=>{
+    const all=plans.filter(p=>(p.niveau||'Sans niveau')===n); let L=all.slice();
+    if(met.length) L=L.filter(p=>met.includes(String(p.lot||'').toLowerCase()));
+    if(q) L=L.filter(p=>[p.nom,p.typeDoc,p.lot,n].join(' ').toLowerCase().includes(q));
+    const lots={}; L.forEach(p=>{ const k=p.lot||'Sans lot'; (lots[k]=lots[k]||[]).push(p); });
+    return {niveau:n, tot:all.length, plans:L, filtre:!!met.length, lots:Object.keys(lots).sort().map(k=>({nom:k,plans:lots[k]}))};
+  }).filter(g=>!q || g.plans.length);
+}
+function planSelItem(p,cur){
+  const e=planSelEtat(p), n=planOuvragesDe(p).length;
+  return `<button type="button" class="psl-pl ${cur&&cur.id===p.id?'on':''}" role="option" aria-selected="${!!(cur&&cur.id===p.id)}" data-psl-plan="${esc(p.id)}"><span>${esc(p.nom||p.id)}<em class="psl-e ${e[1]}">${e[0]}</em></span><small>${esc(p.typeDoc||'Plan')} · ${n} ouvrage${n>1?'s':''}${p.vec&&p.vec.nSegments?'':''}</small></button>`;
+}
+function planSelHtml(ctx, pl){
+  if(pl && pl.id==='__none'){ planSelNivVide=pl.niveau||''; pl=null; }
+  const niv = pl ? (pl.niveau||'Sans niveau') : planSelNivVide, open = planSelOpen===ctx;
+  const lbl = pl ? niv+' › '+(pl.nom||pl.id) : (niv ? niv+' › aucun plan' : 'Choisir un plan');
+  let dd='';
+  if(open){
+    const data=planSelData();
+    dd = `<div class="psl-dd" role="listbox" aria-label="Plans par niveau et par lot"><input type="search" class="psl-q" id="pslQ" placeholder="Rechercher un plan, un lot, un niveau…" value="${esc(planSelQ)}" oninput="planSelSearch(this.value,'${ctx}')" aria-label="Rechercher un plan">`
+      + (data.map(g=>`<div class="psl-g"><button type="button" class="psl-niv ${g.niveau===niv?'on':''}" data-psl-niv="${esc(g.niveau)}"><span>${esc(g.niveau)}</span><small>${g.tot} plan${g.tot>1?'s':''}</small></button>`
+        + g.lots.map(l=>`<div class="psl-lot">${esc(l.nom)}</div>`+l.plans.map(p=>planSelItem(p,pl)).join('')).join('')
+        + (g.plans.length?'':'<div class="psl-none">Aucun plan pour ce niveau et ce lot</div>') + '</div>').join('') || '<div class="psl-none">Aucun plan</div>') + '</div>';
+  }
+  return `<div class="psl" data-psl="${ctx}"><button type="button" class="psl-btn" aria-haspopup="listbox" aria-expanded="${open}" onclick="planSelToggle('${ctx}')" title="Choisir le niveau, le lot et le plan"><span>${esc(lbl)}</span><i aria-hidden="true">▾</i></button>${dd}</div>`;
+}
+function planSelCur(ctx){ if(ctx==='rt'){ try{ return window.rtCurPlan(); }catch(e){ return null; } } return planById(planSel)||null; }
+function planSelRedraw(focusQ){
+  document.querySelectorAll('.psl[data-psl]').forEach(el=>{ const c=el.dataset.psl, h=document.createElement('div'); h.innerHTML=planSelHtml(c, planSelCur(c)); el.replaceWith(h.firstChild); });
+  if(focusQ){ const i=document.getElementById('pslQ'); if(i){ i.focus(); try{ i.setSelectionRange(i.value.length,i.value.length); }catch(e){} } }
+}
+function planSelToggle(ctx){ planSelOpen = planSelOpen===ctx ? '' : ctx; if(!planSelOpen) planSelQ=''; planSelRedraw(true); }
+function planSelSearch(v,ctx){ planSelQ=v; planSelRedraw(true); }
+function planSelApply(ctx){
+  planSelOpen=''; planSelQ='';
+  if(ctx==='rt'){ try{ renderTravaux(); }catch(e){} try{ if(window.rtRender) window.rtRender(); }catch(e){} } else { renderPlans(); }
+  planSelRedraw(false);
+}
+function planSelChoose(id,ctx){
+  const pl=planById(id); if(!pl) return;
+  planSelNivVide=''; planSel=id; state.repPlanParNiv=state.repPlanParNiv||{}; state.repPlanParNiv[pl.niveau]=id;
+  try{ travauxNiveauActif=pl.niveau; }catch(e){}
+  try{ persist(); }catch(e){} planSelApply(ctx);
+}
+function planSelNiveau(ctx,niv){
+  const L=(state.plans||[]).filter(p=>(p.niveau||'Sans niveau')===niv), mem=(state.repPlanParNiv||{})[niv], p=L.find(x=>x.id===mem)||L[0];
+  if(p){ planSelChoose(p.id,ctx); return; }
+  planSelNivVide=niv; planSel=''; try{ travauxNiveauActif=niv; }catch(e){} planSelApply(ctx);
+}
+document.addEventListener('click',e=>{
+  const p=e.target.closest&&e.target.closest('[data-psl-plan]'); if(p){ const c=p.closest('.psl'); planSelChoose(p.dataset.pslPlan, c?c.dataset.psl:'pg'); return; }
+  const n=e.target.closest&&e.target.closest('[data-psl-niv]'); if(n){ const c=n.closest('.psl'); planSelNiveau(c?c.dataset.psl:'pg', n.dataset.pslNiv); return; }
+  if(planSelOpen && !(e.target.closest&&e.target.closest('.psl'))){ planSelOpen=''; planSelQ=''; planSelRedraw(false); }
+});
+/* État vide : un seul message, une seule commande. « Déposer un document » ouvre la fenêtre de dépôt si elle existe, sinon l'ancien « + Document ». */
+function planDeposerLot(lot){ try{ if(typeof window.depotDocument==='function'){ window.depotDocument({type:'plan', lot:lot||'', source:'espace-plan'}); return; } }catch(e){ console.error(e); } planNewFile(lot); }
+function planDeposer(niv){
+  try{ if(typeof window.depotDocument==='function'){ window.depotDocument({type:'plan', niveau:niv||'', source:'espace-plan'}); return; } }catch(e){ console.error(e); }
+  planNewFile('');
+}
+function planVideHtml(niv){ return `<div class="psl-vide" id="planVide"><p>Aucun plan pour ce niveau et ce lot</p><button type="button" class="ghost" onclick="planDeposer(${JSON.stringify(niv||'').replace(/"/g,'&quot;')})">⬆ Déposer un document</button></div>`; }
+/* Ouvrages associés : compteur + commande par lot (pas d'icône œil : une case à bascule par lot) */
+function planOuvBarHtml(pl){
+  if(!pl) return '';
+  const lots=planOuvLots(pl), tot=lots.reduce((a,l)=>a+l.n,0), vis=planOuvVis(), toutOn=vis.ouvrages!==false;
+  if(!tot) return `<span class="ppx-note" id="plOuvBar">Aucun ouvrage associé à ce plan</span>`;
+  return `<details class="plo" id="plOuvBar" ${planOuvOpen?'open':''} ontoggle="planOuvOpen=this.open"><summary>Ouvrages associés (${tot})</summary><div class="plo-b"><button type="button" class="plo-l" aria-pressed="${toutOn}" onclick="planOuvToggle('*')"><i></i><b>Tous les lots</b></button>`
+    + lots.map(l=>`<button type="button" class="plo-l" aria-pressed="${toutOn&&vis['ouv:'+l.id]!==false}" onclick="planOuvToggle(decodeURIComponent('${encodeURIComponent(l.id)}'))"><i style="background:${l.couleur};color:${l.couleur}"></i><span>${esc(l.nom)} (${l.n})</span></button>`).join('')+`</div></details>`;
+}
+function planOuvToggle(id){
+  let all={}; try{ all=JSON.parse(localStorage.getItem('planPixi.calques')||'{}')||{}; }catch(e){}
+  const vis=all.vis||{}, k=id==='*'?'ouvrages':'ouv:'+id; vis[k]=vis[k]===false; all.vis=vis; try{ localStorage.setItem('planPixi.calques',JSON.stringify(all)); }catch(e){}
+  try{ const v=window.PlanPixiApp&&PlanPixiApp.getView&&PlanPixiApp.getView(); if(v) v.setLayerState(Object.assign({},v.getLayerVisible(),vis)); }catch(e){ console.error(e); }
+  const el=document.getElementById('plOuvBar'); if(el){ planOuvOpen=true; const h=document.createElement('div'); h.innerHTML=planOuvBarHtml(planById(planSel)); el.replaceWith(h.firstChild); }
+}
+/* Espace Plan en plein écran : ouvert par la commande « Plan » des rubans (Documents / Ouvrages du projet), par un double-clic sur un plan, ou par un ancien lien vers l'onglet Études. Un seul bouton Retour. */
+function planEspaceOuvrir(id){
+  const cur=[...document.querySelectorAll('.page.active')].find(x=>x.id!=='page-plans');
+  window._planRetour = cur ? cur.id : (window._planRetour||'');
+  window._planRetourDoc = !cur && document.getElementById('pjDb') && document.getElementById('pjDb').classList.contains('on');
+  if(id && planById(id)){ const p=planById(id); planSel=id; planSelNivVide=''; state.repPlanParNiv=state.repPlanParNiv||{}; state.repPlanParNiv[p.niveau]=id; try{ travauxNiveauActif=p.niveau; }catch(e){} }
+  try{ closeTabMenu(); }catch(e){}
+  document.getElementById('page-plans').classList.add('active'); document.body.classList.add('plan-esp-on');
+  planSelOpen='';
+  renderPlans();
+}
+function planEspaceFermer(){
+  planSelOpen='';
+  document.getElementById('page-plans').classList.remove('active'); document.body.classList.remove('plan-esp-on','plan-fs-on');
+  try{ if(window.PlanPixiApp) PlanPixiApp.detach(); }catch(e){}
+  try{ renderTravaux(); if(window.rtRender) window.rtRender(); }catch(e){}
+  try{ window.dispatchEvent(new CustomEvent('plan-espace-ferme')); }catch(e){}
+}
+document.addEventListener('click',e=>{ const b=e.target.closest&&e.target.closest('[data-pplan]'); if(b){ e.preventDefault(); e.stopPropagation(); planEspaceOuvrir(b.dataset.pplan||''); } },true);
+/*PLANSEL-END*/
+
 
 /* ===================== SUPABASE (stockage central des données) ===================== */
 const SUPABASE_URL = (window.PILOTAGE_CONFIG&&window.PILOTAGE_CONFIG.url)||'https://mejwjoyumcuxvaqfooxq.supabase.co';
@@ -7363,6 +7526,7 @@ document.addEventListener('keydown',ev=>{ if(ev.key==='Escape') closeTabMenu(); 
 /* clic sur l'onglet (menu principal) : revient à la page principale de l'onglet (remet à zéro le niveau affiché pour Travaux) */
 function tabHome(p){ try{ if(p==='travaux') travauxNiveauActif=null; }catch(e){} showPage(p); }
 function showPage(p){
+  if(p==='plans'){ planEspaceOuvrir(); return; } /* l'onglet Études est supprimé : tout ancien lien ouvre l'Espace Plan */
   closeTabMenu();
   { const tb=document.querySelector('.tab[data-page="'+p+'"]'), l=document.getElementById('menuLbl'); if(tb&&l) l.textContent=tb.textContent.trim(); }
   document.querySelectorAll('.page').forEach(el=>el.classList.remove('active'));
@@ -9412,7 +9576,7 @@ window.__paApp=window.__paApp||'';
 window.paIsAdmin=function(){ const P=window.PILOTAGE_PROJET; return !P||P.mrole===undefined||P.mrole==='admin'; };
 window.paIvRestore=function(){ const h=document.getElementById('paIvHost'), pg=document.getElementById('page-interloc'); if(!h||!pg) return; [...h.children].forEach(c=>pg.appendChild(c)); };
 { const cm0=window.closeModal; if(cm0&&!cm0.__pa){ const cm=function(){ try{ paIvRestore(); }catch(e){} window.__paApp=''; window.__paEdit=false; const w=document.getElementById('paWin'); if(w) w.remove(); return cm0.apply(this,arguments); }; cm.__pa=1; window.closeModal=cm; } }
-const PA_APPS_ALL=[['interv','👥','Intervenants'],['phases','🚦','Phases'],['archi','🏛','Architecture'],['lots','🧱','Gestion des lots'],['obj','🎯','Objectifs planning']];
+const PA_APPS_ALL=[['interv','👥','Intervenants'],['phases','🚦','Phases'],['archi','🏛','Architecture'],['lots','🧱','Gestion des lots'],['obj','🎯','Objectifs planning'],['conc','📐','Règles de conception']];
 function paAppsVisible(){ try{ if(window.pilotageType && pilotageType()!=='entreprise_generale') return PA_APPS_ALL.filter(x=>x[0]!=='lots'); }catch(e){} return PA_APPS_ALL; }
 const PA_LOTS=[['CEA','🎨','Lots CEA','Corps d’état architecturaux'],['GO','🏗️','Lots gros œuvre / structure','Gros œuvre / Structure'],['CC','🏠','Lots clos couvert','Clos et couvert'],['CET','⚙️','Lots CET','Corps d’état techniques']];
 function paBtns(items,onclickFn){ return '<div class="pa-grid">'+items.map(x=>!x?'<span></span>':'<button type="button" class="pa-app" onclick="'+onclickFn+'(\''+x[0]+'\')"><span class="pa-ic">'+x[1]+'</span><span class="pa-lb">'+esc(x[2])+'</span></button>').join('')+'</div>'; }
@@ -9426,6 +9590,7 @@ function paWinHtml(k,P,exe,o){
   if(k&&/^archi:[^:]+:/.test(k)){ const pr=k.split(':'), n=decodeURIComponent(pr.slice(2).join(':')); return ['🏬 '+esc(n),'<div class="pa-grid"><button type="button" class="pa-app" onclick="archLvRename(\''+encodeURIComponent(n)+'\')"><span class="pa-ic">✎</span><span class="pa-lb">Renommer</span></button><button type="button" class="pa-app" onclick="archLvDel(\''+encodeURIComponent(n)+'\')"><span class="pa-ic">🗑</span><span class="pa-lb">Supprimer</span></button></div>']; }
   if(k&&k.indexOf('archi:')===0){ archEns(); const b=state.batiments.find(x=>x.id===k.slice(6)); if(b) return ['🏢 '+esc(b.nom),archLvHtml(b.id,o),!paIsAdmin()?'':'<button type="button" class="pa-x" aria-label="Renommer" title="Renommer" onclick="archRenameBat(\''+esc(b.id)+'\')">✎</button><button type="button" class="pa-x" aria-label="Supprimer" title="Supprimer" onclick="archDelBat(\''+esc(b.id)+'\')">🗑</button>']; }
   if(k==='obj') return ['🎯 Objectifs planning','<div class="obj-box" id="objBox"><div id="objBatBar" class="pa-chips" style="margin:0 0 12px"></div><div class="field" style="max-width:260px;"><label>Date de fin d\'ouvrage (globale)</label><input type="date" id="objDateGlobale" onchange="saveObjectifs()"></div><div id="objNiveauDetail" style="overflow-x:auto"></div></div>'];
+  if(k==='conc') return ['📐 Règles de conception','<div id="prmConception"></div>'];
   if(k==='lots') return ['🧱 Gestion des lots',''+paBtns(PA_LOTS,'paOpenLots')];
   if(k&&k.indexOf('lots:')===0){ return paLotsView(k); }
   return null; }
@@ -9466,6 +9631,7 @@ function projParamEdit(){
   if(w){ const d=document.createElement('div'); d.id='paWin'; d.innerHTML='<div class="pa-card" role="dialog"><div class="pa-h"><span class="pa-l"><button type="button" class="pa-bk" aria-label="Retour" title="Retour" onclick="paBack()">←</button></span><b>'+w[0]+'</b><span class="pa-r">'+(w[2]||'')+'<button type="button" class="pa-x" aria-label="Fermer" title="Fermer" onclick="paBack()">×</button></span></div><div class="pa-b">'+w[1]+'</div></div>'; d.addEventListener('pointerdown',e=>{ if(e.target===d){ e.preventDefault(); paBack(); } }); document.body.appendChild(d); }
   try{ if(k==='interv'){ const h=document.getElementById('paIvHost'), pg=document.getElementById('page-interloc'); if(h&&pg){ const a=document.getElementById('ilruban-interlocuteurs'); if(a){ a.style.display='block'; h.appendChild(a); } const bar=document.createElement('div'); bar.style.cssText='display:flex;gap:8px;flex-wrap:wrap;margin:10px 0'; bar.innerHTML='<button type="button" class="ghost" onclick="quickAddEntreprise()">+ Entreprise</button><button type="button" class="ghost" onclick="openFonctionsMgr()">✎ Fonctions</button>'; h.appendChild(bar); const ee=document.getElementById('entListPage'); if(ee){ h.appendChild(ee); } try{ renderInterlocuteurs(); }catch(e){} try{ if(ee) ee.innerHTML=renderEntreprisesList(); }catch(e){} } } }catch(e){ console.error(e); }
   try{ paAdminBar(k); }catch(e){ console.error(e); }
+  try{ if(k==='conc') conceptionRefresh(); }catch(e){ console.error(e); }
   try{ nbRibBind(); }catch(e){} try{ archLvBind(); }catch(e){ console.error(e); } try{ paLotsBind(); }catch(e){ console.error(e); } try{ if(k==='obj') renderObjectifsPanel(); }catch(e){ console.error(e); }
 }
 /* Ruban des niveaux : appui long puis glisser pour changer l'ordre */
@@ -14148,7 +14314,7 @@ function renderTravVision(){
   const sc = (m,l) => `<button class="${c.scale===m?'on':''}" onclick="tvSet('scale','${m}')">${l}</button>`;
   const et = (m,l) => `<button class="${c.etat===m?'on':''}" onclick="tvSet('etat','${m}')">${l}</button>`;
   const O=window._tvOpen=window._tvOpen||{t:true,e:true,m:false};
-  w.innerHTML = `<div class="tv-bar tv-cur"><details class="tv-rib" ${O.t?'open':''} ontoggle="window._tvOpen.t=this.open"><summary>⏱ Plage de temps <small class="tv-ind">· ${({jour:'Jours',semaine:'Semaines',mois:'Mois',annee:'Années'})[c.scale]||''} — ${esc((cur.label||'')+(cur.sub?' '+cur.sub:''))}</small></summary><div class="tv-row"><span class="tv-seg" title="Echelle de temps">${sc('jour','Jour')}${sc('semaine','Semaine')}${sc('mois','Mois')}${sc('annee','Année')}</span>
+  w.innerHTML = `<div class="tv-pslrow"><span id="tvPslHost"></span></div><div class="tv-bar tv-cur"><details class="tv-rib" ${O.t?'open':''} ontoggle="window._tvOpen.t=this.open"><summary>⏱ Plage de temps <small class="tv-ind">· ${({jour:'Jours',semaine:'Semaines',mois:'Mois',annee:'Années'})[c.scale]||''} — ${esc((cur.label||'')+(cur.sub?' '+cur.sub:''))}</small></summary><div class="tv-row"><span class="tv-seg" title="Echelle de temps">${sc('jour','Jour')}${sc('semaine','Semaine')}${sc('mois','Mois')}${sc('annee','Année')}</span>
     <button class="tv-nav" onclick="tvStep(-1)" aria-label="Reculer d'une unité" title="Reculer d'une unité (jour, semaine, mois ou année)">‹</button>
     <div class="tv-slide"><input type="range" min="0" max="${st.length-1}" step="1" value="${k}" oninput="tvLive(this.value)" onchange="tvPick(this.value)" aria-label="Curseur du temps">
       <div class="tv-ticks">${st.map((x,i)=>`<button class="${i===k?'on':''}${x.from<=getDateEtat('travaux')&&getDateEtat('travaux')<=x.to?' today':''}" onclick="tvPick(${i})"><b>${x.label}</b>${x.sub?'<small>'+x.sub+'</small>':''}</button>`).join('')}</div></div>
@@ -14159,6 +14325,7 @@ function renderTravVision(){
     <details class="tv-rib" ${O.e?'open':''} ontoggle="window._tvOpen.e=this.open"><summary>◐ État <small class="tv-ind">· ${({'':'Tous les ouvrages',afaire:'À faire',encours:'En cours',retard:'En retard',fait:'Fait'})[c.etat||'']}</small></summary><div class="tv-row"><span class="tv-seg" title="Filtre sur l'état">${et('','Tous')}${et('afaire','À faire')}${et('encours','En cours')}${et('retard','⏰ En retard')}${et('fait','Fait')}</span>
     <span class="tv-info">${c.dt?'Période du '+tvFr(cur.from)+' au '+tvFr(cur.to):'Ouvrages créés jusqu\'au '+tvFr(cur.to)} · ${esc(niv||'')} : ${vis} ouvrage${vis>1?'s':''} affichée${vis>1?'s':''} sur ${tn.length}</span></div></details></div>`;
   try{ tvMetDraw(); }catch(e){}
+  try{ const h=document.getElementById('tvPslHost'); if(h) h.innerHTML=planSelHtml('rt', window.rtCurPlan?window.rtCurPlan():null); }catch(e){}
 }
 var TV_PAL=[['#E7F3F8','#1F6C9F'],['#FBE4E4','#9E3B38'],['#EEE0DA','#64473A'],['#E8DEEE','#6940A5'],['#DDEBF1','#2B5C8A'],['#FDECC8','#8A5F0A'],['#DBEDDB','#2E6A3F'],['#F4E0EB','#8F3A6B']];
 function tvTagCol(k){ let h=0; String(k).split('').forEach(ch=>h=(h*31+ch.charCodeAt(0))>>>0); return TV_PAL[h%TV_PAL.length]; }
@@ -15357,6 +15524,7 @@ function rexToTask(id){
     try{
       if(v.niv){ try{ travauxNiveauActif=v.niv; }catch(e){} }
       if(v.planSel && v.page==='plans'){ try{ planSel=v.planSel; }catch(e){} }
+      if(v.page==='plans') v.page='travaux';
       if(v.page && document.getElementById('page-'+v.page)) showPage(v.page);
       if(v.lv && v.lv.niv){ try{ lvOpen(v.lv.niv, v.lv.mode||'travaux'); }catch(e){ console.error(e); } }
       if(!v.lv && v.page==='travaux'){
@@ -15412,12 +15580,12 @@ function gsGoRex(id){ gsClose(); try{ rexOpen[id]=true; }catch(e){} showPage('re
 
 /* ===== Fenêtre « niveau » : clic sur un niveau du tableau de bord → vue Travaux ou Études de ce niveau, avec bascule ===== */
 let lvState = null;
-function lvMode(){ try{ return localStorage.getItem('lv_mode')||'travaux'; }catch(e){ return 'travaux'; } }
+function lvMode(){ try{ const m=localStorage.getItem('lv_mode')||'travaux'; return m==='plans'?'travaux':m; }catch(e){ return 'travaux'; } }
 function lvOpen(n, mode){
   mode = mode || lvMode();
   if(!lvState){
     const w=document.createElement('div'); w.id='lvWin'; w.innerHTML=`<div class="lv-bar"><b id="lvTitle"></b>
-      <div class="lv-seg"><button type="button" data-lv="travaux" onclick="lvSwitch('travaux')">🏗️ Travaux</button><button type="button" data-lv="plans" onclick="lvSwitch('plans')">🧠 Études</button></div>
+      <div class="lv-seg"><button type="button" data-lv="travaux" onclick="lvSwitch('travaux')">🏗️ Travaux</button></div>
       <span class="lv-sp"></span><button type="button" class="lv-x" onclick="lvClose()" aria-label="Fermer">✕</button></div><div class="lv-body" id="lvBody"></div>`;
     const bk=document.createElement('div'); bk.id='lvBack'; bk.addEventListener('pointerdown',e=>{ e.preventDefault(); lvClose(); }); document.body.appendChild(bk);
     document.body.appendChild(w); document.body.classList.add('lv-open');
@@ -22746,11 +22914,11 @@ body.lv-etudes .fp-btn[data-k=taches]{display:none !important}
 /* ===== Études (niveau) : même interface graphique que Travaux, sans les ouvrages ; Conception garde sa base de règles ===== */
 (function(){
   const o=window.lvSwitch; if(typeof o!=='function') return;
-  function seg(){ const bar=document.querySelector('#lvWin .lv-bar'); if(!bar||document.getElementById('lvEtSeg')) return; const sp=bar.querySelector('.lv-seg'); const e=document.createElement('span'); e.className='lv-seg'; e.id='lvEtSeg';
+  function seg(){ return; const bar=document.querySelector('#lvWin .lv-bar'); if(!bar||document.getElementById('lvEtSeg')) return; const sp=bar.querySelector('.lv-seg'); const e=document.createElement('span'); e.className='lv-seg'; e.id='lvEtSeg';
     e.innerHTML='<button type="button" data-et="exe">🛠️ Exé</button><button type="button" data-et="conception">📐 Conception</button>'; sp.after(e);
     e.onclick=ev=>{ const b=ev.target.closest('button[data-et]'); if(!b) return; try{ etudesMode=b.dataset.et; localStorage.setItem('etudesMode',etudesMode); }catch(_){} window.lvSwitch('plans'); }; }
   window.lvSwitch=function(mode){
-    seg(); const et=(mode==='plans'); const exe=et&&(typeof etudesMode==='undefined'||etudesMode==='exe');
+    if(mode==='plans') mode='travaux'; seg(); const et=(mode==='plans'); const exe=et&&(typeof etudesMode==='undefined'||etudesMode==='exe');
     document.body.classList.toggle('lv-et-on',et); document.body.classList.toggle('lv-etudes',exe);
     if(typeof window.fpClose==='function') window.fpClose();
     const r=o.call(this,exe?'travaux':mode);
@@ -22979,11 +23147,8 @@ body.lv-etudes:not(.lv-open) .fp-btn[data-k=taches]{display:none!important}
     const r=sp.apply(this,arguments);
     if(window.__etGo){ seg(); tab(); }
     return r; };
-  window.etudesTab=function(){
-    if(typeof etudesMode!=='undefined'&&etudesMode==='conception'){ sp('plans'); return; }
-    window.__etGo=1; document.body.classList.add('lv-etudes','lv-et-on'); try{ window.showPage('travaux'); }finally{ window.__etGo=0; } };
+  window.etudesTab=function(){ planEspaceOuvrir(); };
   const tb=document.querySelector('.tab[data-page="plans"]'); if(tb) tb.setAttribute('onclick','etudesTab()');
-  const om=window.etudesSetMode; window.etudesSetMode=function(m){ if(m==='exe'){ try{ etudesMode='exe'; localStorage.setItem('etudesMode','exe'); }catch(_){} window.etudesTab(); return; } return om.apply(this,arguments); };
 })();
 </script>
 <style id="ybCss">
@@ -25744,6 +25909,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
  const dnOn=()=>!!(DNQ&&DNQ.matches);
  try{ if(DNQ&&DNQ.addEventListener) DNQ.addEventListener('change',()=>{ try{ const d0=document.getElementById('pjDb'); if(d0&&d0.classList.contains('on')) dbRender(); }catch(_){} }); }catch(_){}
  const RIC={
+  plan:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z"/><path d="M9 3v16M15 5v16"/></svg>',
   creer:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M11 3l1.8 5.2L18 10l-5.2 1.8L11 17l-1.8-5.2L4 10l5.2-1.8z"/><path d="M18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z"/></svg>',
   doc:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 11v6M9 14h6"/></svg>',
   maj:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
@@ -25843,7 +26009,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
    const nof=!!FL.metLock;
    /* un seul bouton de création selon la mission : « Ouvrage à dimensionner » pour une mission d'élaboration / de dimensionnement, « Ouvrage » sinon (suit le changement de mission) */
    const dimM=(()=>{ try{ const m=missionActive(); return !!(FL.metLock&&m&&window.beIsDimMission&&window.beIsDimMission(m)); }catch(_){ return !!FL.metLock; } })();
-   const crer=(dimM?pjRibB('data-act="addOuvrage"',RIC.ouv,'Ouvrage à dimensionner'):pjRibB('data-act="addOuvrage" title="Créer un ouvrage"',RIC.ouv,'Ouvrage'))+pjRibB('data-act="depots" title="Dépôts de plan en cours : reprendre, reporter ou clôturer"',RIC.depot,'Dépôts en cours ('+((window.pdDepots&&window.pdDepots.compte())||0)+')')+pjRibMaquetteBtn();
+   const crer=(dimM?pjRibB('data-act="addOuvrage"',RIC.ouv,'Ouvrage à dimensionner'):pjRibB('data-act="addOuvrage" title="Créer un ouvrage"',RIC.ouv,'Ouvrage'))+pjRibB('data-act="depots" title="Dépôts de plan en cours : reprendre, reporter ou clôturer"',RIC.depot,'Dépôts en cours ('+((window.pdDepots&&window.pdDepots.compte())||0)+')')+pjRibMaquetteBtn()+pjRibB('data-pplan="" title="Ouvrir l’Espace Plan en plein écran"',RIC.plan,'Plan');
    const calc=pjRibB('data-act="descenteIA" title="Descente de charge par l’IA : pour un document ou une maquette choisi"',RIC.desc,'Descente de charge');
    const hote='';
    const proj=pjRatBtn('exe',RIC.rat)+hote+pjRibB('data-act="mbf" title="Exporter le projet en fichier .mbf (blocs A · E · T · C)"',RIC.mbf,'Exporter .mbf')+pjRibB('data-act="props"',RIC.props,'Propriétés');
@@ -25855,6 +26021,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
    +(FL.metLock?('<div class="pjd-bar"><button type="button" class="pjd-lnk" data-act="addOuvrage" style="font-weight:600;">＋ Ouvrage à dimensionner</button>'+(FL.projLock&&window.hoteOrphelinsHtml?window.hoteOrphelinsHtml(FL.projLock):'')+'</div>'):'')
    +'<div class="pjd-bar">'+(FL.metLock?[]:chips).map(c=>'<button type="button" class="pjd-chip" data-chip="'+c[0]+'"><em>'+c[1]+' :</em> '+esc(c[2])+' <span data-x="'+c[0]+'" title="Retirer">✕</span></button>').join('')
    +(FL.metLock?'':'<button type="button" class="pjd-lnk" data-act="filt">+ Filtre</button>'+(chips.length?'<button type="button" class="pjd-lnk" data-act="reset">Réinitialiser</button>':''))+'<span class="pjd-sp"></span>'+(FL.metLock?'':'<button type="button" class="pjd-lnk" data-act="addOuvrage" title="Créer un ouvrage">+ Ouvrage</button>')+'<button type="button" class="pjd-lnk" data-ifc-maquette="1" aria-label="Lire une maquette">Lire une maquette</button><button type="button" class="pjd-lnk" data-act="depots" title="Dépôts de plan en cours : reprendre, reporter ou clôturer">Dépôts en cours ('+((window.pdDepots&&window.pdDepots.compte())||0)+')</button>'+'<button type="button" class="pjd-lnk" data-act="descenteIA" title="Descente de charge par l’IA : pour un document ou une maquette choisi">Descente de charge</button>'+'<button type="button" class="pjd-lnk" data-act="mbf" title="Exporter le projet en fichier .mbf (blocs A · E · T · C)">Exporter .mbf</button>'+'<button type="button" class="pjd-lnk" data-act="props">Propriétés</button></div>'))
+   +'<div class="pjd-bar" style="padding-top:0"><button type="button" class="pjd-lnk" data-pplan="" title="Ouvrir l’Espace Plan en plein écran">Plan</button></div>'
    +selBar()
    +'</div><div class="pjd-scroll"><table class="pjd-t" style="width:100%;min-width:'+minW+'px"><colgroup><col style="width:58px">'+cs.map(k=>'<col data-col="'+k+'" style="width:'+cw(k)+'px">').join('')+'<col style="width:34px"></colgroup><thead><tr><th class="pjd-g"><input type="checkbox" class="pjd-ck" data-all="1" aria-label="Tout sélectionner"></th>'+cs.map(k=>'<th data-sort="'+k+'" data-dcol="'+k+'" title="Appui long puis glisser pour déplacer la colonne"><span class="pjd-hl">'+COLS[k]+(SORT&&SORT.k===k?(SORT.d>0?' ▲':' ▼'):'')+'</span><i class="pjd-rz" data-rz="'+k+'" title="Glisser pour redimensionner"></i></th>').join('')+'<th class="pjd-add" data-act="props" title="Ajouter une propriété">+</th></tr></thead><tbody>'
    +(R.length?R.map(r=>'<tr data-id="'+esc(r.id)+'"'+(dnOn()?' tabindex="0"':'')+(SEL.has(r.id)?' class="sel"':'')+'><td class="pjd-g"><span class="pjd-h" title="Glisser pour déplacer la ligne">⋮⋮</span><input type="checkbox" class="pjd-ck" aria-label="Sélectionner la ligne"'+(SEL.has(r.id)?' checked':'')+'></td>'+cs.map(k=>'<td'+(MBF.includes(k)?' data-ed="'+k+'" title="Cliquer pour renseigner"':(k==='pieceArchi'?' data-sel="pieceArchi" title="Choisir la pièce archi"':(TED.includes(k)?' data-ted="'+k+'" title="'+(k==='tache'?'Double-clic pour ouvrir l’ouvrage':'Cliquer pour modifier')+'"':'')))+'>'+cell(r,k)+'</td>').join('')+'<td><span class="pjd-open" data-rowadd="'+esc(r.id)+'" title="Ajouter un ouvrage en dessous">＋</span></td></tr>'+pjDocPanel(r.id,cs.length+2)).join(''):'<tr><td class="pjd-empty" colspan="'+(cs.length+2)+'">Aucun ouvrage pour ces filtres. <button type="button" class="pjd-lnk" data-act="reset">Effacer les filtres</button></td></tr>')
@@ -25923,7 +26090,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
  /* bureau : un clic sélectionne la ligne (Ctrl/Maj : ajoute ou retire), un double-clic ou Entrée l'ouvre */
  function pjRowSelect(tr,e){ const id=rid(tr); if(!id) return; if(e&&(e.ctrlKey||e.metaKey||e.shiftKey)){ if(SEL.has(id)) SEL.delete(id); else SEL.add(id); } else { SEL.clear(); SEL.add(id); } updSel(); }
  const pjClicLigne=e=>{ if(!dnOn()||e.target.closest('.pjd-g,button,input,select,textarea,a,th,[data-rz],.pjd-sub2,.pjd-dp')) return; const tr=e.target.closest('tr[data-id],tr[data-did]'); if(tr) pjRowSelect(tr,e); };
- function pjDocOuvrir(tr){ const id=rid(tr); if(!id) return; if(tr.querySelector('[data-dopen]')&&window.pjOpenDocContenu) window.pjOpenDocContenu(id); else if(isGed(id)){ try{ gedAnnotOpen(id,'plan'); }catch(_){} } else openDocFiche(id); }
+ function pjDocOuvrir(tr){ const id=rid(tr); if(!id) return; if(isGed(id)&&(()=>{ try{ const g=gedRows().find(x=>x.id===id), pl=g&&gedPlanOf(g); if(pl){ planEspaceOuvrir(pl.id); return true; } }catch(_){} return false; })()) return; /* document de type plan : Espace Plan sur ce plan */ if(tr.querySelector('[data-dopen]')&&window.pjOpenDocContenu) window.pjOpenDocContenu(id); else if(isGed(id)){ try{ gedAnnotOpen(id,'plan'); }catch(_){} } else openDocFiche(id); }
  function pjDocDbl(e){ if(mode!=='etude'||!dnOn()) return; if(e.target.closest('.pjd-g,button,input,select,textarea,a,th,[data-rz],.pjd-sub2,.pjd-dp,[data-dsel],[data-ded],[data-dlink],[data-dind],[data-dfile]')) return; const tr=e.target.closest('tr[data-did]'); if(tr) pjDocOuvrir(tr); }
  function pjDocKey(e){ if(e.key!=='Enter'||mode!=='etude'||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey) return; const a=document.activeElement; if(!a||a.tagName!=='TR'||!a.matches('tr[data-did]')) return; e.preventDefault(); pjDocOuvrir(a); }
  function dbClick(e){
@@ -26268,7 +26435,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
   if(!d._q){ d._q=1; d.addEventListener('input',e=>{ const i=e.target.closest('.pjd-q'); if(!i) return; FL.q=i.value; const p=i.selectionStart; dbRenderDocs(d); const n=d.querySelector('.pjd-q'); if(n){ n.focus(); try{ n.setSelectionRange(p,p); }catch(_){} } }); }
   const RBD=dnOn()?(()=>{
    const nof=!!FL.metLock;
-   const crer='<span class="pjd-clbar">'+clBtn()+'</span>'+pjRibB('data-dact="add"',RIC.doc,'Document')+pjRibMaquetteBtn();
+   const crer='<span class="pjd-clbar">'+clBtn()+'</span>'+pjRibB('data-dact="add"',RIC.doc,'Document')+pjRibMaquetteBtn()+pjRibB('data-pplan="" title="Ouvrir l’Espace Plan en plein écran"',RIC.plan,'Plan');
    const doc=pjRibB('data-dact="upd" title="Mettre à jour un document (coché, ou à choisir)"',RIC.maj,'Mettre à jour un document')+pjRibB('data-dact="props"',RIC.props,'Propriétés')+pjRatBtn('etude',RIC.rat);
    const filt=nof?'':chips.map(pjRibChip).join('')+pjRibB('data-act="filt"',RIC.filtre,'Filtre')+(chips.length?pjRibB('data-act="reset"',RIC.reset,'Réinitialiser'):'');
    const rech='<input type="search" class="pjd-q" placeholder="Rechercher dans les documents…" value="'+esc(FL.q||'')+'">';
@@ -26279,6 +26446,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
    +(FL.metLock&&pjRatBtn('etude')?('<div class="pjd-bar">'+pjRatBtn('etude')+'</div>'):'')
    +'<div class="pjd-bar">'+(FL.metLock?[]:chips).map(c=>'<button type="button" class="pjd-chip" data-chip="'+c[0]+'"><em>'+c[1]+' :</em> '+esc(c[2])+' <span data-x="'+c[0]+'" title="Retirer">✕</span></button>').join('')
    +'<input type="search" class="pjd-q" placeholder="Rechercher dans les documents…" value="'+esc(FL.q||'')+'">'+(FL.metLock?'':'<button type="button" class="pjd-lnk" data-act="filt">+ Filtre</button>'+(chips.length?'<button type="button" class="pjd-lnk" data-act="reset">Réinitialiser</button>':''))+'<span class="pjd-sp"></span><button type="button" class="pjd-lnk" data-dact="add">+ Document</button><button type="button" class="pjd-lnk" data-ifc-maquette="1" aria-label="Lire une maquette">Lire une maquette</button><button type="button" class="pjd-lnk" data-dact="upd" title="Mettre à jour un document (coché, ou à choisir)">✎ Mettre à jour un document</button><span class="pjd-clbar">'+clBtn()+'</span><button type="button" class="pjd-lnk" data-dact="props">Propriétés</button></div>'))
+   +'<div class="pjd-bar" style="padding-top:0"><button type="button" class="pjd-lnk" data-pplan="" title="Ouvrir l’Espace Plan en plein écran">Plan</button></div>'
    +selBar()+'</div><div class="pjd-scroll"><table class="pjd-t" style="width:100%;min-width:'+(cs.reduce((a,k)=>a+cw(k),0)+84+58)+'px"><colgroup><col style="width:58px">'+cs.map(k=>'<col data-col="'+k+'" style="width:'+cw(k)+'px">').join('')+'<col style="width:84px"></colgroup><thead><tr><th class="pjd-g"><input type="checkbox" class="pjd-ck" data-all="1" aria-label="Tout sélectionner"></th>'+cs.map(k=>'<th data-dsort="'+k+'" data-dcol="'+k+'" title="Appui long puis glisser pour déplacer la colonne"><span class="pjd-hl">'+DCOLS[k]+(DSORT&&DSORT.k===k?(DSORT.d>0?' ▲':' ▼'):'')+'</span><i class="pjd-rz" data-rz="'+k+'" title="Glisser pour redimensionner"></i></th>').join('')+'<th></th></tr></thead><tbody>'
    +(R.length?R.map(r=>'<tr data-did="'+esc(r.id)+'"'+(dnOn()?' tabindex="0"':'')+(SEL.has(r.id)||r._nf?' class="'+(SEL.has(r.id)?'sel ':'')+(r._nf?'nofile':'')+'"':'')+'><td class="pjd-g"><span class="pjd-h" title="Glisser pour déplacer la ligne">⋮⋮</span><input type="checkbox" class="pjd-ck" aria-label="Sélectionner la ligne"'+(SEL.has(r.id)?' checked':'')+'></td>'+cs.map(k=>'<td'+attr(k,r)+'>'+cell(r,k)+'</td>').join('')+'<td><button type="button" class="pjd-clb pjd-trait" data-dtrait="'+esc(r.id)+'" aria-label="'+esc(trl(CLB))+'" title="'+esc((window.docTrait&&window.docTrait.raisonCreerLier([r.id]))?trl(window.docTrait.raisonCreerLier([r.id])):trl(CLB))+'"'+((window.docTrait&&window.docTrait.raisonCreerLier([r.id]))?' disabled':'')+'>'+CLSP+'</button><span class="pjd-open" data-rowadd="'+esc(r.id)+'" title="Ajouter un document en dessous">＋</span><span class="pjd-open" data-ddel="1" title="Supprimer">✕</span></td></tr>'+(EXP.has(r.id)?(r._subs||[]).map(u=>'<tr class="pjd-sub2"'+(u.id?' data-sub="'+esc(u.id)+'"':'')+'><td class="pjd-g"></td>'+cs.map(k=>'<td>'+(k==='nom'?'↳ '+esc(u.vn||u.n||r.nom||''):k==='indice'?esc(u.i||''):k==='date'?esc(frDate(u.d)||''):k==='docType'?esc(r.docType||''):k==='niveau'?esc(r.niveau||''):k==='etat'?(u.st?esc(DET[visaK(u.st)]):(u.vr?'Remplacé':'')):k==='format'&&u.f?esc((/\.([A-Za-z0-9]+)$/.exec(u.f)||[])[1]||'').toUpperCase():'')+'</td>').join('')+'<td>'+(u.row?'<span class="pjd-open" data-dsubdel="'+esc(u.id)+'" title="Supprimer cet indice">✕</span>':(u.vr?'<button type="button" class="pjd-bt" '+(u.ok?'data-dver="'+esc(u.vr)+'|'+u.vi+'"':'disabled')+' aria-label="Ouvrir l\'indice '+esc(u.i||'')+'" title="'+(u.ok?'Ouvrir cet ancien indice':'Contenu de cet indice non conservé')+'">'+PJ_OPN+'</button>':''))+'</td></tr>').join(''):'')).join(''):'<tr><td class="pjd-empty" colspan="'+(cs.length+2)+'">Aucun document. Dépose un fichier ou ajoute un document.</td></tr>')
    +'</tbody></table></div></div>';
