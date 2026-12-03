@@ -6,7 +6,7 @@ const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
 (async()=>{
  const b=await chromium.launch({args:['--no-sandbox']});
  for(const [w,h] of [[1100,900],[820,1000],[390,800]]){
-  const p=await b.newPage({viewport:{width:w,height:h}}); const errs=[]; p.on('pageerror',e=>errs.push(e.message)); const tg=w+' px';
+  const p=await b.newPage({viewport:{width:w,height:h}}); const errs=[]; p.on('pageerror',e=>errs.push(e.message)); const tg=w+' px'; await p.addInitScript(()=>{ const f=()=>{ const w=document.getElementById('dwWin'); if(w&&/Bonjour/.test(w.textContent)) w.remove(); }; setInterval(f,200); });
   await p.goto(URL_); await p.waitForTimeout(1300);
   await p.evaluate(()=>{ window.PILOTAGE_PROJET={id:'P1',nom:'Résidence A',role:'admin',type:'entreprise_generale',global:true,projets:[{id:'P1',nom:'Résidence A',type:'entreprise_generale'}]}; window.PILOTAGE_RESUMES={liste:async()=>[],doc:async()=>null}; });
   await p.waitForTimeout(3000);

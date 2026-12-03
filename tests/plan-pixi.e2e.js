@@ -28,7 +28,7 @@ async function prep(p,mode){
   if(w===1920&&!th){
    /* sélection : clic sur le Salon */
    const sel=async(id)=>p.evaluate(id=>{ const v=PlanPixiApp.getView(), e=v.entities().find(x=>x.id===id); const c=e.pts.reduce((a,q)=>[a[0]+q[0]/e.pts.length,a[1]+q[1]/e.pts.length],[0,0]); const s=v.worldToScreen(c[0],c[1]); const r=v.canvas.getBoundingClientRect(); return [s[0]+r.left,s[1]+r.top]; },id);
-   const c1=await sel('pc:ZT1'); await p.mouse.click(c1[0],c1[1]); await p.waitForTimeout(500);
+   const c1=await sel('pc:ZT1'); await p.mouse.click(c1[0],c1[1]); await p.waitForTimeout(1000);
    ok(await p.evaluate(()=>planPieceSel==='ZT1'),'clic = pièce sélectionnée dans l\'application'); ok(await p.evaluate(()=>PlanPixiApp.getView().getSelection().join()==='pc:ZT1'),'le moteur garde la sélection après re-rendu');
    /* glisser = déplacer, écrit dans les données */
    const before=await p.evaluate(()=>JSON.stringify(state.zonesChantier.find(z=>z.id==='ZT1').poly.pts)); const c1b=await sel('pc:ZT1');

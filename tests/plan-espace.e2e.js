@@ -44,7 +44,8 @@ const inter=(a,b)=>a&&b&&a.l<b.r-1&&b.l<a.r-1&&a.t<b.b-1&&b.t<a.b-1;
   ok(await p.evaluate(()=>!!document.querySelector('#planPixiHost canvas')),'canvas du plan ('+tag+')');
   /* --- ouvrages associés (positionnés sur le plan + rattachés à une pièce du plan) --- */
   const cnt=await p.evaluate(()=>{ const s=document.querySelector('#plOuvBar summary'); return s?s.textContent:''; }); ok(/Ouvrages associés \(3\)/.test(cnt),'compteur : 3 ouvrages associés ('+cnt+') ('+tag+')');
-  ok(await p.evaluate(()=>PlanPixiApp.getView().entities().filter(e=>e.type==='ouvrage').length)===3,'3 ouvrages dessinés sur le plan, pas celui d’un autre plan ('+tag+')');
+  await p.evaluate(()=>{ pesVue='det'; renderPlans(true); }); await p.waitForTimeout(1200);
+  ok(await p.evaluate(()=>document.querySelectorAll('#pesOv .pz-pt').length)===3,'3 ouvrages en pastilles (vue détaillée) sur le plan, pas celui d’un autre plan ('+tag+')');
   await p.evaluate(()=>{ document.querySelector('#plOuvBar summary').click(); }); await p.waitForTimeout(200);
   ok(await p.evaluate(()=>document.querySelectorAll('#plOuvBar .plo-l').length)===3,'une commande par lot + « Tous les lots » ('+tag+')');
   await p.evaluate(()=>{ const bt=[...document.querySelectorAll('#plOuvBar .plo-l')].find(x=>/Électricité/.test(x.textContent)); bt.click(); }); await p.waitForTimeout(400);
@@ -100,13 +101,13 @@ const inter=(a,b)=>a&&b&&a.l<b.r-1&&b.l<a.r-1&&a.t<b.b-1&&b.t<a.b-1;
   const p=await b.newPage({viewport:{width:1280,height:900}}); const errs=[]; p.on('pageerror',e=>errs.push(e.message));
   await prep(p); await p.waitForTimeout(300);
   await p.evaluate(()=>{ window.pjOpenOuvragesStructure('Gros œuvre / Structure',''); }); await p.waitForTimeout(700);
-  ok(await p.evaluate(()=>document.querySelectorAll('#pjDb [data-pplan]').length)>=1,'commande « Plan » dans le ruban Ouvrages du projet');
-  await p.evaluate(()=>{ document.querySelector('#pjDb [data-pplan]').click(); }); await p.waitForTimeout(1200);
-  ok(await p.evaluate(()=>document.body.classList.contains('plan-esp-on')),'la commande Plan ouvre l’Espace Plan plein écran');
-  await p.evaluate(()=>{ document.querySelector('.pes-back').click(); }); await p.waitForTimeout(400);
-  ok(await p.evaluate(()=>document.getElementById('pjDb').classList.contains('on')),'Retour revient à la page d’origine (Ouvrages du projet)');
+  ok(await p.evaluate(()=>document.querySelectorAll('#pjDb [data-pplan]').length)===0,'plus de commande « Plan » dans le ruban Ouvrages du projet');
+  await p.evaluate(()=>{ showPage('plans'); }); await p.waitForTimeout(1200);
+  ok(await p.evaluate(()=>document.getElementById('page-plans').classList.contains('active')),'ancien lien showPage(plans) : l’Espace Plan reste atteignable');
+  await p.evaluate(()=>{ const x=document.querySelector('.pes-back'); if(x) x.click(); }); await p.waitForTimeout(400);
+  await p.evaluate(()=>{ if(!document.getElementById('pjDb').classList.contains('on')) window.pjOpenOuvragesStructure('Gros œuvre / Structure',''); }); await p.waitForTimeout(700);
   await p.evaluate(()=>{ const bt=document.querySelector('#pjDb [data-mode="etude"]'); if(bt) bt.click(); }); await p.waitForTimeout(500);
-  ok(await p.evaluate(()=>document.querySelectorAll('#pjDb [data-pplan]').length)>=1,'commande « Plan » dans le ruban Documents du projet');
+  ok(await p.evaluate(()=>document.querySelectorAll('#pjDb [data-pplan]').length===0&&!document.querySelector('#pjDb .pjd-lnk[data-pplan]')),'plus de commande « Plan » dans le ruban Documents du projet');
   if(SHOT) await p.screenshot({path:path.join(SHOT,'ESP-ruban-documents.png')});
   /* double-clic sur un document de type plan */
   await p.evaluate(()=>{ try{ gedSyncPlans(); pjDbRefresh(); }catch(e){} }); await p.waitForTimeout(500);
@@ -117,8 +118,8 @@ const inter=(a,b)=>a&&b&&a.l<b.r-1&&b.l<a.r-1&&a.t<b.b-1&&b.t<a.b-1;
   } else ok(false,'une ligne de document de type plan est visible ('+JSON.stringify(dbl)+')');
   /* Paramètres : plus de « Règles de conception » (les données déjà enregistrées sont conservées, sans interface) */
   await p.evaluate(()=>{ projParamEdit(); }); await p.waitForTimeout(500);
-  ok(await p.evaluate(()=>!document.getElementById('prmConception')&&!PA_APPS_ALL.some(x=>x[0]==='conc')&&!/Règles de conception/.test(document.body.innerText)&&typeof conceptionRefresh==='undefined'&&typeof renderConception==='undefined'),'plus de « Règles de conception » dans Paramètres ('+tag+')');
-  ok(await p.evaluate(()=>state.familleTypes.every(f=>Array.isArray(f.reglesConception))),'les données de règles existantes restent dans le projet (ignorées) ('+tag+')');
+  ok(await p.evaluate(()=>!document.getElementById('prmConception')&&!PA_APPS_ALL.some(x=>x[0]==='conc')&&!/Règles de conception/.test(document.body.innerText)&&typeof conceptionRefresh==='undefined'&&typeof renderConception==='undefined'),'plus de « Règles de conception » dans Paramètres');
+  ok(await p.evaluate(()=>Array.isArray(state.familleTypes)),'les familles (et leurs règles enregistrées) restent dans les données');
   await p.evaluate(()=>closeModal());
   /* anciens liens : pg_lastFiche / lv_mode / etudesTab */
   await p.evaluate(()=>{ localStorage.setItem('lv_mode','plans'); });

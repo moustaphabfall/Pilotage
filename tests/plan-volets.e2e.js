@@ -279,7 +279,7 @@ const SD2=SHOT;
    ok(errs.length===0,'aucune erreur de page (états) '+errs.join(' | ')); await p.close();
   }
   { const p=await b.newPage({viewport:{width:1180,height:820}}); await prep(p); let okR=false, info='';
-    for(let k=0;k<3&&!okR;k++){ await p.evaluate(k=>{ taskById('TO1').pos={planId:planSel,x:.3,y:.3,mx:4.67+k,my:3.64}; persistFlush(); },k); await p.waitForTimeout(1200); await p.reload(); await p.waitForTimeout(2500);
+    for(let k=0;k<3&&!okR;k++){ await p.evaluate(k=>{ const _t=taskById('TO1'); if(_t) _t.pos={planId:planSel,x:.3,y:.3,mx:4.67+k,my:3.64}; persistFlush(); },k); await p.waitForTimeout(1200); await p.reload(); await p.waitForTimeout(2500);
       info=await p.evaluate(()=>{ const t=window.taskById&&taskById('TO1'); return t&&t.pos?t.pos.mx:null; }); okR=info===4.67+k; }
     ok(okR,'position d’une pastille gardée après rechargement ('+info+')'); await p.close(); }
   const p=await b.newPage({viewport:{width:1180,height:820}}); const errs=[]; p.on('pageerror',e=>errs.push(e.message)); await prep(p);
