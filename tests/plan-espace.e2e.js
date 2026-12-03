@@ -115,13 +115,10 @@ const inter=(a,b)=>a&&b&&a.l<b.r-1&&b.l<a.r-1&&a.t<b.b-1&&b.t<a.b-1;
     ok(await p.evaluate(()=>document.body.classList.contains('plan-esp-on')),'double-clic sur un plan : ouvre l’Espace Plan'); ok(await p.evaluate(pl=>planSel===pl,dbl.plan),'… sur ce plan');
     await p.evaluate(()=>{ document.querySelector('.pes-back').click(); }); await p.waitForTimeout(300);
   } else ok(false,'une ligne de document de type plan est visible ('+JSON.stringify(dbl)+')');
-  /* Paramètres : Règles de conception */
-  await p.evaluate(()=>{ projParamEdit(); paOpen('conc'); }); await p.waitForTimeout(500);
-  const rc=await p.evaluate(()=>{ const w=document.getElementById('prmConception'); return w?{t:w.innerText.length,open:w.querySelectorAll('details[open]').length,fam:w.querySelectorAll('details.rc-fam').length}:null; });
-  ok(rc&&rc.fam>0&&rc.open===0,'Paramètres › Règles de conception : familles repliées par défaut ('+JSON.stringify(rc)+')');
-  const nb0=await p.evaluate(()=>(state.familleTypes.find(f=>!f.estBase&&f.id)||{}).id);
-  await p.evaluate(id=>{ const ft=state.familleTypes.find(f=>f.id===id); ft.reglesConception=ft.reglesConception||[]; ft.reglesConception.push({id:'rcx',texte:'Règle test conservée',exemple:'',date:'2026-01-01'}); conceptionRefresh(); },nb0);
-  ok(await p.evaluate(()=>{ const w=document.getElementById('prmConception'); return !!w&&/règle/.test(w.innerText); }),'les règles de conception existantes restent accessibles');
+  /* Paramètres : plus de « Règles de conception » (les données déjà enregistrées sont conservées, sans interface) */
+  await p.evaluate(()=>{ projParamEdit(); }); await p.waitForTimeout(500);
+  ok(await p.evaluate(()=>!document.getElementById('prmConception')&&!PA_APPS_ALL.some(x=>x[0]==='conc')&&!/Règles de conception/.test(document.body.innerText)&&typeof conceptionRefresh==='undefined'&&typeof renderConception==='undefined'),'plus de « Règles de conception » dans Paramètres ('+tag+')');
+  ok(await p.evaluate(()=>state.familleTypes.every(f=>Array.isArray(f.reglesConception))),'les données de règles existantes restent dans le projet (ignorées) ('+tag+')');
   await p.evaluate(()=>closeModal());
   /* anciens liens : pg_lastFiche / lv_mode / etudesTab */
   await p.evaluate(()=>{ localStorage.setItem('lv_mode','plans'); });
