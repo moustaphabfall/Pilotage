@@ -32,7 +32,7 @@ const LEC=()=>({message:'Plan de chauffage lu.',lecture:{niveaux:[{nom:'RDC',cot
  const b=await chromium.launch({args:['--no-sandbox']});
  async function neuf(w,h){
   const p=await b.newPage({viewport:{width:w,height:h||900}}); const errs=[]; p.on('pageerror',e=>errs.push(e.message));
-  await p.goto(URL_); await p.waitForTimeout(1200); await p.evaluate(SEED);
+  await p.addInitScript(()=>{ try{ localStorage.setItem('planLectureAncienne','1'); }catch(e){} }); /* ces tests vérifient l'ancienne lecture, conservée en repli explicite ; la lecture par défaut est couverte par plan-traiter.e2e.js */ await p.goto(URL_); await p.waitForTimeout(1200); await p.evaluate(SEED);
   await p.evaluate(l=>{ window.__corps=[]; window.__mode='ok'; window.__lec=l; window.dimIaCall=function(c){ window.__corps.push(JSON.parse(JSON.stringify(c))); if(window.__mode==='boom') return Promise.reject(new Error('réseau')); if(window.__mode==='ko') return Promise.resolve({resp:{ok:false},j:{error:'Limite'}}); return Promise.resolve({resp:{ok:true},j:{data:JSON.parse(JSON.stringify(window.__lec))}}); }; },LEC());
   return {p,errs};
  }

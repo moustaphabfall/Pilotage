@@ -19,28 +19,28 @@ let n=0,bad=0; const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m)
  }
  for(const [w,h,th] of [[1920,1040,''],[390,780,'sombre']]){
   const p=await b.newPage({viewport:{width:w,height:h}}); const errs=[]; p.on('pageerror',e=>errs.push(e.message)); await p.addInitScript(()=>{ try{ localStorage.setItem('planRender','vec'); }catch(e){} });
-  await p.goto('http://localhost:'+port+'/index.html'); await p.waitForTimeout(1500);
+  await p.goto('http://localhost:'+port+'/index.html'); await p.waitForTimeout(1500); await p.keyboard.press('Shift');
   if(th) await p.evaluate(t=>document.documentElement.setAttribute('data-theme',t),th);
   const tag=w+(th?'-sombre':'');
   /* 1) PDF vectoriel */
   await deposer(p,'/_vec.pdf','Plan RDC vec.pdf'); await p.waitForFunction(()=>window.PlanDepot&&PlanDepot.etat(planSel)&&PlanDepot.etat(planSel).etat!=='cours',null,{timeout:60000}); await p.waitForTimeout(1200);
-  const r=await p.evaluate(()=>{ const pl=planById(planSel); const Z=state.zonesChantier.filter(z=>z.poly&&z.poly.planId===pl.id); return {etat:PlanDepot.etat(pl.id), recale:pl.vec&&pl.vec.recale, origine:pl.vec&&pl.vec.origine, unit:pl.vec&&pl.vec.unit, nz:Z.length, statuts:[...new Set(Z.map(z=>z.validation&&z.validation.statut))], vecpts:Z.every(z=>z.poly.vec&&z.poly.vec.unit==='m'&&z.poly.vec.pts.length>=3), nseg:pl.vec&&pl.vec.nSegments, murs:pl.vec&&pl.vec.murs.length, ouv:pl.vec&&pl.vec.ouvertures.length, pack:pl.vec&&typeof pl.vec.segPack, segs:pl.vec&&pl.vec.segments, surf:Z.map(z=>Math.round(Math.abs(z.poly.vec.pts.reduce((s,q,i)=>{ const a=z.poly.vec.pts[(i+1)%z.poly.vec.pts.length]; return s+q[0]*a[1]-a[0]*q[1]; },0))/2*10)/10), noms:Z.map(z=>z.nom)}; });
+  const r=await p.evaluate(()=>{ const pl=planById(planSel); const pr=pl.vec.propositions, Z=pr.pieces, A=pts=>Math.abs(pts.reduce((s,q,i)=>{ const a=pts[(i+1)%pts.length]; return s+q[0]*a[1]-a[0]*q[1]; },0))/2; return {etat:PlanDepot.etat(pl.id), recale:pl.vec&&pl.vec.recale, origine:pl.vec&&pl.vec.origine, unit:pl.vec&&pl.vec.unit, nz:Z.length, creees:state.zonesChantier.filter(z=>z.poly&&z.poly.planId===pl.id).length, statuts:[...new Set(Z.map(z=>z.statut))], vecpts:Z.every(z=>z.pts.length>=3), nseg:pl.vec&&pl.vec.nSegments, murs:pl.vec&&pl.vec.murs.length, ouv:pl.vec&&pl.vec.ouvertures.length, pack:pl.vec&&typeof pl.vec.segPack, segs:pl.vec&&pl.vec.segments, surf:Z.map(z=>Math.round(A(z.pts)*10)/10), noms:Z.map(z=>z.nom)}; });
   ok(r.etat&&r.etat.etat==='ok','vecteur : lecture terminée ('+JSON.stringify(r.etat)+') '+tag); ok(r.recale===true&&r.origine==='pdf-vecteur'&&r.unit==='m','vecteur : plan recalé en mètres, origine pdf-vecteur ('+tag+')');
-  ok(r.nz===4&&r.statuts.join()==='a_valider','vecteur : 4 pièces proposées, toutes « à valider » ('+tag+') '+r.nz+' '+r.statuts); ok(r.vecpts,'vecteur : poly.vec en mètres sur chaque pièce'); ok(r.nseg>20&&r.murs>=5&&r.ouv>=4,'vecteur : traits, murs, ouvertures enregistrés ('+r.nseg+','+r.murs+','+r.ouv+')');
+  ok(r.nz===4&&r.statuts.join()==='a_valider'&&r.creees===0,'vecteur : 4 pièces proposées « à valider », aucune créée avant la confirmation ('+tag+') '+r.nz+' '+r.statuts+' '+r.creees); ok(r.vecpts,'vecteur : contours en mètres sur chaque proposition'); ok(r.nseg>20&&r.murs>=5&&r.ouv>=4,'vecteur : traits, murs, ouvertures enregistrés ('+r.nseg+','+r.murs+','+r.ouv+')');
   ok(r.pack==='string'&&r.segs===undefined,'les traits sont enregistrés en bloc compact (hors du JSON de l\'état)'); 
   ok(r.surf.every(s=>s>17&&s<22),'surfaces des pièces proches de la vérité terrain (environ 19,5 m²) : '+r.surf.join(','));
   ok(await p.evaluate(()=>PlanPixiApp.getView().stats().segments)>=r.nseg,'le mode Vectoriel affiche le tracé lu');
-  ok(await p.evaluate(()=>!!document.querySelector('.ppx-val')&&/Valider le niveau/.test(document.querySelector('.ppx-val').innerText)&&/Valider tout/.test(document.querySelector('.ppx-val').innerText)),'boutons Valider le niveau / Valider tout visibles');
+  ok(await p.evaluate(()=>{ const t=document.querySelector('.ppx-tree'); return !!t&&/Valider le niveau/.test(t.innerText)&&/Valider tout/.test(t.innerText); }),'boutons Valider le niveau / Valider tout visibles');
   await p.evaluate(()=>{ [...document.querySelectorAll('button')].filter(x=>/^Plus tard$/.test(x.innerText.trim())&&x.offsetParent).forEach(x=>x.click()); }); await p.waitForTimeout(500);
   if(SHOT) await p.screenshot({path:path.join(SHOT,'DEP-'+tag+'-vecteur.png')});
   /* validation du niveau */
-  await p.evaluate(()=>planVecValider('niveau')); await p.waitForTimeout(800); ok(await p.evaluate(()=>state.zonesChantier.filter(z=>z.validation&&z.validation.statut==='valide').length)===4,'Valider le niveau : les 4 pièces passent à « validé » ('+tag+')');
+  await p.evaluate(()=>planVecValider('niveau')); await p.waitForTimeout(1200); ok(await p.evaluate(()=>state.zonesChantier.filter(z=>z.validation&&z.validation.statut==='valide'&&z.poly.vec&&z.poly.vec.unit==='m').length)===4,'Valider le niveau : les 4 pièces sont créées avec poly.vec ('+tag+')');
   /* pièces non dupliquées si le plan est relu */
   ok(errs.length===0,'aucune erreur page ('+tag+') '+errs.slice(0,2).join('|'));
   if(w===1920){
    /* 2) scan 200 dpi */
    await deposer(p,'/_scan.pdf','Plan RDC scan.pdf'); await p.waitForFunction(()=>window.PlanDepot&&PlanDepot.etat(planSel)&&PlanDepot.etat(planSel).etat!=='cours',null,{timeout:120000}); await p.waitForTimeout(1200);
-   const s=await p.evaluate(()=>{ const pl=planById(planSel); const Z=state.zonesChantier.filter(z=>z.poly&&z.poly.planId===pl.id); return {etat:PlanDepot.etat(pl.id), recale:pl.vec&&pl.vec.recale, origine:pl.vec&&pl.vec.origine, nz:Z.length, conf:Z.map(z=>z.validation&&z.validation.confiance), ech:pl.vec&&pl.vec.echelle, surf:Z.map(z=>Math.round(Math.abs(z.poly.vec.pts.reduce((s,q,i)=>{ const a=z.poly.vec.pts[(i+1)%z.poly.vec.pts.length]; return s+q[0]*a[1]-a[0]*q[1]; },0))/2*10)/10)}; });
+   const s=await p.evaluate(()=>{ const pl=planById(planSel); const Z=pl.vec.propositions.pieces; return {etat:PlanDepot.etat(pl.id), recale:pl.vec&&pl.vec.recale, origine:pl.vec&&pl.vec.origine, nz:Z.length, conf:Z.map(z=>z.confiance), ech:pl.vec&&pl.vec.echelle}; });
    console.log('SCAN',JSON.stringify(s));
    ok(s.etat&&s.etat.etat==='ok'&&s.origine==='pdf-raster','scan : lu par la voie image, origine pdf-raster'); ok(s.nz===4,'scan : 4 pièces proposées ('+s.nz+')'); ok(s.conf.every(c=>c>0&&c<=0.7),'scan : confiance limitée (≤ 0,7) : '+s.conf.join(','));
    await p.evaluate(()=>{ [...document.querySelectorAll('button')].filter(x=>/^Plus tard$/.test(x.innerText.trim())&&x.offsetParent).forEach(x=>x.click()); }); await p.waitForTimeout(500);
