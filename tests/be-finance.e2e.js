@@ -19,9 +19,9 @@ const vis=p=>p.evaluate(()=>[...document.querySelectorAll('#tabMenu .tab')].filt
    for(const pg of ['plans','chantiers','travaux']){ await p.evaluate(x=>showPage(x),pg); await p.waitForTimeout(300);
     ok(await p.evaluate(()=>document.querySelector('.page.active').id==='page-dashboard'),tg+' : ancien lien '+pg+' mène au Tableau de bord'); }
   } else {
-   ok(menu.includes('plans')&&menu.includes('chantiers'),tg+' : Études et Dashboard restent en EG '+menu);
+   ok(!menu.includes('plans')&&menu.includes('chantiers'),tg+' : Études supprimé du menu, Dashboard reste en EG '+menu);
    await p.evaluate(()=>showPage('plans')); await p.waitForTimeout(300);
-   ok(await p.evaluate(()=>document.querySelector('.page.active').id==='page-plans'),tg+' : page Études atteignable en EG');
+   ok(await p.evaluate(()=>document.body.classList.contains('plan-esp-on')),tg+' : ancien lien Études ouvre l’Espace Plan en EG'); await p.evaluate(()=>planEspaceFermer());
    await p.evaluate(()=>{ state.lotsProjet=[{id:'l1',nom:'Plâtrerie',famille:'',etape:''}]; state.consultations=[{id:'CS1',titre:'Cloisons',lot:'Plâtrerie',statut:'attribuee',creeLe:'2026-11-01'}];
     finAll().push({id:'F1',type:'devis',numero:'D1',titre:'x',societe:'CERENN',montant:12000,date:'2026-11-02',consultationId:'CS1',stDevis:'retenu',lignes:[{id:'L1',libelle:'Cloison',qte:10,pu:100,montant:1000,liens:[]}],docs:window.consEng.docsInit()}); });
    await p.evaluate(()=>showPage('refac')); await p.waitForTimeout(1900);
