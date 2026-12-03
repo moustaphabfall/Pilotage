@@ -443,7 +443,24 @@
     async mark(){ const {data} = await sb.from('docs').select('data,updated_by').eq('projet_id', PJ.id).eq('path','pilotage/meta').maybeSingle(); return data ? {mark:data.data&&data.data.ts, by:data.updated_by} : null; }
   };
   const cur = ()=>store || supaStore;
-  window.PILOTAGE_BLOBS = { upload:b=>cur().blobs.upload(b), fetch:id=>cur().blobs.fetch(id) };
+  /* Gros fichiers (maquettes IFC / DWFX jusqu'à 100 Mo, documents jusqu'à 25 Mo) : découpés en morceaux dans la même table « media » (aucun changement de schéma), manifeste écrit en dernier,
+     empreinte SHA-256 vérifiée à la lecture, envoi reprenable, copie locale hors connexion (IndexedDB). Les fichiers de 3 Mo et moins et l'ancien format (une ligne par fichier) sont inchangés. */
+  const ancienBlobs = { upload:b=>cur().blobs.upload(b), fetch:id=>cur().blobs.fetch(id) };
+  let grosP = null;
+  function chargerGros(){ if(window.GrosFichiers) return Promise.resolve(); return new Promise((ok,ko)=>{ const el = document.createElement('script'); el.src = 'lib/gros-fichiers.js'; el.onload = ok; el.onerror = ()=>ko(new Error('Le module des gros fichiers n’a pas pu être chargé.')); document.head.appendChild(el); }); }
+  function gros(){ if(grosP) return grosP; grosP = chargerGros().then(()=>{
+    const G = window.GrosFichiers, cfg = (window.PILOTAGE_CONFIG && window.PILOTAGE_CONFIG.fonctions) || {};
+    const B = G.brancher({ ancien:ancienBlobs, fournisseur:(store&&store.provider)||'supabase', creerMagasin:()=> cfg.stockageSeau ? G.magasinSeau(sb, PJ.id) : G.magasinTable(sb, PJ.id), local: window.indexedDB ? G.creerLocal(window.indexedDB, 'bina-gros-'+PJ.id) : null, ui:()=>window.pgProgresEnvoi||null, info:t=>{ try{ clipToast(t); }catch(e){} } });
+    const sync = ()=>B.synchroniser().then(r=>{ if(r && r.envoyes){ try{ clipToast(r.envoyes+' fichier(s) gardé(s) sur l’appareil envoyé(s).'); }catch(e){} } }).catch(()=>{});
+    window.addEventListener('online', sync); return B; }).catch(e=>{ grosP = null; throw e; });
+    return grosP; }
+  window.PILOTAGE_BLOBS = {
+    upload: async (b, o)=>{ if(cur()!==supaStore || !b || b.size<=3*1024*1024) return ancienBlobs.upload(b); return (await gros()).upload(b, o); },
+    fetch: async (id, o)=>{ if(/^m:/.test(String(id))) return (await gros()).fetch(id, o); return ancienBlobs.fetch(id); },
+    gros: ()=>gros()
+  };
+  /* fichiers gardés sur l'appareil pendant une coupure : envoyés au retour de la connexion (le module n'est chargé que s'il y en a) */
+  setTimeout(()=>{ try{ if(window.indexedDB && indexedDB.databases) indexedDB.databases().then(L=>{ if((L||[]).some(d=>d.name==='bina-gros-'+(PJ&&PJ.id))) gros().then(B=>B.synchroniser()).catch(()=>{}); }).catch(()=>{}); }catch(e){} }, 6000);
   const db = { doc(path){ return cur().db.doc(path); } };
   window.PILOTAGE_SUPA_STORE = supaStore;
 
