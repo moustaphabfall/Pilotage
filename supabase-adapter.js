@@ -10,14 +10,14 @@
   const sb = window.supabase.createClient(cfg.url, cfg.anonKey, {auth:{persistSession:true, autoRefreshToken:true, detectSessionInUrl:true}});
   let me = null, ready = null, lastTs = null, PJ = null, store = null;
 
-  /* logo Been11 : SVG détouré (aucun fond), traits en currentColor pour rester lisible en clair et en sombre */
-  const LOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 640" class="lgo" role="img" aria-label="Been11" focusable="false"><defs><g id="pgl-bee"><ellipse cx="-8" cy="-34" rx="20" ry="30" transform="rotate(-25 -8 -34)" fill="#fff" stroke="currentColor" stroke-width="5" opacity=".95"/><ellipse cx="14" cy="-36" rx="16" ry="26" transform="rotate(15 14 -36)" fill="#fff" stroke="currentColor" stroke-width="5" opacity=".95"/><ellipse cx="0" cy="0" rx="52" ry="34" fill="#FFC400" stroke="currentColor" stroke-width="6"/><path d="M-14 -33v66M10 -33v66M-38 -22v44" stroke="currentColor" stroke-width="9" stroke-linecap="round" clip-path="url(#pgl-cl)"/><path d="M-52 0l-12 0" stroke="currentColor" stroke-width="6" stroke-linecap="round"/><circle cx="44" cy="-6" r="24" fill="#FFC400" stroke="currentColor" stroke-width="6"/><circle cx="52" cy="-10" r="4.5" fill="currentColor"/><path d="M46 2q8 7 16 0" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><path d="M40 -28q-4 -14 -14 -18M52 -28q2 -14 12 -18" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></g><clipPath id="pgl-cl"><ellipse cx="0" cy="0" rx="52" ry="34"/></clipPath></defs><g transform="translate(0 80)"><path d="M530 70V352" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><path d="M600 240V285C600 330 460 330 460 285H440C440 330 290 330 290 285H190V75" fill="none" stroke="currentColor" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/><path d="M600 240V285C600 330 460 330 460 285H440C440 330 290 330 290 285H190V75" fill="none" stroke="#FFC400" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/><g stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M140 70H545"/><path d="M195 12L140 70M195 12L545 70" stroke-width="5"/><path d="M195 12V30"/></g><rect x="132" y="70" width="26" height="20" fill="#FFC400" stroke="currentColor" stroke-width="5"/><clipPath id="pgl-cab"><rect x="170" y="30" width="50" height="38" rx="5"/></clipPath><rect x="170" y="30" width="50" height="38" rx="5" fill="#CFE6F2" stroke="currentColor" stroke-width="6"/><g clip-path="url(#pgl-cab)"><g transform="translate(193 54) scale(.27)"><use href="#pgl-bee"/><g transform="translate(44 -26)"><path d="M-28 4a28 26 0 0 1 56 0z" fill="#F2A900" stroke="currentColor" stroke-width="9" stroke-linejoin="round"/><path d="M-34 4H38" stroke="currentColor" stroke-width="11" stroke-linecap="round"/></g></g></g><rect x="170" y="30" width="50" height="38" rx="5" fill="none" stroke="currentColor" stroke-width="6"/><g transform="translate(92 278) scale(.52)"><use href="#pgl-bee"/><g transform="translate(44 -26)"><path d="M-28 4a28 26 0 0 1 56 0z" fill="#F2A900" stroke="currentColor" stroke-width="7" stroke-linejoin="round"/><path d="M-34 4H38" stroke="currentColor" stroke-width="9" stroke-linecap="round"/></g></g><g transform="translate(365 240) scale(.52)"><use href="#pgl-bee"/><g transform="translate(44 -26)"><path d="M-28 4a28 26 0 0 1 56 0z" fill="#F2A900" stroke="currentColor" stroke-width="7" stroke-linejoin="round"/><path d="M-34 4H38" stroke="currentColor" stroke-width="9" stroke-linecap="round"/></g><path d="M34 22L70 12" stroke="currentColor" stroke-width="7" stroke-linecap="round"/><rect x="62" y="-20" width="22" height="46" rx="5" fill="currentColor"/><path d="M68 -8h10M68 0h10M68 8h10" stroke="#FFC400" stroke-width="3" stroke-linecap="round"/><path d="M80 -20V-44" stroke="currentColor" stroke-width="5" stroke-linecap="round"/></g><g transform="translate(530 395)" stroke="currentColor" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"><path d="M-42 34C-42 -6 -22 -34 0 -34S42 -6 42 34Z" fill="#FFC400"/><path d="M-36 12H36M-26 -12H26" fill="none"/><path d="M-10 34a10 14 0 0 1 20 0z" fill="currentColor"/><path d="M-48 34H48" fill="none"/></g></g><text x="214" y="600" font-family="Space Grotesk,Arial,sans-serif" font-weight="700" font-size="60" letter-spacing="10" fill="currentColor">BEEN</text><path d="M486 548l34 15v30l-34 15-34-15v-30z" fill="#FFC400" stroke="currentColor" stroke-width="6" stroke-linejoin="round"/><text x="486" y="595" text-anchor="middle" font-family="Space Grotesk,Arial,sans-serif" font-weight="700" font-size="44" fill="currentColor">11</text></svg>';
+  /* logo Been11 (fichiers locaux assets/) : version foncée sur la carte claire, version crème sur la carte sombre (choix par le thème) */
+  const LOGO = '<span class="lgo" role="img" aria-label="Been11"><img class="lgo-c" src="assets/logo-been11-clair.svg" alt="" width="145" height="40"><img class="lgo-s" src="assets/logo-been11-sombre.svg" alt="" width="145" height="40"></span>';
   const T = s=>{ try{ return typeof window.dimT==='function' ? window.dimT(s) : s; }catch(e){ return s; } };
   const css = document.createElement('style');
-  css.textContent = '#pgAuth{--bg:#fff;--ink:#16232B;--soft:#56616b;--line:#b9b2a2;--gold:#F2A900;--gold2:#FFC400;--err:#B4432D;--ok:#2a7a3b;position:fixed;inset:0;z-index:99999;background:#2B2F33;display:flex;align-items:flex-start;justify-content:center;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow-y:auto;box-sizing:border-box;-webkit-overflow-scrolling:touch}';
+  css.textContent = '#pgAuth{--bg:#fff;--ink:#16232B;--soft:#56616b;--line:#b9b2a2;--gold:#F2A900;--gold2:#FFC400;--err:#B4432D;--ok:#2a7a3b;position:fixed;inset:0;z-index:99999;background:#271D11;display:flex;align-items:flex-start;justify-content:center;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow-y:auto;box-sizing:border-box;-webkit-overflow-scrolling:touch}';
   css.textContent += 'html[data-theme="sombre"] #pgAuth{--bg:#0d0d0d;--ink:#FFE9A3;--soft:#d6c88f;--line:rgba(255,196,0,.5);--err:#ff9b87;--ok:#8fd19a}';
   css.textContent += '#pgAuth form,#pgAuth .box{margin:auto;background:var(--bg);color:var(--ink);border:1.5px solid var(--gold);border-radius:22px;padding:24px 20px;width:100%;max-width:380px;box-sizing:border-box;display:flex;flex-direction:column;gap:12px}';
-  css.textContent += '#pgAuth .lgo{display:block;width:132px;max-width:60%;height:auto;margin:0 auto 4px;color:#0E0E0E;overflow:visible}html[data-theme="sombre"] #pgAuth .lgo{color:#FFE9A3}';
+  css.textContent += '#pgAuth .lgo{display:block;width:170px;max-width:70%;margin:0 auto 6px}#pgAuth .lgo img{display:block;width:100%;height:auto}#pgAuth .lgo-s{display:none!important}html[data-theme="sombre"] #pgAuth .lgo-s{display:block!important}html[data-theme="sombre"] #pgAuth .lgo-c{display:none!important}';
   css.textContent += '#pgAuth h1,#pgAuth h2{margin:0;font-size:22px;line-height:1.25;text-align:center;font-weight:700}#pgAuth p{margin:0;font-size:15px;line-height:1.45}';
   css.textContent += '#pgAuth label{display:block;font-size:14px;font-weight:600;margin:0 0 6px;color:var(--ink)}';
   css.textContent += '#pgAuth input,#pgAuth select{display:block;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:transparent;color:var(--ink);font:inherit;font-size:16px;min-height:48px;box-sizing:border-box;max-width:100%}#pgAuth input::placeholder{color:var(--soft);opacity:.8}#pgAuth select option{color:#16232B;background:#fff}';
@@ -28,8 +28,9 @@
   css.textContent += '#pgAuth .e{color:var(--err);font-size:14px;line-height:1.4;min-height:0}#pgAuth .e:empty{display:none}#pgAuth .e.ok{color:var(--ok)}#pgAuth small{color:var(--soft);font-size:13px;line-height:1.4;text-align:center}#pgAuth .alt{text-align:center;color:var(--soft);font-size:15px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:2px 4px}';
   css.textContent += '#pgAuth .pw{position:relative}#pgAuth .pw input{padding-inline-end:52px}#pgAuth .pw button.eye{position:absolute;inset-inline-end:2px;top:2px;width:44px;height:44px;min-height:44px;padding:0;border:0;background:none;color:var(--ink);border-radius:10px}';
   css.textContent += '#pgAuth .tst{align-self:center;background:#0E0E0E;color:#FFC400;font:700 11px/1 system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;padding:6px 10px;border-radius:999px}';
-  css.textContent += '@media (max-height:540px){#pgAuth .lgo{width:84px}#pgAuth form,#pgAuth .box{padding:16px;gap:10px}}';
+  css.textContent += '@media (max-height:540px){#pgAuth .lgo{width:120px}#pgAuth form,#pgAuth .box{padding:16px;gap:10px}}';
   document.head.appendChild(css);
+  try{ if(window.BeenAccueil) window.BeenAccueil.style(); }catch(e){}
 
   /* œil : afficher le mot de passe temporairement (se remasque seul après 8 s, à l'envoi et en quittant le champ) */
   function eyes(d){
@@ -57,10 +58,12 @@
     try{ const r = await fetch(cfg.url+'/auth/v1/settings', {headers:{apikey:cfg.anonKey}}); const j = await r.json(); const ext = j.external||{};
       return Object.keys(SOCIAL).filter(k=>ext[k] && (!Array.isArray(cfg.oauth) || cfg.oauth.includes(k))); }catch(e){ return []; }
   }
-  function loginUI(banner){
+  function loginUI(banner, skipHome){
     return new Promise(async res=>{
-      const social = await socialList();
-      let mode = 'in', lastEmail = '';
+      const HOMEOK = !banner && !skipHome && !!window.BeenAccueil && window.BeenAccueil.permis(), ACC = HOMEOK && window.BeenAccueil.voir();   /* page d'accueil d'abord pour un visiteur non connecté */
+      let social = []; const sp = socialList().then(r=>{ social = r; });   /* l'accueil s'affiche tout de suite ; les services de connexion se chargent en arrière-plan */
+      if(!ACC) await sp;
+      let mode = ACC ? 'home' : 'in', lastEmail = '';
       const TST = '';   /* mention d'essai retirée de la fenêtre de connexion ; la logique d'essai (autres écrans) est inchangée */
       const TY_OPTS = [['architecte','ARC (Architecte)'],['bureau_etudes','BE (Bureau d’études)'],['entreprise_generale','EG (Entreprise générale)'],['ces','CES (Corps d’état secondaire)'],['nettoyage','NET (Nettoyage industriel)']];
       const reqUI = (err, good)=>{
@@ -85,6 +88,12 @@
       };
       const draw = (err, good)=>{
         const msg = `<div class="e${good?' ok':''}" role="alert" id="pgMsg">${err||''}</div>`;
+        if(mode==='home'){
+          const d = screen(window.BeenAccueil.html()); d.classList.add('home'); d.scrollTop = 0;
+          d.querySelectorAll('[data-bh=go]').forEach(b=>b.onclick = async ()=>{ window.BeenAccueil.passe(); await Promise.race([sp, new Promise(r=>setTimeout(r,1500))]); mode = 'in'; draw(); });
+          return;
+        }
+        { const pa = document.getElementById('pgAuth'); if(pa) pa.classList.remove('home'); }
         if(mode==='req'){ reqUI(err, good); return; }
         const d = mode==='in'
           ? screen(`<form>${LOGO}<h1>${T('Connexion')}</h1>
@@ -94,7 +103,7 @@
           <button type="submit" id="pgGo">${T('Se connecter')}</button>
           <button type="button" class="lk d" id="pgFg">${T('Mot de passe oublié ?')}</button>
           <p class="alt"><span>${T('Pas encore de compte ?')}</span><button type="button" class="lk" id="pgReq">${T('Demander un accès')}</button></p>
-          <small>${T('L’accès se fait sur invitation : demandez-le à votre administrateur.')}</small></form>`)
+          <small>${T('L’accès se fait sur invitation : demandez-le à votre administrateur.')}</small>${HOMEOK?`<button type="button" class="lk d" id="pgHome">‹ ${T('Retour à l’accueil')}</button>`:''}</form>`)
           : screen(`<form>${LOGO}<h1>${T('Mot de passe oublié ?')}</h1>
           <p>${T('Saisissez votre e-mail : vous recevrez un lien pour choisir un nouveau mot de passe.')}</p>
           <div><label for="pgEm">${T('E-mail')}</label><input id="pgEm" name="email" type="email" inputmode="email" autocapitalize="none" spellcheck="false" required autocomplete="username" value="${esc(lastEmail)}" aria-describedby="pgMsg">${msg}</div>
@@ -103,6 +112,7 @@
         d.querySelectorAll('[data-oa]').forEach(b=>b.onclick = async ()=>{ const {error} = await sb.auth.signInWithOAuth({provider:b.dataset.oa, options:{redirectTo:location.origin+location.pathname, scopes:b.dataset.oa==='azure'?'email':undefined}}); if(error) draw(error.message); });
         const rq = d.querySelector('#pgReq'); if(rq) rq.onclick = ()=>{ lastEmail = (d.querySelector('input[name=email]').value||'').trim(); mode = 'req'; draw(); };
         const fg = d.querySelector('#pgFg'); if(fg) fg.onclick = ()=>{ lastEmail = (d.querySelector('input[name=email]').value||'').trim(); mode = 'fg'; draw(); };
+        const hm = d.querySelector('#pgHome'); if(hm) hm.onclick = ()=>{ window.BeenAccueil.oublie(); mode = 'home'; draw(); };
         const bk = d.querySelector('#pgBk'); if(bk) bk.onclick = ()=>{ lastEmail = (d.querySelector('input[name=email]').value||'').trim(); mode = 'in'; draw(); };
         d.querySelector('form').onsubmit = async ev=>{
           ev.preventDefault(); const f = new FormData(ev.target), email = f.get('email');
@@ -407,7 +417,7 @@
     if(session && RET && /invite|recovery/.test(RET[1])){ await passwordUI(); session = null; banner = RET[1]==='recovery' ? 'Mot de passe enregistré. Connectez-vous avec votre e-mail et ce nouveau mot de passe.' : 'Compte créé. Connectez-vous maintenant avec votre e-mail et le mot de passe que vous venez de choisir.'; }
     if(session && DV){ try{ await sb.rpc('appareil_valider', {p_dev:DV}); await sb.rpc('appareil_valider', {p_dev:DEV}); }catch(e){} try{ history.replaceState(null,'',location.pathname); }catch(e){} }   /* lien de vérification cliqué : cet appareil (et celui qui attend) sont validés */
     if(!session){ try{ const r = await sb.auth.refreshSession(); if(r&&r.data&&r.data.session) session = r.data.session; }catch(e){} if(!session){ await new Promise(r=>setTimeout(r,500)); try{ ({data:{session}} = await sb.auth.getSession()); }catch(e){} } }   /* ne pas redemander le mot de passe si le jeton a seulement expiré */
-    if(!session){ await loginUI(banner); ({data:{session}} = await sb.auth.getSession()); }
+    if(!session){ await loginUI(banner, !!(INV||RET||DV)); ({data:{session}} = await sb.auth.getSession()); }
     const pre = {p:Promise.resolve(sb.from('projets').select('id,nom,hebergement,type,types_autorises,archive').order('created_at')), m:Promise.resolve(sb.from('projet_membres').select('projet_id,role,fonctions,valide_jusqu,actif,types_autorises,fonction,lots').eq('user_id', session.user.id))};   /* lancées pendant la vérification du profil */
     await profile(session.user);
     await chooseProjet(pre);
