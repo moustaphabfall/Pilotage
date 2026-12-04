@@ -16637,7 +16637,7 @@ async function cauDocDl(id){
     setInterval(()=>{ try{ const show=!!window.PILOTAGE_PROJET&&!root&&cur<0&&resumeAt()>=0&&!(typeof noTour==='function'&&noTour()); b.classList.toggle('on',show); }catch(e){} },700); })();
   const tourOff=()=>!(window.PILOTAGE_CONFIG&&window.PILOTAGE_CONFIG.tuto);   /* visite guidée activée seulement si config.js contient tuto:true (version test) */
   if(tourOff()){ const c=document.createElement('style'); c.textContent='#pvTuto,#pjTutoResume{display:none!important}'; document.head.appendChild(c); }
-  const noTour=()=>{ try{ return tourOff()||(typeof window.pilotageType==='function'&&window.pilotageType()==='nettoyage'); }catch(e){ return false; } };   /* la visite guidée décrit l'espace chantier : elle ne se lance pas dans l'espace Nettoyage */
+  const noTour=()=>{ try{ return tourOff()||(typeof window.pilotageType==='function'&&['nettoyage','logistique'].includes(window.pilotageType())); }catch(e){ return false; } };   /* la visite guidée décrit l'espace chantier : elle ne se lance pas dans l'espace Nettoyage */
   const noTourMsg=()=>{ if(tourOff()) return; stop(false); root=document.createElement('div'); root.id='pjTuto'; document.body.appendChild(root); root.innerHTML='<div class="tt-p" style="inset:0"></div><div class="tt-card" style="top:50%;transform:translate(-50%,-50%)"><div class="tt-app">Been11</div><h3>Visite guidée</h3><p>La visite guidée n’est pas encore disponible pour l’espace Nettoyage.</p><div class="tt-row"><button type="button" class="tt-go" data-k="ok">Compris</button></div></div>'; root.querySelector('[data-k=ok]').onclick=()=>stop(false); };
   window.pjTutoAsk=function(){ if(noTour()){ noTourMsg(); return; } stop(false); if(!root){ root=document.createElement('div'); root.id='pjTuto'; document.body.appendChild(root); }
     root.innerHTML='<div class="tt-p" style="inset:0"></div><div class="tt-card" style="top:50%;transform:translate(-50%,-50%)"><div class="tt-app">Been11</div><h3>Veux-tu lancer le tutoriel ?</h3><p>Une visite guidée : à chaque étape, tout est grisé sauf l’élément à utiliser.</p><div class="tt-row"><button type="button" class="tt-sk" data-k="later">Plus tard</button><button type="button" class="tt-go" data-k="yes">Oui</button></div></div>';
@@ -19195,13 +19195,14 @@ document.addEventListener('click',ev=>{ const b=ev.target.closest&&ev.target.clo
 /* ===== Projet : accès, rôles, fonctionnalités, paiement mensuel ===== */
 (function(){
   /* Type d'espace : détermine la configuration des vues. null = toutes les vues actuelles ; à affiner type par type. */
-  const PG_TYPES={architecte:'Architecte', bureau_etudes:'Bureau d’études', entreprise_generale:'Entreprise générale', ces:'Corps d’état secondaire', nettoyage:'Nettoyage industriel'};
-  const PG_ACR={architecte:'ARC', bureau_etudes:'BE', entreprise_generale:'EG', ces:'CES', nettoyage:'NET'};
-  const PG_LEG={gros_oeuvre:'ces', second_oeuvre:'ces'};   /* anciens noms */
+  const PG_TYPES={architecte:'Architecte', bureau_etudes:'Bureau d’études', entreprise_generale:'Entreprise générale', ces:'Corps d’état secondaire', nettoyage:'Nettoyage industriel', logistique:'Logistique'};
+  const PG_ACR={architecte:'ARC', bureau_etudes:'BE', entreprise_generale:'EG', ces:'CES', nettoyage:'NET', logistique:'LOG'};
+  const PG_LEG={gros_oeuvre:'ces', second_oeuvre:'ces', materiel:'logistique'};   /* anciens noms */
   window.PG_ACR=PG_ACR; window.pgTypeKey=k=>PG_LEG[k]||(PG_TYPES[k]?k:'entreprise_generale');
   window.PG_TYPES=PG_TYPES;
   const PG_FONCTIONS={
     nettoyage:['Chef d’équipe','Responsable opérationnel','Compagnon'],
+    logistique:['Responsable logistique','Chef de parc','Mécanicien','Chauffeur','Magasinier'],
     entreprise_generale:['Directeur','Responsable travaux principal','Conducteur de travaux','Chef de chantier','Chef d’équipe','Compagnon'],
     ces:['Directeur','Chargé d’affaires','Conducteur de travaux','Chef de chantier','Chef d’équipe','Compagnon'],
     bureau_etudes:['Directeur','Chargé d’affaires','Stagiaire ou apprenti','Élève stagiaire']
@@ -19212,7 +19213,7 @@ document.addEventListener('click',ev=>{ const b=ev.target.closest&&ev.target.clo
   window.PG_METIERS=PG_METIERS;
   window.pilotageMetier=function(){ const p=window.PILOTAGE_PROJET; if(!p) return ''; if(p.metier) return p.metier; try{ return localStorage.getItem('pg_metier_'+p.id)||''; }catch(e){ return ''; } };
   window.pilotageType=function(){ const p=window.PILOTAGE_PROJET; return pgTypeKey((p&&p.type) || (typeof state!=='undefined'&&state&&state.projet&&state.projet.type) || 'entreprise_generale'); };
-  window.pilotageModuleName=function(){ return pilotageType()==='nettoyage' ? 'Pilotage Nettoyage' : 'Been11'; };
+  window.pilotageModuleName=function(){ const t=pilotageType(); return t==='nettoyage' ? 'Pilotage Nettoyage' : t==='logistique' ? 'Pilotage Logistique' : 'Been11'; };
   /* Espace de type BE : masque les boutons de vue/filtre/plan de la base Travaux (pjViewBtn/pjFiltBtn/pjPlanBtn/pjBackBtn), inutiles dans ce type d'espace */
   (function(){
    function applyBeNoPj(){ try{ document.body.classList.toggle('be-no-pj', window.pilotageType()==='bureau_etudes'); }catch(_){} }
@@ -23027,6 +23028,52 @@ textarea.dvlIn{min-height:64px;resize:vertical}
 })();
 </script>
 
+<script>
+/* ===================== Espace « Logistique » : suivi du matériel (parc machines, carte des chantiers, remontées, interventions, plannings, coûts) =====================
+   Affiché uniquement pour un espace de type « logistique ». L'outil est dans logistique/materiel.html (même origine), ouvert en plein espace dans un cadre.
+   Il reçoit le nom et l'identifiant de l'espace (?ws=…&nom=…) ; le paramètre c=#rrggbb est prêt pour l'habillage aux couleurs du logo de l'entreprise.
+   Données : gardées par espace dans le navigateur (version de test), en attendant leur passage dans la base. */
+(function(){
+  let done=false;
+  const PAGE='log-materiel';
+  function fit(){ const f=document.getElementById('logFrame'); if(!f) return; const t=Math.max(0,f.getBoundingClientRect().top); f.style.height=Math.max(420,(window.innerHeight||800)-t-6)+'px'; }
+  function mount(){
+    const pg=document.getElementById('page-'+PAGE); if(!pg) return;
+    if(!pg.querySelector('#logFrame')){
+      const p=window.PILOTAGE_PROJET||{}, loc=(window.state&&state.projet)||{};
+      const q=new URLSearchParams({ws:String(p.id||loc.id||'local'), nom:String(p.nom||loc.nom||'Logistique')});
+      const f=document.createElement('iframe'); f.id='logFrame'; f.title='Suivi du matériel'; f.src='logistique/materiel.html?'+q.toString();
+      pg.appendChild(f);
+    }
+    setTimeout(fit,0);
+  }
+  function setup(){
+    if(done) return; done=true;
+    document.body.classList.add('log-mode');
+    const st=document.createElement('style'); st.textContent=`
+    body.log-mode .tab[data-page="dashboard"],body.log-mode .tab[data-page="chantiers"],body.log-mode .tab[data-page="interloc"],body.log-mode .tab[data-page="travaux"],body.log-mode .tab[data-page="planif"],body.log-mode .tab[data-page="plans"],body.log-mode .tab[data-page="refac"],body.log-mode .tab[data-page="rex"],body.log-mode .tab[onclick*="projParamEdit"]{display:none !important}
+    body.log-mode .gs-wrap,body.log-mode #chOpenBtn,body.log-mode .date-etat,body.log-mode #tvWrap{display:none !important}
+    #page-log-materiel{padding:0 !important}
+    #logFrame{display:block;width:100%;height:80vh;border:0;border-radius:10px;background:#fff}`;
+    document.head.appendChild(st);
+    const projet=document.querySelector('.tab[data-page="projet"]'), menu=document.getElementById('tabMenu'), ref=document.getElementById('page-dashboard');
+    if(!document.getElementById('page-'+PAGE)&&ref){ const pg=document.createElement('div'); pg.className='page'; pg.id='page-'+PAGE; ref.parentNode.insertBefore(pg,ref); }
+    if(menu&&!document.querySelector('.tab[data-page="'+PAGE+'"]')){ const b=document.createElement('button'); b.className='tab'; b.dataset.page=PAGE; b.textContent='🚜 Matériel'; b.setAttribute('onclick',"showPage('"+PAGE+"')"); if(projet&&projet.parentNode===menu) menu.insertBefore(b,projet.nextSibling); else menu.insertBefore(b,menu.firstChild); }
+    try{ if(window.PG_FEATS){ window.PG_FEATS.length=0; window.PG_FEATS.push({k:PAGE,l:'🚜 Matériel',subs:[]}); } }catch(e){}
+    const o=window.showPage; window.showPage=function(p){ o(p); if(p===PAGE) mount(); };
+    window.addEventListener('resize',fit);
+    const cur=document.querySelector('.page.active');
+    if(!cur||!/^page-(log-|projet)/.test(cur.id)) showPage(PAGE); else if(cur.id==='page-'+PAGE) mount();
+  }
+  let tries=0; (function wait(){
+    const p=window.PILOTAGE_PROJET;
+    if(p){ if(['logistique','materiel'].includes(p.type||'')) setup(); return; }
+    if(!window.PILOTAGE_CONFIG && !window.PILOTAGE_ADM){ if(tries>=6){ if(window.pilotageType&&pilotageType()==='logistique') setup(); return; } }
+    if(++tries<300) setTimeout(wait,500);
+  })();
+})();
+</script>
+
 <style id="rtPenCss">
 /* ===== Plan plein écran « tableau blanc » : un seul crayon rond (comme Miro), menu contextuel transparent en bas ===== */
 #rtFsBtn{display:none !important}
@@ -25573,6 +25620,7 @@ nav.tab-menu button.tab.active{background:rgba(255,196,0,.12) !important; color:
 #pjBar .pj-tg[data-t=entreprise_generale]{background:#FFC400}
 #pjBar .pj-tg[data-t=ces]{background:#FFA45C}
 #pjBar .pj-tg[data-t=nettoyage]{background:#7FDDA0}
+#pjBar .pj-tg[data-t=logistique]{background:#7FD3DD}
 #pjBar .pj-ch{transition:transform .25s ease}
 #pjBar .pj-it.shut .pj-ch{transform:rotate(-90deg)}
 #pjBar .pj-n{display:block; width:100%; min-height:0; height:auto; text-align:left; padding:4px 9px; border:1px solid transparent; border-radius:8px; background:transparent; color:#FFE27A; font:500 13px/1.2 var(--font-ui),system-ui,sans-serif; cursor:pointer; margin:0; box-shadow:none}
@@ -25585,10 +25633,10 @@ nav.tab-menu button.tab,#pjBar .pj-it,#pjBar .pj-n{border-radius:7px !important}
 (function(){
  const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  let last='';
- const TG={architecte:['Archi','Architecte'],bureau_etudes:['Études','Bureau d’études'],entreprise_generale:['Entreprise','Entreprise générale'],ces:['CES','Corps d’état secondaire'],nettoyage:['Nettoyage','Nettoyage industriel']};
+ const TG={architecte:['Archi','Architecte'],bureau_etudes:['Études','Bureau d’études'],entreprise_generale:['Entreprise','Entreprise générale'],ces:['CES','Corps d’état secondaire'],nettoyage:['Nettoyage','Nettoyage industriel'],logistique:['Logistique','Logistique']};
  const tag=x=>{ let k=x&&x.type; try{ k=window.pgTypeKey?window.pgTypeKey(k):k; }catch(_){} const kk=TG[k]?k:'entreprise_generale', t=TG[kk]; const ab=window.pgLotAbbr||(c=>c); const lots=((x&&x.mlots)||[]).map(ab); let txt;
    if(kk==='entreprise_generale') txt=['EG'].concat(lots).join(', ');
-   else if(kk==='nettoyage') txt='Net.';
+   else if(kk==='nettoyage') txt='Net.'; else if(kk==='logistique') txt='Log.';
    else txt=lots.length?lots.join(', '):(kk==='architecte'?'Archi':kk==='bureau_etudes'?'BE':'CES');
    return '<span class="pj-tg" data-t="'+esc(kk)+'" title="'+esc(t[1]+(lots.length?' · '+lots.join(', '):''))+'">'+esc(txt)+'</span>'; };
  const shut=()=>{ try{ return JSON.parse(localStorage.getItem('pj_shut')||'{}')||{}; }catch(_){ return {}; } };
@@ -28040,7 +28088,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
 
 /* ===== Mode test : étiquette TEST, bouton Évaluation, demandes d'accès et comptes d'essai (administrateur général) ===== */
 (function(){
-  const VER='v584';
+  const VER='v585';
   window.PILOTAGE_VER=VER;
   const E=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const P=()=>window.PILOTAGE_PROJET||{}, glob=()=>!!P().global, ACC=b=>window.PILOTAGE_ACC?window.PILOTAGE_ACC(b):Promise.reject(new Error('Hors connexion'));
@@ -28335,9 +28383,9 @@ body.be-no-pj #pjViewBtn,body.be-no-pj #pjFiltBtn,body.be-no-pj #pjPlanBtn,body.
    const r0=window.renderAll; if(typeof r0==='function'){ window.renderAll=function(){ const x=r0.apply(this,arguments); if(document.getElementById('page-mat')&&document.getElementById('page-mat').classList.contains('active')) render(); return x; }; }
    const cur=document.querySelector('.page.active'); if(!cur||cur.id!=='page-mat'&&!/^page-projet/.test(cur.id)) showPage('mat'); }
  /* enregistrement du type dans les listes existantes (changement de type, autorisations par utilisateur) */
- try{ window.PG_TYPES.materiel='Gestion du matériel'; window.PG_ACR.materiel='MAT'; if(window.PG_FONCTIONS) window.PG_FONCTIONS.materiel=['Responsable matériel','Chef de parc','Mécanicien','Conducteur d’engin']; }catch(e){}
+ /* v585 : l'espace « Gestion du matériel » (MAT) est remplacé par l'espace Logistique (LOG) : le type n'est plus proposé et un ancien espace « materiel » s'ouvre en Logistique. Les données state.materiel sont conservées. */
  try{ const pn=window.pilotageModuleName; window.pilotageModuleName=function(){ return (window.pilotageType&&pilotageType()==='materiel')?'Gestion du matériel':pn.apply(this,arguments); }; }catch(e){}
- let tries=0; (function wait(){ const p=window.PILOTAGE_PROJET; if(p){ if((p.type||'')==='materiel') setup(); return; } if(!window.PILOTAGE_CONFIG&&!window.PILOTAGE_ADM&&tries>=6){ if(window.pilotageType&&pilotageType()==='materiel') setup(); return; } if(++tries<300) setTimeout(wait,500); })();
+ let tries=0; (function wait(){ const p=window.PILOTAGE_PROJET; if(p){ return; } if(!window.PILOTAGE_CONFIG&&!window.PILOTAGE_ADM&&tries>=6){ return; } if(++tries<300) setTimeout(wait,500); })();
  window.matRender=render;
 })();
 </script>
