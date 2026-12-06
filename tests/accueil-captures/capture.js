@@ -21,9 +21,7 @@ async function planning(p,f){
   await att(p,1000);
   await p.evaluate(()=>{ ['gz:ZD1','gz:ZD3','gz:ZD4','gz:ZD5','gz:ZD6','gz:ZD7'].forEach(k=>{ try{ pjGanttToggle(k); }catch(e){} }); const b=[...document.querySelectorAll('button')].find(x=>/Replier le volet latéral/.test(x.title||x.getAttribute('aria-label')||x.textContent)); if(b) b.click(); });
   await att(p,1200);
-  for(let i=0;i<9;i++){ await p.evaluate(()=>window.pjGanttZoom(-1)); await att(p,150); }
-  await att(p,600);
-  await p.evaluate(()=>{ const cw=document.getElementById('pjgtChartwrap'); const bar=cw.querySelector('.pjgt-bar[data-id="T-025"]'); const l=parseFloat(bar.style.left)||0; cw.scrollLeft=Math.max(0,l-40); });
+  await p.getByText('Ajuster au projet').first().click(); await att(p,1500);
   await att(p,600); await p.screenshot({path:path.join(OUT,f)});
 }
 async function espace(p,f){
@@ -35,7 +33,10 @@ async function espace(p,f){
 async function fiche(p,f){
   await p.evaluate(()=>showPage('plans')); await att(p,1500);
   await p.evaluate(()=>{ const t=state.tasks.find(x=>x.quoi==='Voile béton armé – local technique'); window.ficheOuvrir(t.id,{espace:'EG'}); }); await att(p,2500);
-  await p.screenshot({path:path.join(OUT,f),clip:{x:16,y:128,width:1408,height:880}});
+  await p.screenshot({path:path.join(OUT,f),clip:{x:16,y:172,width:1408,height:408}});
+  /* deuxième partie : la section Devis de la même fiche, assemblée sous la première par optimiser.py */
+  const T=await p.evaluate(()=>{ const mb=document.getElementById('modalBody'); const h=[...mb.querySelectorAll('h4')].find(x=>/Devis/.test(x.textContent)); mb.scrollTop+=h.getBoundingClientRect().top-120; return h.getBoundingClientRect().top; }); await att(p,600);
+  await p.screenshot({path:path.join(OUT,f.replace('.png','-b.png')),clip:{x:16,y:Math.max(40,T-10),width:1408,height:176}});
 }
 async function accepter(p){ for(let i=0;i<8;i++){ const l=p.getByText("J'accepte",{exact:true}).first(); if(await l.count()&&await l.isVisible().catch(()=>false)){ await l.click(); await att(p,1200); } else break; } }
 async function bureau(p,f,vue){
