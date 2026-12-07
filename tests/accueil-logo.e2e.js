@@ -49,8 +49,8 @@ const EXT=new Set(['cdn.jsdelivr.net','fonts.googleapis.com','fonts.gstatic.com'
     const imgs=[...document.querySelectorAll('#pgAuth .bh-top img')].filter(vis);
     return {h1:[...document.querySelectorAll('#pgAuth h1')].map(e=>e.textContent), nh1:document.querySelectorAll('#pgAuth h1').length, h2:document.querySelectorAll('#pgAuth h2').length, h3:document.querySelectorAll('#pgAuth .bh-grid h3').length, txt:bh.innerText, btns, imgs:imgs.length, imgOk:imgs.every(i=>i.naturalWidth>0), lang:bh.getAttribute('lang'), bg:getComputedStyle(bh).backgroundColor, ink:getComputedStyle(bh).color, sw:document.getElementById('pgAuth').scrollWidth, cw:document.getElementById('pgAuth').clientWidth, font:getComputedStyle(bh).fontFamily, title:document.title}; });
    ok(!!v,tg+' : l\'accueil s\'affiche pour un visiteur non connecté'); if(!v){ await c.close(); continue; }
-   ok(v.nh1===1&&/l.outil de centralisation de données pour bureaux d.études, entreprises générales et entreprises qui gravitent autour de la construction/.test(v.h1[0]),tg+' : accroche en titre principal');
-   ok(v.h2>=2&&v.h3===6,tg+' : titres hiérarchisés, 6 blocs bénéfices ('+v.h3+')');
+   ok(v.nh1===1&&/Chaque métier du chantier a son espace/.test(v.h1[0]),tg+' : accroche en titre principal');
+   ok(v.h2>=2&&v.h3===3,tg+' : titres hiérarchisés, 3 pages de la bibliothèque ('+v.h3+')');
    ok(/Demander une démo gratuite/.test(v.txt)&&/Essai gratuit d.un mois/.test(v.txt)&&/Se connecter/.test(v.txt),tg+' : bouton de démo, mention d\'essai, lien de connexion');
    ok(!/\bTEST\b/.test(v.txt)&&v.title==='Been11',tg+' : aucun « TEST », titre « Been11 »');
    ok(v.btns.every(x=>x[1]>=44&&x[2]>=44),tg+' : zones tactiles >= 44 px '+JSON.stringify(v.btns.filter(x=>x[1]<44||x[2]<44)));
