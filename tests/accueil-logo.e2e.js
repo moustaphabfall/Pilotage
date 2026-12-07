@@ -8,12 +8,12 @@ function png(f){ const b=fs.readFileSync(path.join(ROOT,f)); return {w:b.readUIn
 
 /* ---------- 1. fichiers : icônes, manifeste, balises, cache hors ligne ---------- */
 const man=JSON.parse(R('manifest.webmanifest')), ix=R('index.html'), sw=R('sw.js');
-ok(man.theme_color==='#271D11'&&man.background_color==='#271D11','manifeste : couleurs de la charte');
+ok(man.theme_color==='#271D11'&&man.background_color==='#271D11','manifeste : couleurs des icônes (inchangées)');
 for(const ic of man.icons){ const f=ic.src; ok(fs.existsSync(path.join(ROOT,f)),'icône existante '+f); const p=png(f); ok(ic.sizes===p.w+'x'+p.h,'taille annoncée = taille réelle '+f+' ('+p.w+'x'+p.h+')'); ok(p.ct===2,'icône sans transparence '+f); }
 ok(man.icons.some(i=>i.sizes==='192x192'&&i.purpose==='any')&&man.icons.some(i=>i.sizes==='512x512'&&i.purpose==='any')&&man.icons.some(i=>i.sizes==='512x512'&&i.purpose==='maskable'),'manifeste : 192, 512 et 512 maskable');
 { const p=png('icons/apple-touch-icon.png'); ok(p.w===180&&p.h===180&&p.ct===2,'apple-touch-icon 180 sans transparence'); const f=png('icons/favicon-32.png'); ok(f.w===32&&f.h===32,'favicon PNG 32'); }
 { const b=fs.readFileSync(path.join(ROOT,'icons/favicon.ico')); const cnt=b.readUInt16LE(4); const sz=[]; for(let i=0;i<cnt;i++) sz.push(b[6+i*16]||256); ok(['16','32','48'].every(x=>sz.map(String).includes(x)),'favicon.ico contient 16, 32 et 48 ('+sz+')'); }
-ok(/<link rel="icon" type="image\/svg\+xml" href="icons\/favicon\.svg/.test(ix)&&/rel="apple-touch-icon"[^>]*apple-touch-icon\.png/.test(ix)&&/<meta name="theme-color" content="#271D11">/.test(ix),'index.html : balises icône, apple-touch-icon, theme-color');
+ok(/<link rel="icon" type="image\/svg\+xml" href="icons\/favicon\.svg/.test(ix)&&/rel="apple-touch-icon"[^>]*apple-touch-icon\.png/.test(ix)&&/<meta name="theme-color" content="#0E0E0E">/.test(ix),'index.html : balises icône, apple-touch-icon, theme-color');
 ok(!/theme-color" content="#2B2F33"/.test(ix),'ancienne couleur de thème retirée');
 ok(/<title>Been11<\/title>/.test(ix),'titre « Been11 »');
 const shell=(sw.match(/const SHELL = \[([^\]]*)\]/)||[])[1]||'', libs=(sw.match(/const LIBS = \[([^\]]*)\]/)||[])[1]||'';
@@ -57,7 +57,7 @@ const EXT=new Set(['cdn.jsdelivr.net','fonts.googleapis.com','fonts.gstatic.com'
    ok(v.imgs===1&&v.imgOk,tg+' : un seul logo visible, chargé');
    ok(v.sw<=v.cw,tg+' : aucun défilement horizontal ('+v.sw+'/'+v.cw+')');
    ok(v.lang==='fr'&&/Baloo/.test(v.font),tg+' : langue et police de la charte');
-   ok(mode==='sombre'?v.bg==='rgb(39, 29, 17)':v.bg==='rgb(253, 235, 184)',tg+' : fond de la charte ('+v.bg+')');
+   ok(mode==='sombre'?v.bg==='rgb(14, 14, 14)':v.bg==='rgb(255, 255, 255)',tg+' : fond noir en sombre, blanc en clair ('+v.bg+')');
    if(mode==='clair'&&w===390){ /* clair : logo foncé */ const src=await p.evaluate(()=>{ const i=[...document.querySelectorAll('#pgAuth .bh-top img')].find(e=>e.getBoundingClientRect().width>0); return i.getAttribute('src'); }); ok(/clair/.test(src),tg+' : logo foncé sur fond clair'); }
    if(mode==='sombre'&&w===390){ const src=await p.evaluate(()=>{ const i=[...document.querySelectorAll('#pgAuth .bh-top img')].find(e=>e.getBoundingClientRect().width>0); return i.getAttribute('src'); }); ok(/sombre/.test(src),tg+' : logo crème sur fond sombre'); }
    if(w===390&&mode==='sombre'){
