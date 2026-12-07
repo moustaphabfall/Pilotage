@@ -49,15 +49,15 @@ const EXT=new Set(['cdn.jsdelivr.net','fonts.googleapis.com','fonts.gstatic.com'
     const imgs=[...document.querySelectorAll('#pgAuth .bh-top img')].filter(vis);
     return {h1:[...document.querySelectorAll('#pgAuth h1')].map(e=>e.textContent), nh1:document.querySelectorAll('#pgAuth h1').length, h2:document.querySelectorAll('#pgAuth h2').length, h3:document.querySelectorAll('#pgAuth .bh-grid h3').length, txt:bh.innerText, btns, imgs:imgs.length, imgOk:imgs.every(i=>i.naturalWidth>0), lang:bh.getAttribute('lang'), bg:getComputedStyle(bh).backgroundColor, ink:getComputedStyle(bh).color, sw:document.getElementById('pgAuth').scrollWidth, cw:document.getElementById('pgAuth').clientWidth, font:getComputedStyle(bh).fontFamily, title:document.title}; });
    ok(!!v,tg+' : l\'accueil s\'affiche pour un visiteur non connecté'); if(!v){ await c.close(); continue; }
-   ok(v.nh1===1&&/l.outil de centralisation de données pour bureaux d.études, entreprises générales et entreprises qui gravitent autour de la construction/.test(v.h1[0]),tg+' : accroche en titre principal');
-   ok(v.h2>=2&&v.h3===6,tg+' : titres hiérarchisés, 6 blocs bénéfices ('+v.h3+')');
+   ok(v.nh1===1&&/Chaque métier du chantier a son espace/.test(v.h1[0]),tg+' : accroche en titre principal');
+   ok(v.h2>=2&&v.h3===3,tg+' : titres hiérarchisés, 3 pages de la bibliothèque ('+v.h3+')');
    ok(/Demander une démo gratuite/.test(v.txt)&&/Essai gratuit d.un mois/.test(v.txt)&&/Se connecter/.test(v.txt),tg+' : bouton de démo, mention d\'essai, lien de connexion');
    ok(!/\bTEST\b/.test(v.txt)&&v.title==='Been11',tg+' : aucun « TEST », titre « Been11 »');
    ok(v.btns.every(x=>x[1]>=44&&x[2]>=44),tg+' : zones tactiles >= 44 px '+JSON.stringify(v.btns.filter(x=>x[1]<44||x[2]<44)));
    ok(v.imgs===1&&v.imgOk,tg+' : un seul logo visible, chargé');
    ok(v.sw<=v.cw,tg+' : aucun défilement horizontal ('+v.sw+'/'+v.cw+')');
    ok(v.lang==='fr'&&/Baloo/.test(v.font),tg+' : langue et police de la charte');
-   ok(mode==='sombre'?v.bg==='rgb(39, 29, 17)':v.bg==='rgb(253, 235, 184)',tg+' : fond de la charte ('+v.bg+')');
+   ok(mode==='sombre'?v.bg==='rgb(14, 14, 14)':v.bg==='rgb(255, 255, 255)',tg+' : fond de la charte ('+v.bg+')');
    if(mode==='clair'&&w===390){ /* clair : logo foncé */ const src=await p.evaluate(()=>{ const i=[...document.querySelectorAll('#pgAuth .bh-top img')].find(e=>e.getBoundingClientRect().width>0); return i.getAttribute('src'); }); ok(/clair/.test(src),tg+' : logo foncé sur fond clair'); }
    if(mode==='sombre'&&w===390){ const src=await p.evaluate(()=>{ const i=[...document.querySelectorAll('#pgAuth .bh-top img')].find(e=>e.getBoundingClientRect().width>0); return i.getAttribute('src'); }); ok(/sombre/.test(src),tg+' : logo crème sur fond sombre'); }
    if(w===390&&mode==='sombre'){
