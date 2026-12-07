@@ -502,8 +502,11 @@
 
   /* Collaboration : si un autre utilisateur a enregistré et que je n'ai rien en attente, je recharge pour récupérer ses modifications. */
   function startWatch(){
-    if(store){ const chk = async ()=>{ try{ const m = await store.mark(); if(!m) return; if(lastTs===null){ lastTs = m.mark; return; } if(m.mark!==lastTs){ lastTs = m.mark; if(m.by!==store.userId){ let dirty = false; try{ dirty = localStorage.getItem('pilotage_dirty')==='1'; }catch(e){} if(!dirty && document.visibilityState==='visible') location.reload(); } } }catch(e){} }; chk(); setInterval(chk, 20000); return; }
+    if(store){ let t0=0; const chk = async ()=>{ if(document.visibilityState!=='visible' || Date.now()-t0<8000) return; t0=Date.now(); try{ const m = await store.mark(); if(!m) return; if(lastTs===null){ lastTs = m.mark; return; } if(m.mark!==lastTs){ lastTs = m.mark; if(m.by!==store.userId){ let dirty = false; try{ dirty = localStorage.getItem('pilotage_dirty')==='1'; }catch(e){} if(!dirty && document.visibilityState==='visible') location.reload(); } } }catch(e){} }; chk(); setInterval(chk, 30000); document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible') setTimeout(chk, 1500); }); return; }
+    /* veille de collaboration : seulement dans l'onglet visible, jamais plus d'une lecture toutes les 8 s (un onglet en arrière-plan ne lit rien) */
+    let t1 = 0;
     const check = async ()=>{
+      if(document.visibilityState!=='visible' || Date.now()-t1<8000) return; t1 = Date.now();
       try{
         const {data} = await sb.from('docs').select('data,updated_by').eq('projet_id', PJ.id).eq('path','pilotage/meta').maybeSingle(); if(!data) return;
         const ts = data.data && data.data.ts;
@@ -511,7 +514,7 @@
         if(ts && ts!==lastTs){ lastTs = ts; if(data.updated_by!==me.id){ let dirty = false; try{ dirty = localStorage.getItem('pilotage_dirty')==='1'; }catch(e){} if(!dirty && document.visibilityState==='visible') location.reload(); } }
       }catch(e){}
     };
-    check(); setInterval(check, 20000);
+    check(); setInterval(check, 30000); document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible') setTimeout(check, 1500); });
     sb.channel('pg-meta').on('postgres_changes', {event:'*', schema:'public', table:'docs', filter:'path=eq.pilotage/meta'}, check).subscribe();
   }
 
