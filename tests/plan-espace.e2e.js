@@ -76,9 +76,9 @@ const inter=(a,b)=>a&&b&&a.l<b.r-1&&b.l<a.r-1&&a.t<b.b-1&&b.t<a.b-1;
   ok(await p.evaluate(()=>/Plan affiché sans lecture automatique/.test(document.getElementById('ppxNote').textContent)&&!!document.querySelector('#planPixiHost canvas')),'plan non lu : affiché avec le message court ('+tag+')');
   ok(await p.evaluate(()=>[...document.querySelectorAll('#page-plans button')].some(x=>/Relire le plan/.test(x.textContent))),'plan non lu : « Relire le plan » proposé ('+tag+')');
   if(SHOT && (w===390||w===1180)) await p.screenshot({path:path.join(SHOT,'ESP-plan-non-lu-'+tag+'.png')});
-  /* lecture automatique tentée puis en échec (aucune source PDF exploitable) : le plan reste listé et ouvrable */
+  /* la lecture automatique n'existe plus : le plan reste simplement affiché, listé et ouvrable */
   await p.evaluate(async()=>{ const q=state.plans.find(x=>x.nom==='Plan scan non lu'); window.__tr=await planTraiter(q.id,{}); renderPlans(); }); await p.waitForTimeout(1200);
-  ok(await p.evaluate(()=>window.__tr&&window.__tr.ok===false),'lecture automatique en échec ('+tag+')');
+  ok(await p.evaluate(()=>window.__tr&&window.__tr.nPieces===0&&window.__tr.nOuvrages===0&&!state.zonesChantier.some(z=>z.poly&&z.poly.planId===state.plans.find(x=>x.nom==='Plan scan non lu').id)),'plus de lecture automatique : aucune pièce ni ouvrage créés ('+tag+')');
   ok(await p.evaluate(()=>{ planSelOpen='pg'; planSelRedraw(false); const r=[...document.querySelectorAll('.psl-pl')].some(x=>/Plan scan non lu/.test(x.textContent)); planSelOpen=''; planSelRedraw(false); return r; }),'après échec de lecture : le plan est toujours listé ('+tag+')');
   ok(await p.evaluate(()=>!document.getElementById('planVide')&&!!document.querySelector('#planPixiHost canvas')&&/sans lecture automatique/.test(document.getElementById('ppxNote').textContent)),'après échec de lecture : plan ouvert en affichage simple, message court ('+tag+')');
   /* --- état vide --- */
@@ -137,15 +137,13 @@ const inter=(a,b)=>a&&b&&a.l<b.r-1&&b.l<a.r-1&&a.t<b.b-1&&b.t<a.b-1;
   const bz=await p.evaluate(()=>['rtZout','rtZin','rtZfit'].map(i=>{ const e=document.getElementById(i); if(!e) return null; const c=getComputedStyle(e); return [parseFloat(c.borderTopWidth)||0, c.backgroundColor]; }));
   ok(bz.every(x=>x&&x[0]===0),'Travaux : boutons de zoom sans cadre ('+JSON.stringify(bz)+')');
   if(SHOT) await p.screenshot({path:path.join(SHOT,'ESP-travaux-plan.png')});
-  /* plein écran Travaux : icônes seules (zoom, Outils), état vide et plan, claire et sombre */
+  /* espace Plan (remplace le plein écran Travaux) : outils en icônes sans cadre, claire et sombre, de 390 à 1180 px */
   for(const [vw,vh,th] of [[1180,820,''],[820,1100,''],[390,780,''],[1180,820,'sombre'],[390,780,'sombre']]){
-    await p.setViewportSize({width:vw,height:vh}); await p.evaluate(t=>{ if(t) document.documentElement.setAttribute('data-theme',t); else document.documentElement.removeAttribute('data-theme'); travauxNiveauActif='R+2'; const b=document.getElementById('rtFsBtn'); if(!document.getElementById('rtRoot').classList.contains('rt-fs')) b.click(); rtRender(); },th); await p.waitForTimeout(900);
-    const fr=await p.evaluate(()=>{ const q=s=>document.querySelector(s); const bw=e=>e?parseFloat(getComputedStyle(e).borderTopWidth)||0:null; return {noplan:!!q('#rtNoPlan:not([hidden])'), pal:bw(q('#rtPal .pjF')), hd:bw(q('#rtPal .pjPalHd')), z:bw(q('#rtZin')), fs:document.body.classList.contains('plan-fs-on')}; });
-    ok(fr.fs&&fr.noplan,'Travaux plein écran, état vide ('+vw+th+')'); ok((fr.pal===0||fr.pal===null)&&(fr.hd===0||fr.hd===null)&&fr.z===0,'Outils et zoom sans cadre ('+JSON.stringify(fr)+') ('+vw+th+')');
-    const a1=await rect(p,'#rtNoPlan p'), a2=await rect(p,'#rtNoPlan button'); ok(a1&&a2&&!inter(a1,a2),'plein écran : état vide sans chevauchement ('+vw+th+')');
-    if(SHOT) await p.screenshot({path:path.join(SHOT,'ESP-travaux-fs-vide-'+vw+(th?'-'+th:'')+'.png')});
-    await p.evaluate(()=>{ travauxNiveauActif='R+0'; rtRender(); }); await p.waitForTimeout(700);
-    if(SHOT) await p.screenshot({path:path.join(SHOT,'ESP-travaux-fs-plan-'+vw+(th?'-'+th:'')+'.png')});
+    await p.setViewportSize({width:vw,height:vh}); await p.evaluate(t=>{ if(t) document.documentElement.setAttribute('data-theme',t); else document.documentElement.removeAttribute('data-theme'); showPage('travaux'); },th); await p.waitForTimeout(1200);
+    const fr=await p.evaluate(()=>{ const q=s=>document.querySelector(s); const bw=e=>e?parseFloat(getComputedStyle(e).borderTopWidth)||0:null; return {on:document.body.classList.contains('plan-esp-on'), tool:bw(q('.pb-tool')), ic:bw(q('.pes-ic')), host:!!q('#planPixiHost')}; });
+    ok(fr.on&&fr.host,'Plan (ancien lien Travaux) : espace graphique ouvert ('+vw+th+')'); ok((fr.tool===0||fr.tool===null)&&(fr.ic===0||fr.ic===null),'Outils du Plan sans cadre ('+JSON.stringify(fr)+') ('+vw+th+')');
+    if(SHOT) await p.screenshot({path:path.join(SHOT,'ESP-plan-'+vw+(th?'-'+th:'')+'.png')});
+    await p.evaluate(()=>planEspaceFermer()); await p.waitForTimeout(300);
   }
   ok(errs.length===0,'aucune erreur de page (ruban/Paramètres/Travaux) '+errs.join(' | '));
   await p.close();

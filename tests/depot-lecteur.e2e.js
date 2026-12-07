@@ -1,4 +1,4 @@
-/* Test navigateur du lecteur de pièce jointe et de la conversion à la volée en plan : PDF (pages, zoom, recherche), image (zoom, rotation), DXF, IFC (lecteur de maquette), Office (message + téléchargement), stockage data / média, double-clic sur un document, bouton « Créer des pièces… » sur un PDF sans plan.
+/* Test navigateur du lecteur de pièce jointe et de la conversion à la volée en plan : PDF (pages, zoom, recherche), image (zoom, rotation), DXF, IFC (lecteur de maquette), Office (message + téléchargement), stockage data / média, double-clic sur un document, absence du bouton « Créer des pièces… » sur un PDF sans plan.
    Lancer : node tests/depot-lecteur.e2e.js   (playwright + chromium) ; PDFREEL = PDF vectoriel réel (facultatif) ; CAPT = dossier de captures */
 const {chromium}=require('playwright'); const path=require('path'), fs=require('fs');
 const URL_='file://'+path.join(__dirname,'..','index.html'); let n=0, bad=0; const CAPT=process.env.CAPT||'';
@@ -52,21 +52,12 @@ const b64=f=>fs.readFileSync(f).toString('base64');
  await p.waitForFunction(()=>window.depotDocument.etatLecteur()&&window.depotDocument.etatLecteur().etat.pdfPret>=1,null,{timeout:15000}).catch(()=>{}); await p.keyboard.press('Escape');
  await p.evaluate(()=>{ window.depotDocument.lire('GI'); }); await p.waitForFunction(()=>window.depotDocument.etatLecteur()&&window.depotDocument.etatLecteur().type==='image',null,{timeout:5000}).catch(()=>{}); ok(await p.evaluate(()=>window.depotDocument.etatLecteur()&&window.depotDocument.etatLecteur().type==='image'),'lecture d’un fichier stocké par identifiant de média'); await p.keyboard.press('Escape');
  await p.evaluate(()=>{ window.depotDocument.lire('GINCONNU'); }); await p.waitForTimeout(300); ok(await p.evaluate(()=>/introuvable|pas de pièce jointe/i.test(document.querySelector('.dpvMsg')?.innerText||'')),'document sans fichier : message clair'); await p.keyboard.press('Escape');
- /* PDF sans plan : bouton actif, plan créé, lecture lancée */
- await p.evaluate(({pdf})=>{ window.__ap=[]; window.PlanDepot={lancer(){},traiter(id){ window.__ap.push(['pd',id]); }}; window.pdOpen=function(id){ window.__ap.push(['pd',id]); return true; }; window.plpAuto&&(window.plpAuto.lancer=function(id){ window.__ap.push(['auto',id]); });
+ /* PDF sans plan : le bouton « Créer des pièces… » est supprimé ; le document reste simplement un document (aucun plan créé, aucune lecture lancée) */
+ await p.evaluate(({pdf})=>{ window.__ap=[]; window.PlanDepot={lancer(){},traiter(id){ window.__ap.push(['pd',id]); }}; window.pdOpen=function(id){ window.__ap.push(['pd',id]); return true; };
   state.ged.push({id:'GR',niveau:'RDC',corps:'',type:'',nom:'Feuille A101 - Plan RDC',phase:'',indice:'0',date:'2026-10-01',statut:'avis',lien:'',fichier:{data:'data:application/pdf;base64,'+pdf,name:'A101.pdf',type:'application/pdf',size:10}});
-  state.ged.push({id:'GN',niveau:'RDC',corps:'',type:'Compte rendu',nom:'CR en PDF',phase:'',indice:'0',date:'2026-10-01',statut:'avis',lien:'',fichier:{data:'data:application/pdf;base64,'+pdf,name:'cr.pdf',type:'application/pdf',size:10}});
   window.pjOpenOuvragesStructure('Gros œuvre / Structure','Alpha'); },{pdf:b64(PDF)}); await p.waitForTimeout(600);
- ok(await p.evaluate(()=>window.docTrait.raisonCreerLier(['GR'])===''),'PDF sans plan lié (type vide) : bouton actif');
- ok(await p.evaluate(()=>window.docTrait.raisonCreerLier(['GN'])!==''&&/Traiter|plan/.test(window.docTrait.raisonCreerLier(['GN']))),'PDF d’un autre type : explication au lieu d’un bouton muet');
- const nP0=await p.evaluate(()=>state.plans.length);
- await p.evaluate(()=>{ document.querySelector('#pjDb tr[data-did="GR"] [data-dtrait]').click(); }); await p.waitForFunction(n=>state.plans.length>n,nP0,{timeout:30000}); await p.waitForTimeout(1200);
- const cv=await p.evaluate(()=>({pid:state.ged.filter(x=>x.id==='GR')[0].planId,pl:state.plans.length,ap:window.__ap}));
- ok(!!cv.pid&&cv.pl===nP0+1,'plan créé à la volée et lié au document : '+JSON.stringify(cv)); ok(cv.ap.length===1&&cv.ap[0][1]===cv.pid,'lecture lancée sur ce plan : '+JSON.stringify(cv.ap));
- ok(await p.evaluate(()=>state.ged.filter(x=>x.planId===state.ged.filter(y=>y.id==='GR')[0].planId).length===1),'pas de ligne en double dans les documents');
- /* « Traiter comme un plan » proposé pour un PDF d'un autre type */
- await p.evaluate(()=>{ document.querySelector('#pjDb tr[data-did="GN"] [data-dtrait]').click(); }); await p.waitForTimeout(400);
- ok(await p.evaluate(()=>{ const o=document.getElementById('miniPromptOverlay'); return o&&o.style.display==='flex'&&/Traiter comme un plan/.test(o.innerText); }),'« Traiter comme un plan » proposé au premier plan');
+ ok(await p.evaluate(()=>!document.querySelector('#pjDb tr[data-did="GR"] [data-dtrait],#pjDb .pjd-trait,#pjDb [data-dact="creerlier"]')),'PDF sans plan : plus de bouton de création automatique dans la liste');
+ ok(await p.evaluate(()=>state.plans.length===0&&window.__ap.length===0),'aucun plan créé à la volée, aucune lecture lancée');
  ok(errs.length===0,'aucune erreur de page (lecteur) : '+errs.join(' | ')); await p.close();
  /* PDF réel vectoriel (Revit) */
  if(REEL&&fs.existsSync(REEL)){ ({p,errs}=await neuf(1100)); await ouvre(p,'snowdon.pdf','application/pdf',fs.readFileSync(REEL)); await p.waitForFunction(()=>window.depotDocument.etatLecteur()&&window.depotDocument.etatLecteur().etat.pdfPret>=1,null,{timeout:60000}); ok(true,'PDF vectoriel réel lu'); await shot(p,'lecteur-pdf-reel'); ok(errs.length===0,'pas d’erreur sur le PDF réel : '+errs.join('|')); await p.close(); }

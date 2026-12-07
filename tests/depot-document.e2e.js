@@ -1,4 +1,4 @@
-/* Test navigateur du dépôt de document : clic « + Document » → explorateur (simulé) → seconde fenêtre (corps d'état, lots à choix multiple, devis) → case « Créer les ouvrages associés » → lecture lancée ; lecteur (PDF, image, DXF, IFC) ; signalement rouge pastel et légende ; bouton qui répond toujours ; conversion à la volée d'un PDF sans plan ; double-clic = lecteur.
+/* Test navigateur du dépôt de document : clic « + Document » → explorateur (simulé) → seconde fenêtre (corps d'état, lots à choix multiple, devis) → dépôt sans création automatique (plus de case « Créer les ouvrages associés » pour un plan) ; lecteur (PDF, image, DXF, IFC) ; signalement rouge pastel et légende ; bouton qui répond toujours ; conversion à la volée d'un PDF sans plan ; double-clic = lecteur.
    Lancer : node tests/depot-document.e2e.js   (playwright + chromium) ; CAPT = dossier des captures ; PDFREEL = chemin d'un PDF vectoriel réel (facultatif) */
 const {chromium}=require('playwright'); const path=require('path'), fs=require('fs');
 const URL_='file://'+path.join(__dirname,'..','index.html'); let n=0, bad=0; const CAPT=process.env.CAPT||'';
@@ -64,14 +64,14 @@ const SEED=()=>{
  ok(await p.evaluate(()=>lotsApi.typesFor('Cloisons').includes('Plan de teintes')),'le nouveau type est dans les listes existantes');
  /* case à cocher + validation */
  await p.evaluate(()=>{ window.__appels=[]; window.PlanDepot={lancer(){},traiter(id,o){ window.__appels.push(['traiter',id,o]); }}; window.plpAuto&&(window.plpAuto.lancer=function(id){ window.__appels.push(['auto',id]); }); });
- await p.check('#dpwRoot [data-dp="creer"]');
+ ok(await p.evaluate(()=>!document.querySelector('#dpwRoot [data-dp="creer"]')),'dépôt d’un plan : plus de case « Créer les ouvrages associés » (création automatique supprimée)');
  await p.evaluate(()=>{ const s=document.querySelector('#dpwType'); s.value='Plan de calepinage'; s.dispatchEvent(new Event('change',{bubbles:true})); });
  await p.click('#dpwRoot [data-dp="ok"]'); await p.waitForFunction(()=>!document.getElementById('dpwRoot'),null,{timeout:30000});
  await p.waitForTimeout(800);
  const res=await p.evaluate(()=>({pl:state.plans.filter(x=>x.nom==='Plan RDC Revit').map(x=>({id:x.id,nom:x.nom,lot:x.lot,typeDoc:x.typeDoc,dv:x.devisIds})),g:state.ged.filter(x=>x.nom==='Plan RDC Revit').map(x=>({n:x.nom,t:x.type,c:x.corps,pid:x.planId,dv:x.devisIds,lots:x.lots})),ap:window.__appels}));
  ok(res.pl.length===1&&res.pl[0].nom==='Plan RDC Revit'&&res.pl[0].dv.join()==='FIN-A','plan créé, associé au devis : '+JSON.stringify(res.pl));
  ok(res.g.length===1&&res.g[0].pid===res.pl[0].id&&res.g[0].t==='Plan de calepinage'&&res.g[0].dv.join()==='FIN-A'&&res.g[0].lots.join()==='Cloisons,Peinture','ligne du document rangée (type, lots, devis) : '+JSON.stringify(res.g));
- ok(res.ap.length>=1&&res.ap[res.ap.length-1][0]==='traiter'&&res.ap[res.ap.length-1][2].devisIds.join()==='FIN-A'&&res.ap[res.ap.length-1][2].creerOuvrages===true&&res.ap[res.ap.length-1][2].lots.join()==='Cloisons,Peinture'&&res.ap[res.ap.length-1][2].corpsEtat==='CEA','lecture lancée par PlanDepot.traiter avec devis, lots, corps : '+JSON.stringify(res.ap));
+ ok(res.ap.length===0,'plus de lecture ni de création automatique lancée par le dépôt : '+JSON.stringify(res.ap));
  /* 2. signalement : document avec devis mais sans ouvrage → point d'exclamation ; légende */
  await p.evaluate(()=>{ window.pjOpenOuvragesStructure('Gros œuvre / Structure','Alpha'); }); await p.waitForTimeout(500);
  const sig=await p.evaluate(()=>({leg:/Document sans ouvrage associé ou sans devis/.test(document.querySelector('#pjDb [data-dpl]')?.innerText||''),m:[...document.querySelectorAll('#pjDb tr[data-did="'+state.ged.filter(x=>x.nom==='Plan RDC Revit')[0].id+'"] .dpm[data-dpm]')].map(x=>({t:x.title,bg:getComputedStyle(x).backgroundColor,txt:x.textContent}))}));
@@ -89,11 +89,7 @@ const SEED=()=>{
  ({p,errs}=await neuf(1100));
  await p.evaluate(()=>{ state.ged.push({id:'DC',niveau:'',corps:'',type:'Compte rendu',nom:'Compte rendu de chantier',phase:'',indice:'0',date:'2026-10-01',statut:'avis',lien:''}); window.pjOpenOuvragesStructure('Gros œuvre / Structure','Alpha'); }); await p.waitForTimeout(500);
  await p.evaluate(()=>{ const d=document.getElementById('pjDb'); const c=d.querySelector('tr[data-did="DC"] .pjd-ck'); c.click(); });
- const bt=await p.evaluate(()=>{ const e=document.querySelector('#pjDb .pjd-selbar [data-dact="creerlier"]')||document.querySelector('#pjDb [data-dact="creerlier"]'); return {dis:e.disabled,aria:e.getAttribute('aria-disabled')}; });
- ok(!bt.dis&&bt.aria==='true','bouton non « disabled » natif (il répond) mais signalé indisponible : '+JSON.stringify(bt));
- await p.evaluate(()=>{ document.querySelector('#pjDb [data-dact="creerlier"]').click(); }); await p.waitForTimeout(300);
- ok(await p.evaluate(()=>{ const o=document.getElementById('miniPromptOverlay'); return o&&o.style.display==='flex'&&/n’est pas un plan/.test(o.innerText); }),'message au premier plan : pas un plan, que faire');
- ok(await p.evaluate(()=>/changer son type|choisir un plan/.test(document.getElementById('miniPromptOverlay').innerText)),'le message dit quoi faire');
+ ok(await p.evaluate(()=>!document.querySelector('#pjDb [data-dact="creerlier"],#pjDb .pjd-clb')),'barre de sélection : plus de bouton de création automatique');
  await shot(p,'bouton-message-1100');
  await p.close();
  console.log(n+' vérifications, '+bad+' échec(s)'); await b.close(); process.exit(bad?1:0);

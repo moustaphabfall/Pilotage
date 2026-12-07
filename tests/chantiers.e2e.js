@@ -102,10 +102,11 @@ const jeu=JSON.parse(fs.readFileSync(path.join(__dirname,'..','demo','jeu-demons
  const demo=await p.evaluate(()=>[...document.querySelectorAll('.chxCard')].filter(c=>/Démo/.test(c.querySelector('.chxChipDemo')?c.querySelector('.chxChipDemo').innerText:'')).map(c=>({nom:c.querySelector('b').innerText,txt:c.innerText})));
  ok(demo.length===7,'sept cartes de démonstration : '+demo.length); ok(demo.every(d=>/\d+(,\d)? %/.test(d.txt)),'chaque carte de démo a un avancement');
  ok(new Set(demo.map(d=>d.nom)).size===7,'sept chantiers distincts');
- await p.evaluate(()=>{ document.querySelector('.chxCard[data-chid^="DEMO-"] [data-chx="ouvrir"]').click(); }); await p.waitForTimeout(300); ok(await p.evaluate(()=>document.getElementById('page-travaux').classList.contains('active')),'une carte de démo ouvre les travaux de ce chantier');
+ await p.evaluate(()=>{ document.querySelector('.chxCard[data-chid^="DEMO-"] [data-chx="ouvrir"]').click(); }); await p.waitForTimeout(300); await p.waitForTimeout(500); ok(await p.evaluate(()=>document.body.classList.contains('plan-esp-on')&&document.getElementById('page-plans').classList.contains('active')),'une carte de démo ouvre l’espace Plan de ce chantier (l’onglet Travaux est remplacé par Plan)');
  await aller(p); await p.evaluate(()=>{ document.querySelector('[data-chx="export_tous"]').click(); }); await p.waitForTimeout(250);
  ok(await p.evaluate(()=>document.querySelectorAll('[data-chx-ch]').length>=10),'exports : les chantiers de démonstration sont proposés');
- ok(errs.length===0,'aucune erreur de page (démo) '+errs.join('|')); await p.close();
+/* hors serveur (file://) toute image est « cross-origin » pour WebGL : erreur propre au test, sans effet en ligne */
+ ok(errs.filter(m=>!/texImage2D.*cross-origin/.test(m)).length===0,'aucune erreur de page (démo) '+errs.join('|')); await p.close();
  /* ---------- arabe ---------- */
  ({p,errs}=await neuf(390)); await p.evaluate(()=>{ window.dimLang=()=>'ar'; }); await aller(p); ok(await p.evaluate(()=>/Bientôt disponible/.test(document.getElementById('chxWrap').innerText)),'arabe : Bientôt disponible'); await p.close();
  /* ---------- téléphone, tablette, bureau ---------- */
