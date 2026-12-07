@@ -30,15 +30,15 @@ const EXT=new Set(['cdn.jsdelivr.net','fonts.googleapis.com','fonts.gstatic.com'
    ok(/prestations correspondantes du devis et aux tâches correspondantes du planning/.test(v0.txt),tg+' : lien ouvrages, devis, planning');
    if(CAPT){ fs.mkdirSync(CAPT,{recursive:true}); await p.screenshot({path:path.join(CAPT,'accueil-'+mode+'-'+w+'.png'),fullPage:true}); }
    for(const [id,titre,det] of PAGES){
-    await p.click('#pgAuth .bh [data-bh="vue:'+id+'"]'); await p.waitForTimeout(700);
+    await p.click('#pgAuth .bh [data-bh="vue:'+id+'"]'); await p.waitForTimeout(500); await p.evaluate(id=>{ document.querySelectorAll('[data-v='+id+'] .bh-fig img').forEach(i=>i.scrollIntoView()); window.scrollTo(0,0); },id); await p.waitForTimeout(800);
     const r=await p.evaluate(id=>{ const bh=document.querySelector('#pgAuth .bh'); const v=bh.querySelector('[data-v='+id+']'); const vis=e=>{ const r=e.getBoundingClientRect(); return r.width>0&&r.height>0; };
-      const img=v.querySelector('.bh-cap img'); const ds=[...v.querySelectorAll('details')];
+      const img=v.querySelector('.bh-fig img'); const nfig=[...v.querySelectorAll('.bh-fig img')].filter(i=>i.complete&&i.naturalWidth>0).length; const ds=[...v.querySelectorAll('details')];
       const btns=[...v.querySelectorAll('button')].filter(vis).map(b=>{ const r=b.getBoundingClientRect(); return [b.textContent.trim().slice(0,20),Math.round(r.width),Math.round(r.height)]; });
       const sums=[...v.querySelectorAll('summary')].map(s=>Math.round(s.getBoundingClientRect().height));
-      return {vis:vis(v), accueilCache:!vis(bh.querySelector('[data-v=accueil]')), txt:v.innerText, imgOk:!!img&&img.complete&&img.naturalWidth>0, nd:ds.length, ouverts:ds.filter(d=>d.open).length, btns, sums, sw:document.getElementById('pgAuth').scrollWidth, cw:document.getElementById('pgAuth').clientWidth, h1:document.querySelectorAll('#pgAuth h1').length}; },id);
+      return {vis:vis(v), accueilCache:!vis(bh.querySelector('[data-v=accueil]')), txt:v.innerText, imgOk:!!img&&[...v.querySelectorAll('.bh-fig img')].every(i=>i.complete&&i.naturalWidth>0), nfig:nfig, nd:ds.length, ouverts:ds.filter(d=>d.open).length, btns, sums, sw:document.getElementById('pgAuth').scrollWidth, cw:document.getElementById('pgAuth').clientWidth, h1:document.querySelectorAll('#pgAuth h1').length}; },id);
     ok(r.vis&&r.accueilCache,tg+' '+id+' : la page s\'affiche, l\'accueil se masque');
     ok(titre.test(r.txt)&&det.test(r.txt),tg+' '+id+' : textes de la page');
-    ok(r.imgOk,tg+' '+id+' : capture de l\'outil chargée');
+    ok(r.imgOk&&r.nfig>=1,tg+' '+id+' : capture(s) de l\'outil chargée(s) ('+r.nfig+')');
     ok(r.nd===3&&r.ouverts===0,tg+' '+id+' : rubriques repliées par défaut ('+r.ouverts+'/'+r.nd+')');
     ok(r.btns.every(x=>x[1]>=44&&x[2]>=44)&&r.sums.every(x=>x>=44),tg+' '+id+' : zones tactiles >= 44 px '+JSON.stringify(r.btns.filter(x=>x[1]<44||x[2]<44)));
     ok(r.sw<=r.cw,tg+' '+id+' : aucun défilement horizontal ('+r.sw+'/'+r.cw+')');

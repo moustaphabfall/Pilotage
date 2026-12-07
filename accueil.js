@@ -27,7 +27,7 @@
   function passe(){ try{ sessionStorage.setItem('be_acc_pass','1'); }catch(e){} }
   function oublie(){ try{ sessionStorage.removeItem('be_acc_pass'); }catch(e){} }
 
-  /* icônes simples, sans cadre (traits jaunes) */
+  /* icônes simples, sans cadre (traits jaunes sur fond noir, noirs sur fond blanc) */
   const IC = {
     plan:'<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path d="M6 12l12-4 12 4 12-4v28l-12 4-12-4-12 4z"/><path d="M18 8v28M30 12v28"/></svg>',
     lien:'<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path d="M20 28a8 8 0 0 0 11 0l7-7a8 8 0 0 0-11-11l-3 3"/><path d="M28 20a8 8 0 0 0-11 0l-7 7a8 8 0 0 0 11 11l3-3"/></svg>',
@@ -39,6 +39,16 @@
   };
 
   /* contenu : le texte vient d'ici, jamais d'un fichier source */
+  const IMG = 'assets/accueil/';
+  /* captures : [fichier sans extension, largeur, hauteur, texte alternatif, légende] (les quatre premières viennent de la v588) */
+  const CAP = {
+    graphique:['espace-graphique',1600,1000,'Capture de l’espace graphique de Been11 : le plan d’un étage avec ses pièces colorées selon l’avancement et ses pastilles numérotées, la liste des pièces à gauche, les ouvrages par lot à droite.','L’espace graphique : les zones à gauche, les ouvrages à droite.'],
+    planning:['planning',1600,1000,'Capture du planning de Been11 : un diagramme avec les tâches de plusieurs lots rangées par niveau, leurs dates et leurs liens.','Le planning en diagramme, niveau par niveau.'],
+    calcul:['fiche-de-calcul',1600,858,'Capture du bureau d’études de Been11 : le plan de ferraillage coté d’une poutre en béton armé avec ses chiffres clés.','Le plan de ferraillage d’une poutre, avec ses chiffres clés.'],
+    ouvrage:['fiche-ouvrage',1600,686,'Capture d’une fiche d’ouvrage de Been11 : son état, son emplacement et trois photos de chantier et son devis.','La fiche d’un ouvrage, avec ses photos.'],
+    devis:['outil-devis',1140,728,'Capture des devis de Been11 : le montant des devis, des situations et des factures dans le temps, avec la liste de chaque devis et de chaque situation.','Les devis, les situations et les factures au même endroit.']
+  };
+  const figure = g=>'<figure class="bh-fig"><button type="button" class="bh-zoom" data-bh-zoom="'+E(g[0])+'" data-bh-w="'+g[1]+'" data-bh-h="'+g[2]+'" aria-label="'+E(T('Agrandir la capture'))+' : '+E(T(g[4]))+'"><picture><source type="image/webp" srcset="'+IMG+g[0]+'.webp"><img src="'+IMG+g[0]+'.png" width="'+g[1]+'" height="'+g[2]+'" loading="lazy" decoding="async" alt="'+E(T(g[3]))+'"></picture></button><figcaption>'+E(T(g[4]))+'</figcaption></figure>';
   const LIEN_TXT = 'Vous créez vos zones et placez vos ouvrages. Chaque ouvrage est associé aux prestations correspondantes du devis et aux tâches correspondantes du planning : quand il avance, tout se met à jour. Aucune ressaisie.';
   const ESPACES = [
     ['Entreprise générale','Suit le chantier avec la bibliothèque de projet : plans, devis, planning.',1],
@@ -51,28 +61,28 @@
      sous:'C’est simple : déposez vos plans, créez vos zones, placez vos ouvrages. Ensuite, chaque ouvrage est associé aux prestations correspondantes du devis et aux tâches correspondantes du planning.',
      etapes:[['Déposez','Vos plans et vos maquettes.'],['Créez vos zones','Sur le plan, une zone par endroit.'],['Placez vos ouvrages','Dans chaque zone, simplement.']],
      puces:['<b>Les zones</b> d’un plan, avec le nombre d’ouvrages.','<b>L’avancement</b> de chaque zone, en couleur.','<b>Les lots</b> avec leur pourcentage.'],
-     img:'assets/accueil/outil-plans.jpg', alt:'L’outil : un plan avec ses zones et ses lots (données fictives)',
+     figs:['graphique'],
      det:[['Lecture automatique du plan','Been11 propose les ouvrages, vous validez.'],['Maquettes','Les maquettes se déposent comme les plans.'],['Sur téléphone et tablette','Même outil, boutons faciles à toucher.']]},
     {id:'devis', ic:'devis', nom:'Devis', carte:'Des prestations de devis associées à vos ouvrages.',
      titre:'Vos prestations de devis, <b>reliées aux ouvrages.</b>',
      sous:'Déposez vos devis et vos CCTP : chaque prestation du devis est associée aux ouvrages correspondants, placés sur vos plans.',
      puces:['<b>Les devis</b>, les situations et les factures au même endroit.','<b>Les montants</b> suivis dans le temps.','<b>L’avancement</b> des ouvrages repris directement dans les devis.'],
-     img:'assets/accueil/outil-devis.jpg', alt:'L’outil : devis, situations et factures (données fictives)',
+     figs:['devis','ouvrage'],
      det:[['Dépôt d’un devis','Déposez le fichier, Been11 en lit les prestations.'],['CCTP','Le CCTP reste lié au devis et aux ouvrages.'],['Situations','Elles se calculent à partir de l’avancement réel.']]},
     {id:'planning', ic:'planning', nom:'Planning', carte:'Des tâches associées à vos ouvrages.',
      titre:'Un planning <b>qui suit vos ouvrages.</b>',
      sous:'Chaque tâche est associée aux ouvrages correspondants et suit leur avancement. Pas de tableur à refaire.',
      puces:['<b>Le Gantt</b> du projet, du bâtiment jusqu’à l’ouvrage.','<b>Les dépendances</b> entre les tâches.','<b>Les dates</b> de début et de fin.'],
-     img:'assets/accueil/outil-planning.jpg', alt:'L’outil : le planning en Gantt (données fictives)',
+     figs:['planning'],
      det:[['Dépendances','Une tâche attend celle qui la précède.'],['Échelle','Jours, semaines ou mois.'],['Sur téléphone et tablette','Le même planning, partout.']]}
   ];
 
   const css = `
 #pgAuth.home{padding:0;display:block;background:#0E0E0E}
-#pgAuth .bh{--bh-bg:#0E0E0E;--bh-ink:#FFFFFF;--bh-soft:#B4B4B4;--bh-acc:#FFC400;--bh-ic:#FFC400;--bh-btn:#FFC400;--bh-btn-ink:#0E0E0E;--bh-line:rgba(255,255,255,.16);--bh-card:rgba(255,255,255,.05);--bh-bar:#FFC400;
+#pgAuth .bh{--bh-bg:#0E0E0E;--bh-ink:#FFFFFF;--bh-soft:#D4D4D4;--bh-acc:#FFC400;--bh-ic:#FFC400;--bh-btn:#FFC400;--bh-btn-ink:#0E0E0E;--bh-line:rgba(255,255,255,.2);--bh-card:#181818;--bh-frame:#000000;--bh-bar:#FFC400;
   min-height:100%;background:var(--bh-bg);color:var(--bh-ink);font-family:'Baloo Bhaijaan 2','IBM Plex Sans',system-ui,sans-serif;font-size:18px;line-height:1.5;box-sizing:border-box;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom)}
-@media (prefers-color-scheme: light){html:not([data-theme="sombre"]) #pgAuth .bh{--bh-bg:#FFFFFF;--bh-ink:#0E0E0E;--bh-soft:#4A4A4A;--bh-ic:#9A6F00;--bh-line:rgba(14,14,14,.2);--bh-card:rgba(14,14,14,.04)}html:not([data-theme="sombre"]) #pgAuth.home{background:#FFFFFF}}
-html[data-theme="blanc"] #pgAuth .bh{--bh-bg:#FFFFFF;--bh-ink:#0E0E0E;--bh-soft:#4A4A4A;--bh-ic:#9A6F00;--bh-line:rgba(14,14,14,.2);--bh-card:rgba(14,14,14,.04)}
+@media (prefers-color-scheme: light){html:not([data-theme="sombre"]) #pgAuth .bh{--bh-bg:#FFFFFF;--bh-ink:#0E0E0E;--bh-soft:#3D3D3D;--bh-ic:#0E0E0E;--bh-line:rgba(14,14,14,.28);--bh-card:#FFFFFF;--bh-frame:#0E0E0E}html:not([data-theme="sombre"]) #pgAuth.home{background:#FFFFFF}}
+html[data-theme="blanc"] #pgAuth .bh{--bh-bg:#FFFFFF;--bh-ink:#0E0E0E;--bh-soft:#3D3D3D;--bh-ic:#0E0E0E;--bh-line:rgba(14,14,14,.28);--bh-card:#FFFFFF;--bh-frame:#0E0E0E}
 html[data-theme="blanc"] #pgAuth.home{background:#FFFFFF}
 #pgAuth .bh *{box-sizing:border-box}
 #pgAuth .bh h1,#pgAuth .bh h2,#pgAuth .bh h3{text-align:left;border:0;padding:0;text-transform:none;font-family:inherit;color:inherit;letter-spacing:normal}
@@ -97,8 +107,8 @@ html[data-theme="blanc"] #pgAuth .bh :focus-visible{outline-color:#0E0E0E}
 @media (min-width:820px){#pgAuth .bh-hero{grid-template-columns:1.25fr 1fr}}
 #pgAuth .bh h1,#pgAuth .bh .bh-titre{margin:0 0 20px;font-size:clamp(28px,6vw,52px);line-height:1.1;font-weight:800;letter-spacing:-.01em}
 #pgAuth .bh h1 b,#pgAuth .bh .bh-titre b{color:var(--bh-acc);font-weight:800}
-@media (prefers-color-scheme: light){html:not([data-theme="sombre"]) #pgAuth .bh h1 b,html:not([data-theme="sombre"]) #pgAuth .bh .bh-titre b{color:#8A6400}}
-html[data-theme="blanc"] #pgAuth .bh h1 b,html[data-theme="blanc"] #pgAuth .bh .bh-titre b{color:#8A6400}
+@media (prefers-color-scheme: light){html:not([data-theme="sombre"]) #pgAuth .bh h1 b,html:not([data-theme="sombre"]) #pgAuth .bh .bh-titre b{color:#0E0E0E;background:linear-gradient(transparent 58%,#FFC400 58%);padding:0 4px}}
+html[data-theme="blanc"] #pgAuth .bh h1 b,html[data-theme="blanc"] #pgAuth .bh .bh-titre b{color:#0E0E0E;background:linear-gradient(transparent 58%,#FFC400 58%);padding:0 4px}
 #pgAuth .bh .bh-sub{margin:0 0 28px;max-width:34em;color:var(--bh-soft);font-size:clamp(17px,2.4vw,20px)}
 #pgAuth .bh-cta{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:56px;padding:0 30px;border:0;border-radius:999px;background:var(--bh-btn);color:var(--bh-btn-ink);font-size:20px;font-weight:700;cursor:pointer;max-width:100%;text-align:center;line-height:1.2}
 #pgAuth .bh-cta:hover{filter:brightness(1.07)}
@@ -145,10 +155,14 @@ html[data-theme="blanc"] #pgAuth .bh h1 b,html[data-theme="blanc"] #pgAuth .bh .
 #pgAuth .bh-puces li{padding-left:28px;position:relative}
 #pgAuth .bh-puces li::before{content:"";position:absolute;left:4px;top:.6em;width:12px;height:6px;border-left:2px solid var(--bh-ic);border-bottom:2px solid var(--bh-ic);transform:rotate(-45deg)}
 #pgAuth .bh-puces b{color:var(--bh-ink)}
-#pgAuth .bh-cap{margin:0;border:1px solid var(--bh-line);border-radius:18px;overflow-x:auto;background:#0E0E0E}
-#pgAuth .bh-cap img{display:block;width:100%;min-width:640px;height:auto}
-@media (min-width:820px){#pgAuth .bh-cap img{min-width:0}}
-#pgAuth .bh-cap figcaption{padding:10px 16px;color:#B4B4B4;font-size:15px;border-top:1px solid rgba(255,255,255,.16)}
+#pgAuth .bh-figs{display:grid;gap:18px;min-width:0}
+#pgAuth .bh-figbe{margin-top:20px}
+#pgAuth .bh-fig{margin:0;min-width:0}
+#pgAuth .bh-fig .bh-zoom{display:block;width:100%;min-height:44px;padding:0;margin:0;border:0;background:none;cursor:zoom-in;border-radius:14px;box-shadow:none}
+#pgAuth .bh-fig .bh-zoom picture,#pgAuth .bh-fig img{display:block;width:100%;height:auto}
+#pgAuth .bh-fig img{border-radius:12px;border:1px solid var(--bh-line);background:#fff;box-shadow:0 8px 26px rgba(0,0,0,.28)}
+#pgAuth .bh-fig figcaption{margin:8px 2px 0;font-size:15px;color:var(--bh-soft);line-height:1.4}
+@media (min-width:820px){#pgAuth .bh-figbe .bh-fig{max-width:760px}}
 #pgAuth .bh-plier{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 12px}
 #pgAuth .bh-plier button{min-height:44px;padding:0 18px;border-radius:999px;background:none;border:1px solid var(--bh-line);color:var(--bh-ink);font-size:16px;cursor:pointer}
 #pgAuth .bh details{border-top:1px solid var(--bh-line)}
@@ -166,6 +180,10 @@ html[data-theme="blanc"] #pgAuth .bh h1 b,html[data-theme="blanc"] #pgAuth .bh .
 #pgAuth .bh-bientot{padding:clamp(40px,10vw,90px) 0;text-align:center}
 #pgAuth .bh-bientot p{font-size:24px;font-weight:700;margin:0 0 20px}
 @media (max-width:420px){#pgAuth .bh-cta{width:100%;padding:0 16px;font-size:19px}#pgAuth .bh-top img{height:34px}}
+#bhVis{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;padding:max(56px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom))}
+#bhVis img{display:block;max-width:100%;max-height:100%;width:auto;height:auto;border-radius:10px;background:#fff;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+#bhVis .bh-x{position:absolute;top:max(8px,env(safe-area-inset-top));right:12px;width:48px;height:48px;min-width:48px;min-height:48px;padding:0;border:2px solid #FFC400;border-radius:14px;background:#0E0E0E;color:#FFC400;font-size:26px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:none;font-family:system-ui,sans-serif}
+#bhVis .bh-x:focus-visible{outline:3px solid #FFFFFF;outline-offset:2px}
 @media (prefers-reduced-motion:no-preference){
 #pgAuth .bh-cta{transition:filter .15s,transform .1s}
 #pgAuth .bh-grid li{transition:transform .25s,border-color .25s}#pgAuth .bh-grid li:hover{transform:translateY(-4px)}
@@ -191,7 +209,7 @@ html[data-theme="blanc"] #pgAuth .bh h1 b,html[data-theme="blanc"] #pgAuth .bh .
       +'<section class="bh-hero"><div><h2 class="bh-titre" tabindex="-1" style="font-size:clamp(28px,6vw,52px)!important">'+f.titre+'</h2><p class="bh-sub">'+E(T(f.sous))+'</p>'+cta()+'</div>'+GANTT+'</section>'
       +etapes
       +'<section class="bh-sec"><div class="bh-deux"><div><h2>'+E(T('Ce que vous voyez'))+'</h2><ul class="bh-puces">'+f.puces.map(p=>'<li>'+p+'</li>').join('')+'</ul></div>'
-      +'<figure class="bh-cap"><img src="'+f.img+'" alt="'+E(f.alt)+'" loading="lazy"><figcaption>'+E(T(f.alt))+'</figcaption></figure></div></section>'
+      +'<div class="bh-figs">'+f.figs.map(k=>figure(CAP[k])).join('')+'</div></div></section>'
       +'<section class="bh-sec"><h2>'+E(T('Relié au reste'))+'</h2>'+lienBloc()+'</section>'
       +'<section class="bh-sec"><h2>'+E(T('En détail'))+'</h2><div class="bh-plier"><button type="button" data-bh="deplier">'+E(T('Tout déplier'))+'</button><button type="button" data-bh="replier">'+E(T('Tout replier'))+'</button></div>'
       +f.det.map(d=>'<details><summary>'+E(T(d[0]))+'</summary><p>'+E(T(d[1]))+'</p></details>').join('')+'</section></div></div>';
@@ -207,7 +225,7 @@ html[data-theme="blanc"] #pgAuth .bh h1 b,html[data-theme="blanc"] #pgAuth .bh .
     const accueil = '<div class="bh-vue" data-v="accueil"><div class="bh-in"><section class="bh-hero" aria-labelledby="bhH1"><div><h1 id="bhH1" tabindex="-1">'+E(T('Chaque métier du chantier'))+' <b>'+E(T('a son espace.'))+'</b></h1>'
       +'<p class="bh-sub">'+E(T('Entreprise générale, bureau d’études, nettoyage : chaque métier a son espace, et tous travaillent sur les mêmes données.'))+'</p>'+cta()+'</div>'+GANTT+'</section>'
       +'<section class="bh-sec" aria-labelledby="bhH0"><h2 id="bhH0">'+E(T('Tout est lié'))+'</h2>'+lienBloc()+'</section>'
-      +'<section class="bh-sec" aria-labelledby="bhH4"><h2 id="bhH4">'+E(T('Trois espaces, déjà disponibles'))+'</h2><ul class="bh-esp">'+esp+'</ul></section>'
+      +'<section class="bh-sec" aria-labelledby="bhH4"><h2 id="bhH4">'+E(T('Trois espaces, déjà disponibles'))+'</h2><ul class="bh-esp">'+esp+'</ul><div class="bh-figbe">'+figure(CAP.calcul)+'</div></section>'
       +'<section class="bh-sec" aria-labelledby="bhH2"><h2 id="bhH2">'+E(T('Bibliothèque de projet'))+'</h2><p class="bh-sub" style="margin-bottom:20px">'+E(T('Pour l’entreprise générale : trois piliers, une page pour chacun.'))+'</p><ul class="bh-grid">'+cartes+'</ul></section>'
       +'<section class="bh-fin" aria-labelledby="bhH3"><h2 id="bhH3">'+E(T('Prêt à essayer ?'))+'</h2>'+cta()+'</section></div></div>';
     return '<div class="bh" lang="fr"><div class="bh-in">'+top+'</div><main>'+accueil+FONCTIONS.map(vueFonction).join('')+'</main>'
@@ -228,7 +246,20 @@ html[data-theme="blanc"] #pgAuth .bh h1 b,html[data-theme="blanc"] #pgAuth .bh .
     }
   }
 
+  /* visionneuse : l'image s'ouvre en grand ; fermeture au clic extérieur, avec Échap ou avec le bouton */
+  let vis = null, vOri = null;
+  function fermer(){ if(!vis) return; vis.remove(); vis = null; document.removeEventListener('keydown', touche, true); try{ if(vOri&&vOri.focus) vOri.focus(); }catch(e){} vOri = null; }
+  function touche(e){ if(e.key==='Escape'||e.key==='Esc'){ e.preventDefault(); e.stopPropagation(); fermer(); } else if(e.key==='Tab'&&vis){ e.preventDefault(); const x=vis.querySelector('.bh-x'); if(x) x.focus(); } }
+  function ouvrir(btn){
+    fermer(); vOri = btn; const im = btn.querySelector('img'), n = btn.getAttribute('data-bh-zoom');
+    const d = document.createElement('div'); d.id = 'bhVis'; d.setAttribute('role','dialog'); d.setAttribute('aria-modal','true'); d.setAttribute('aria-label', im ? im.alt : '');
+    d.innerHTML = '<button type="button" class="bh-x" aria-label="'+E(T('Fermer'))+'">&#10005;</button><picture><source type="image/webp" srcset="'+IMG+E(n)+'.webp"><img src="'+IMG+E(n)+'.png" alt="'+E(im?im.alt:'')+'"></picture>';
+    d.addEventListener('click', e=>{ if(!e.target.closest('img')) fermer(); });
+    document.body.appendChild(d); vis = d; document.addEventListener('keydown', touche, true);
+    const x = d.querySelector('.bh-x'); if(x) x.focus();
+  }
+  document.addEventListener('click', e=>{ const b = e.target.closest && e.target.closest('[data-bh-zoom]'); if(b && document.getElementById('pgAuth')) ouvrir(b); });
   let st = null;
   function installeStyle(){ if(st) return; st = document.createElement('style'); st.id = 'beenAccueilCss'; st.textContent = css; document.head.appendChild(st); document.addEventListener('click', clic); }
-  window.BeenAccueil = { html:html, css:css, voir:voir, permis:permis, passe:passe, oublie:oublie, langue:lang, style:installeStyle };
+  window.BeenAccueil = { html:html, fermerVisionneuse:fermer, css:css, voir:voir, permis:permis, passe:passe, oublie:oublie, langue:lang, style:installeStyle };
 })();
