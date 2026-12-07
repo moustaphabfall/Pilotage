@@ -1998,9 +1998,20 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
   async function ecrire(p,v){ await db.doc(p).set(v); }
   async function effacer(p){ try{ await db.doc(p).delete(); }catch(e){} }
   function idDe(t){ return new Date(t).toISOString().replace(/[-:.]/g,'').replace('T','-').replace('Z','')+'-'+Math.random().toString(36).slice(2,5); }
+  /* lecture d'un morceau avec nouvelles tentatives espacées (erreur réseau ou morceau absent un instant) : jamais de rafale */
+  async function lireR(p){
+   var essais=o.essais==null?3:o.essais, att=o.attenteMorceau==null?[400,1200,2500]:[o.attenteMorceau,o.attenteMorceau,o.attenteMorceau], derniere=null;
+   for(var i=0;i<essais;i++){
+    try{ var d=await lire(p); if(d&&typeof d.s==='string') return d; derniere=null; }catch(e){ derniere=e; }
+    if(i<essais-1) await pause(att[Math.min(i,att.length-1)]);
+   }
+   if(derniere) throw derniere;
+   return null;
+  }
+  /* lecture des morceaux par petits groupes (2 à la fois, pas 6) : le serveur n'est jamais submergé */
   async function lireParts(m){
-   var n=m.n|0, parts=[];
-   for(var k=0;k<n;k+=6){ var lot=await Promise.all(Array.from({length:Math.min(6,n-k)},function(_,x){ return lire('pilotage/p'+(k+x)); })); for(var j=0;j<lot.length;j++){ if(!lot[j]||typeof lot[j].s!=='string') throw erreur('incoherent',{detail:'morceau manquant'}); parts.push(lot[j].s); } }
+   var n=m.n|0, parts=[], G=o.groupe||2;
+   for(var k=0;k<n;k+=G){ var lot=[]; for(var x=0;x<Math.min(G,n-k);x++) lot.push(lireR('pilotage/p'+(k+x))); lot=await Promise.all(lot); for(var j=0;j<lot.length;j++){ if(!lot[j]||typeof lot[j].s!=='string') throw erreur('incoherent',{detail:'morceau manquant'}); parts.push(lot[j].s); } }
    return parts;
   }
   async function compterOrphelins(n){
@@ -2018,7 +2029,8 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
     E.meta=null; E.parts=[]; E.cnt=null; E.orphelins=0; E.charge=true; return null;
    }
    var parts=await lireParts(m), str=parts.join('');
-   if(m.sum&&hash(str)!==m.sum){ await pause(o.attente==null?800:o.attente); m=await lire('pilotage/meta'); parts=await lireParts(m); str=parts.join(''); if(m.sum&&hash(str)!==m.sum) throw erreur('incoherent',{detail:'somme de contrôle'}); }
+   /* lecture pendant qu'un autre onglet écrit : on relit après une attente croissante (le temps que l'écriture finisse) avant de refuser */
+   for(var tr=0,AT=o.attente==null?[800,2500,6000]:[o.attente,o.attente,o.attente];m.sum&&hash(str)!==m.sum;tr++){ if(tr>=AT.length) throw erreur('incoherent',{detail:'somme de contrôle'}); await pause(AT[tr]); m=await lire('pilotage/meta'); if(!m) throw erreur('incoherent',{detail:'index absent'}); parts=await lireParts(m); str=parts.join(''); }
    var st; try{ st=parse(str); }catch(e){ throw erreur('incoherent',{detail:'lecture impossible'}); }
    E.meta={ts:m.ts,n:m.n|0,size:m.size|0,sum:m.sum||''}; E.parts=parts; E.cnt=cptr(st); E.connu=true;
    try{ E.orphelins=await compterOrphelins(m.n|0); }catch(e){ E.orphelins=0; }
@@ -2046,7 +2058,9 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
   }
   async function archiverOrphelins(n){
    var t='', k=n; for(;;){ var d=await lire('pilotage/p'+k); if(!d||typeof d.s!=='string') break; t+=d.s; k++; if(k-n>400) break; }
-   if(!t) return null; return ecrireVersion(t,{motif:'orphelins',brut:true,cnt:null});
+   if(!t) return null;
+   try{ var rec=(await lireIndex()).some(function(x){ return x.motif==='orphelins'&&(now()-Date.parse(x.ts))<ARCH_MS; }); if(rec) return null; }catch(e){}
+   return ecrireVersion(t,{motif:'orphelins',brut:true,cnt:null});
   }
   E.archiverMaintenant=async function(motif){ var m=await lire('pilotage/meta'); if(!m) return null; return archiver(m,motif||'manuel'); };
   /* écriture : copie de l'ancien état d'abord, morceaux, puis meta EN DERNIER, puis nettoyage des morceaux devenus inutiles */
@@ -2151,15 +2165,21 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
    h='<h3>Données en ligne introuvables</h3><p>Ce projet avait des données en ligne mais elles ne sont pas lisibles pour l’instant. Il s’agit probablement d’un souci de connexion. Rien n’est envoyé.</p>';
    b='<button class="ghost" data-pa="relire">Réessayer la lecture</button>'+(admin()?'<button class="ghost" data-pa="versions">Versions précédentes</button>':'')+'<button class="ghost" data-pa="envoyer">Envoyer quand même</button>';
   } else {
-   h='<h3>Chargement en ligne incomplet</h3><p>Les données en ligne n’ont pas pu être lues en entier. Pour les protéger, aucune sauvegarde n’est envoyée depuis cet appareil.</p>';
+   h='<h3>Chargement en ligne incomplet</h3><p>Les données en ligne n’ont pas pu être lues en entier. Pour les protéger, aucune sauvegarde n’est envoyée depuis cet appareil.</p><p><b>Le serveur est lent, rien n’est perdu.</b> L’application réessaie toute seule, à intervalles de plus en plus longs. Vous pouvez aussi toucher « Réessayer la lecture » (fermez les autres onglets Been11 pour aller plus vite).</p>';
    b='<button class="ghost" data-pa="relire">Réessayer la lecture</button>'+(admin()?'<button class="primary" data-pa="versions">Versions précédentes</button>':'');
   }
   return '<button class="close-x" data-pa="fermer" aria-label="Fermer" title="Fermer">×</button>'+h+'<div class="prot-bt">'+b+'</div>';
  };
  G.protRefusOuvrir=function(e){
-  css(); if(typeof openModal!=='function') return; openModal(G.protRefusHtml(e));
+  css(); if(typeof openModal!=='function') return; openModal(G.protRefusHtml(e)); G._protModal=true;
   var mb=document.getElementById('modalBody'); if(!mb) return;
-  mb.querySelectorAll('[data-pa]').forEach(function(x){ x.onclick=function(){ var a=x.getAttribute('data-pa'); if(a==='fermer'){ closeModal(); return; } G.protAct(a); }; });
+  var rb=mb.querySelector('[data-pa="relire"]'), lbl=rb?rb.textContent:'';
+  if(!(G._protAttenteJusqua>Date.now())&&G.protAttenteManuelle) G._protAttenteJusqua=Date.now()+G.protAttenteManuelle();
+  var t0=G._protAttenteJusqua||0;
+  /* « Réessayer » : attente avec compteur (pas de relance en rafale) */
+  function tic(){ if(!rb||!rb.isConnected) return; var r=Math.ceil((t0-Date.now())/1000); if(r>0){ rb.disabled=true; rb.textContent=lbl+' ('+r+' s)'; setTimeout(tic,500); } else { rb.disabled=false; rb.textContent=lbl; } }
+  tic();
+  mb.querySelectorAll('[data-pa]').forEach(function(x){ x.onclick=function(){ var a=x.getAttribute('data-pa'); if(a==='fermer'){ closeModal(); return; } if(a==='relire'){ if(x.disabled) return; G._protAttenteJusqua=Date.now()+(G.protAttenteManuelle?G.protAttenteManuelle():5000); } G.protAct(a); }; });
  };
  /* ----- versions précédentes ----- */
  function rowHtml(it){
@@ -7626,9 +7646,20 @@ async function sbProt(){
   return window._protInst;
 }
 window.sbProt = sbProt;
+/* Verrou entre onglets : une seule lecture ou écriture en ligne à la fois pour ce projet (navigator.locks ; sinon bail dans localStorage) */
+async function sbExclusif(nom, fn){
+  const cle = 'been11-'+nom+'-'+protPid();
+  try{ if(navigator.locks && navigator.locks.request) return await navigator.locks.request(cle, fn); }catch(e){ if(e && e.name!=='SecurityError' && e.name!=='NotSupportedError') throw e; }
+  const id = Math.random().toString(36).slice(2), k = 'pilotage_bail_'+cle; let tenu=false;
+  const lire = ()=>{ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(e){ return null; } };
+  const dl = Date.now()+25000;
+  while(Date.now()<dl){ const b=lire(); if(!b || b.id===id || b.fin<Date.now()){ try{ localStorage.setItem(k, JSON.stringify({id, fin:Date.now()+30000})); }catch(e){} await new Promise(r=>setTimeout(r,40)); const c=lire(); if(!c || c.id===id){ tenu=true; break; } } else await new Promise(r=>setTimeout(r,250)); }
+  try{ return await fn(); } finally { if(tenu){ const c=lire(); if(c && c.id===id){ try{ localStorage.removeItem(k); }catch(e){} } } }
+}
+window.sbExclusif = sbExclusif;
 async function sbPull(){
   const P = await sbProt();
-  const r = await P.pull();
+  const r = await sbExclusif('sync', ()=>P.pull());
   if(!r) return null;
   try{ localStorage.setItem('pilotage_known_'+protPid(),'1'); }catch(e){}
   _sbLast = r.parts.slice();
@@ -7640,7 +7671,7 @@ async function sbPush(data){
   if(window.PILOTAGE_RO) return;
   const db = await sbDb(), P = await sbProt();
   const str = lightJSON(data);
-  const meta = await P.push(str, {cnt: window.protEng.compter(data), force: !!window._sbForce});
+  const meta = await sbExclusif('sync', ()=>P.push(str, {cnt: window.protEng.compter(data), force: !!window._sbForce}));
   window._sbForce = false; _sbLast = P.parts.slice(); protBaseSet(meta.ts);
   try{ localStorage.setItem('pilotage_known_'+protPid(),'1'); }catch(e){}
   try{ if(typeof window.chResumeEcrire==='function') await window.chResumeEcrire(db); }catch(e){ /* le résumé est un plus : il ne bloque jamais la sauvegarde */ }
@@ -7743,7 +7774,8 @@ function scheduleSupabaseSync(){
   sbDirty(true);
   setSyncStatus('pending','Enregistrement…');
   clearTimeout(sbSyncTimer);
-  sbSyncTimer = setTimeout(pushToSupabase, 900);
+  /* au plus un envoi toutes les 3 s : les modifications rapprochées partent ensemble */
+  sbSyncTimer = setTimeout(pushToSupabase, Math.max(900, (window._sbFinEnvoi||0)+3000-Date.now()));
 }
 async function pushToSupabase(){
   if(!SB_ENABLED || sbHold) return;
@@ -7770,19 +7802,56 @@ async function pushToSupabase(){
     if(navigator.onLine===false) setSyncStatus('ko','📴 Hors ligne — saisies gardées sur l’appareil, envoi au retour du réseau');
     else setSyncStatus('ko','Hors ligne — non synchronisé ('+String((e&&(e.code||e.message))||e).slice(0,60)+') · nouvel essai automatique');
     sbRetryLater();
-  } finally { sbBusy = false; }
+  } finally { sbBusy = false; window._sbFinEnvoi = Date.now(); }
 }
 /* Mode hors ligne : tout est enregistré sur l'appareil ; dès que le réseau revient, les saisies en attente partent en ligne */
 let _sbRetryT=null, _sbRetryN=0;
-function sbRetryLater(){ clearTimeout(_sbRetryT); const d=Math.min(60000, 5000*Math.pow(2,Math.min(_sbRetryN++,4))); _sbRetryT=setTimeout(()=>{ if(sbDirty() && navigator.onLine!==false) pushToSupabase(); else if(sbDirty()) sbRetryLater(); }, d); }
+function sbRetryLater(){ clearTimeout(_sbRetryT); const d=Math.min(60000, 5000*Math.pow(2,Math.min(_sbRetryN++,4))); _sbRetryT=setTimeout(()=>{ if(document.visibilityState==='hidden') return; if(sbDirty() && navigator.onLine!==false) pushToSupabase(); else if(sbDirty()) sbRetryLater(); }, d); }
 window.addEventListener('online',()=>{ _sbRetryN=0; if(sbDirty()){ setSyncStatus('pending','🔄 Réseau revenu — envoi des saisies hors ligne…'); setTimeout(pushToSupabase, 800); } });
 window.addEventListener('offline',()=>{ setSyncStatus('ko','📴 Hors ligne — saisies gardées sur l’appareil, envoi au retour du réseau'); });
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible' && sbDirty() && navigator.onLine!==false) setTimeout(pushToSupabase, 500); });
-async function initSupabaseSync(){
+/* ===== Lecture en ligne : une seule initialisation active, relances espacées avec attente croissante PARTAGÉE entre onglets, rien dans les onglets en arrière-plan ===== */
+const LECT_KEY = 'pilotage_lecture_ko', LECT_MAX = 6;
+function lectEtat(){ try{ const o=JSON.parse(localStorage.getItem(LECT_KEY+'_'+protPid())||'null'); return o&&typeof o==='object'?o:{n:0,until:0}; }catch(e){ return {n:0,until:0}; } }
+function lectSet(o){ try{ if(o) localStorage.setItem(LECT_KEY+'_'+protPid(), JSON.stringify(o)); else localStorage.removeItem(LECT_KEY+'_'+protPid()); }catch(e){} }
+/* attente avant le prochain essai : 5, 10, 20, 40, 80 puis plafond 120 s (+ un peu de hasard pour que deux onglets ne partent pas ensemble) */
+function lectAttente(n){ return Math.min(120000, 5000*Math.pow(2, Math.max(0,n-1))) + Math.floor(Math.random()*1500); }
+window.protAttenteManuelle = ()=>Math.min(60000, 5000*Math.pow(2, Math.min(4, lectEtat().n)));
+let _initT=null, _initBusy=false, _initVis=false, _initCpt=null;
+function initCompteur(until){
+  clearInterval(_initCpt);
+  _initCpt=setInterval(()=>{ const r=Math.ceil((until-Date.now())/1000); if(r<=0){ clearInterval(_initCpt); return; } if(document.visibilityState==='visible') setSyncStatus('ko','Chargement en ligne incomplet — nouvel essai dans '+r+' s'); },1000);
+}
+function initRelancer(ms){
+  clearTimeout(_initT); _initVis=false;
+  const until=Date.now()+ms; initCompteur(until);
+  _initT=setTimeout(function go(){
+    clearInterval(_initCpt);
+    if(document.visibilityState==='hidden'){ _initVis=true; return; }
+    const st=lectEtat(); if(st.until>Date.now()){ initRelancer(st.until-Date.now()+200); return; }
+    sbHold=false; initSupabaseSync({auto:true});
+  }, ms);
+}
+document.addEventListener('visibilitychange',()=>{ if(_initVis && document.visibilityState==='visible'){ _initVis=false; initRelancer(1500+Math.floor(Math.random()*1500)); } });
+/* échec de lecture : on note l'essai (partagé), on programme le suivant avec une attente plus longue ; au bout de LECT_MAX essais automatiques, on s'arrête et on l'explique */
+function lectEchec(e){
+  const st=lectEtat(), n=st.n+1, w=lectAttente(n); lectSet({n, until:Date.now()+w});
+  if(n>=LECT_MAX){ clearTimeout(_initT); clearInterval(_initCpt); setSyncStatus('ko','Chargement en ligne incomplet — réessayez quand vous voulez'); if(!protModalOuvert()){ try{ window.protRefusOuvrir({prot:true, code:'lecture'}); }catch(_){} } return; }
+  initRelancer(w);
+}
+function protModalOuvert(){ return !!document.querySelector('#modalBody [data-pa="relire"]'); }
+function protFermerFenetre(){ try{ if(protModalOuvert()) closeModal(); }catch(e){} }
+async function initSupabaseSync(opt){
+  if(_initBusy) return;
+  _initBusy=true;
+  try{ return await initSupabaseSyncImpl(opt||{}); } finally { _initBusy=false; }
+}
+async function initSupabaseSyncImpl(opt){
   if(!SB_ENABLED){ setSyncStatus('off','Stockage local uniquement'); return; }
   setSyncStatus('pending','Connexion au stockage en ligne…');
   try{
     const remote = await sbPull();
+    lectSet(null); clearTimeout(_initT); clearInterval(_initCpt); protFermerFenetre();
     /* Les données locales appartiennent-elles à un autre projet ? (changement de projet sur cet appareil) */
     const pidNow = (window.PILOTAGE_PROJET&&window.PILOTAGE_PROJET.id)||''; let pidOld=''; try{ pidOld=localStorage.getItem('pilotage_pid')||''; }catch(e){}
     if(pidNow && pidOld && pidOld!==pidNow){
@@ -7842,10 +7911,11 @@ async function initSupabaseSync(){
     window._initTry=0; setTimeout(()=>{ try{ window.protNotifierOrphelins(window._protInst); }catch(e){} },1500);
   } catch(e){
     console.error('Supabase indisponible', e);
-    if(e && e.prot){ sbHold=true; setSyncStatus('ko','Chargement en ligne incomplet — sauvegarde en pause'); try{ window.protRefusOuvrir(e); }catch(_){} return; }
+    if(e && e.prot){ sbHold=true; setSyncStatus('ko','Chargement en ligne incomplet — sauvegarde en pause'); if(!(opt&&opt.auto)){ try{ window.protRefusOuvrir(e); }catch(_){} } if(window.PILOTAGE_SB) lectEchec(e); return; }
     setSyncStatus('ko','Hors ligne — stockage local uniquement ('+String((e&&(e.code||e.message))||e).slice(0,80)+')');
-    /* lecture impossible (réseau, connexion) : on réessaie le chargement ; en attendant AUCUNE sauvegarde ne part */
-    if(window.PILOTAGE_SB && (window._initTry=(window._initTry||0)+1)<=5) setTimeout(()=>{ initSupabaseSync(); }, 4000*window._initTry);
+    /* lecture impossible (réseau, connexion) : nouvel essai espacé (attente croissante, plafond) ; en attendant AUCUNE sauvegarde ne part */
+    if(!(opt&&opt.auto) && navigator.onLine!==false && window.PILOTAGE_SB){ try{ window.protRefusOuvrir({prot:true, code:'lecture'}); }catch(_){} }
+    if(window.PILOTAGE_SB) lectEchec(e);
   }
 }
 /* Sauvegarde refusée par un garde-fou : on attend le choix de l'utilisateur, rien n'est écrasé */
@@ -7878,7 +7948,7 @@ window.protAct = async function(a){
       renderAll(); await pushToSupabase();
       miniAlert('Fusion faite : '+r.ajoutes+' élément(s) de cet appareil ont été ajoutés aux données en ligne.');
     }
-    else if(a==='relire'){ sbHold=false; await initSupabaseSync(); }
+    else if(a==='relire'){ sbHold=false; clearTimeout(_initT); clearInterval(_initCpt); await initSupabaseSync({manuel:true}); }
     else if(a==='versions') window.protVersionsOuvrir();
   }catch(e){ console.error(e); if(typeof miniAlert==='function') miniAlert('Action impossible : '+String((e&&e.message)||e).slice(0,120)); }
 };
