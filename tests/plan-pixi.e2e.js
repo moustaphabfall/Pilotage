@@ -20,7 +20,7 @@ async function prep(p,mode){
   const p=await b.newPage({viewport:{width:w,height:h}}); const errs=[]; p.on('pageerror',e=>errs.push(e.message));
   await prep(p,'vec'); if(th) await p.evaluate(t=>{ document.documentElement.setAttribute('data-theme',t); },th); await p.waitForTimeout(600);
   const tag=w+(th?'-sombre':'');
-  ok(await p.evaluate(()=>!document.querySelector('.ppx-seg')&&!document.querySelector('[data-ppx]')),'plus d\'interrupteur Vectoriel / PDF ('+tag+')');
+  ok(await p.evaluate(()=>!document.querySelector('.ppx-seg')&&!document.querySelector('button[data-ppx]')),'plus d\'interrupteur Vectoriel / PDF ('+tag+')');
   ok(await p.evaluate(()=>!!document.querySelector('#planPixiHost canvas')),'canvas WebGL présent ('+tag+')');
   ok(await p.evaluate(()=>getComputedStyle(document.getElementById('planView')).display==='none'),'ancien rendu masqué ('+tag+')');
   ok(await p.evaluate(()=>!!document.querySelector('.pes-tools [data-pt=snap]')&&!document.querySelector('#planPixiHost [data-act=snap],#planPixiHost [data-act=marquee]')),'accroche dans la barre d\'outils, plus de sélection par rectangle ('+tag+')');

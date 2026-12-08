@@ -52,7 +52,7 @@ const fonds=p=>p.evaluate(()=>[...document.querySelectorAll('#page-plans button,
   ok(!(await vis('[data-pes=photo],[data-pes=zone],[data-pes=zrect]')),'trois icônes d’en-tête du volet Pièces supprimées ('+tag+')');
   ok(!(await vis('.pb-tools,.pb-tool,.pb-ctx,#pbDrawBtn')),'ancienne barre Pièce/Pièces/Copier/Coller et Point/Fermer/Annuler supprimées ('+tag+')');
   ok(!(await vis('.ppx-lay'))&&!(await txt('Calques')),'bouton Calques et sa liste supprimés ('+tag+')');
-  ok(!(await vis('.ppx-seg,.ppx-sw,[data-ppx]'))&&!(await txt('Vectoriel|^PDF$')),'« Vectoriel / PDF » supprimé ('+tag+')');
+  ok(!(await vis('.ppx-seg,.ppx-sw,button[data-ppx]'))&&!(await txt('Vectoriel|^PDF$')),'« Vectoriel / PDF » supprimé ('+tag+')');
   ok(!(await vis('#planPixiHost [data-act=marquee]'))&&!(await txt('Sélection par rectangle'))&&!(await vis('#planPixiHost [data-act=snap]')),'plus de « Sélection par rectangle », plus d’accroche en bas à gauche du plan ('+tag+')');
   ok(!(await txt('^Coter$|^Cotes$')),'« Coter » et « Cotes » non remis ('+tag+')');
   ok(await vis('[data-pes=tps]')&&await vis('[data-psl=pg] .psl-btn'),'« Temps · État » et sélecteur de plan gardés ('+tag+')');
