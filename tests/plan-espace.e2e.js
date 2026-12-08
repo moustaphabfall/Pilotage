@@ -43,16 +43,17 @@ const inter=(a,b)=>a&&b&&a.l<b.r-1&&b.l<a.r-1&&a.t<b.b-1&&b.t<a.b-1;
   ok(await p.evaluate(()=>!document.querySelector('.et-toggle')&&!/Conception/.test(document.getElementById('page-plans').innerText)),'plus de bascule Exé | Conception ('+tag+')');
   ok(await p.evaluate(()=>!!document.querySelector('#planPixiHost canvas')),'canvas du plan ('+tag+')');
   /* --- ouvrages associés (positionnés sur le plan + rattachés à une pièce du plan) --- */
-  const cnt=await p.evaluate(()=>{ const s=document.querySelector('#plOuvBar summary'); return s?s.textContent:''; }); ok(/Ouvrages associés \(3\)/.test(cnt),'compteur : 3 ouvrages associés ('+cnt+') ('+tag+')');
+  /* le bouton « Ouvrages associés » est supprimé de la barre : le décompte et la commande par lot restent disponibles dans les données du plan */
+  const cnt=await p.evaluate(()=>planOuvLots(planById(planSel)).reduce((a,x)=>a+x.n,0)); ok(cnt===3,'3 ouvrages associés au plan ('+cnt+') ('+tag+')'); ok(await p.evaluate(()=>!document.querySelector('#plOuvBar')),'plus de bouton « Ouvrages associés » ('+tag+')');
   await p.evaluate(()=>{ pesVue='det'; renderPlans(true); }); await p.waitForTimeout(1200);
   ok(await p.evaluate(()=>document.querySelectorAll('#pesOv .pz-pt').length)===3,'3 ouvrages en pastilles (vue détaillée) sur le plan, pas celui d’un autre plan ('+tag+')');
-  await p.evaluate(()=>{ document.querySelector('#plOuvBar summary').click(); }); await p.waitForTimeout(200);
-  ok(await p.evaluate(()=>document.querySelectorAll('#plOuvBar .plo-l').length)===3,'une commande par lot + « Tous les lots » ('+tag+')');
-  await p.evaluate(()=>{ const bt=[...document.querySelectorAll('#plOuvBar .plo-l')].find(x=>/Électricité/.test(x.textContent)); bt.click(); }); await p.waitForTimeout(400);
+
+  ok(await p.evaluate(()=>planOuvLots(planById(planSel)).length)===2,'un lot par lot d’ouvrages ('+tag+')');
+  await p.evaluate(()=>{ planOuvToggle('LOT-A'); }); await p.waitForTimeout(400);
   ok(await p.evaluate(()=>{ const v=PlanPixiApp.getView(); return v.getLayerVisible()['ouv:LOT-A']===false; }),'masquer le lot Électricité ('+tag+')');
-  await p.evaluate(()=>{ const bt=[...document.querySelectorAll('#plOuvBar .plo-l')].find(x=>/Électricité/.test(x.textContent)); bt.click(); }); await p.waitForTimeout(300);
+  await p.evaluate(()=>{ planOuvToggle('LOT-A'); }); await p.waitForTimeout(400);
   ok(await p.evaluate(()=>PlanPixiApp.getView().getLayerVisible()['ouv:LOT-A']!==false),'ré-afficher le lot ('+tag+')');
-  await p.evaluate(()=>{ const d=document.querySelector('#plOuvBar'); if(d&&d.open) d.querySelector('summary').click(); });
+
   /* --- sélecteur --- */
   await p.evaluate(()=>{ document.querySelector('[data-psl=pg] .psl-btn').click(); }); await p.waitForTimeout(300);
   const dd=await p.evaluate(()=>({niv:[...document.querySelectorAll('.psl-niv')].map(x=>x.textContent.replace(/\s+/g,' ')),lots:[...document.querySelectorAll('.psl-lot')].map(x=>x.textContent),pl:[...document.querySelectorAll('.psl-pl')].map(x=>x.textContent.replace(/\s+/g,' '))}));
@@ -65,7 +66,7 @@ const inter=(a,b)=>a&&b&&a.l<b.r-1&&b.l<a.r-1&&a.t<b.b-1&&b.t<a.b-1;
   ok(await p.evaluate(()=>[...document.querySelectorAll('.psl-pl')].every(x=>/élec/i.test(x.textContent))&&document.querySelectorAll('.psl-pl').length>=1),'la recherche filtre la liste ('+tag+')');
   await p.evaluate(()=>{ [...document.querySelectorAll('.psl-pl')].find(x=>/élec/i.test(x.textContent)).click(); }); await p.waitForTimeout(900);
   ok(await p.evaluate(()=>planById(planSel).nom==='Plan élec RDC'&&state.repPlanParNiv['R+0']===planSel),'choisir un plan l’affiche et le retient pour le niveau ('+tag+')');
-  ok(await p.evaluate(()=>/\(1\)/.test(document.querySelector('#plOuvBar').textContent)),'ouvrages associés du nouveau plan ('+tag+')');
+  ok(await p.evaluate(()=>planOuvLots(planById(planSel)).reduce((a,x)=>a+x.n,0))===1,'ouvrages associés du nouveau plan ('+tag+')');
   /* niveau : retient le dernier plan du niveau */
   await p.evaluate(()=>{ document.querySelector('[data-psl=pg] .psl-btn').click(); }); await p.waitForTimeout(200);
   await p.evaluate(()=>{ [...document.querySelectorAll('.psl-niv')].find(x=>/R\+1/.test(x.textContent)).click(); }); await p.waitForTimeout(700);
@@ -73,14 +74,14 @@ const inter=(a,b)=>a&&b&&a.l<b.r-1&&b.l<a.r-1&&a.t<b.b-1&&b.t<a.b-1;
   /* --- plan non lu : affiché (PDF/image simple), message court, jamais d'état vide --- */
   await p.evaluate(()=>{ const q=state.plans.find(x=>x.nom==='Plan scan non lu'); planSelChoose(q.id,'pg'); }); await p.waitForTimeout(1200);
   ok(await p.evaluate(()=>!document.getElementById('planVide')),'plan non lu : pas d’état vide ('+tag+')');
-  ok(await p.evaluate(()=>/Plan affiché sans lecture automatique/.test(document.getElementById('ppxNote').textContent)&&!!document.querySelector('#planPixiHost canvas')),'plan non lu : affiché avec le message court ('+tag+')');
-  ok(await p.evaluate(()=>[...document.querySelectorAll('#page-plans button')].some(x=>/Relire le plan/.test(x.textContent))),'plan non lu : « Relire le plan » proposé ('+tag+')');
+  ok(await p.evaluate(()=>!document.getElementById('ppxNote')&&!!document.querySelector('#planPixiHost canvas')),'plan non lu : affiché, sans texte de lecture ('+tag+')');
+  ok(await p.evaluate(()=>![...document.querySelectorAll('#page-plans button')].some(x=>/Relire le plan/.test(x.textContent))),'plan non lu : plus de « Relire le plan » ('+tag+')');
   if(SHOT && (w===390||w===1180)) await p.screenshot({path:path.join(SHOT,'ESP-plan-non-lu-'+tag+'.png')});
   /* la lecture automatique n'existe plus : le plan reste simplement affiché, listé et ouvrable */
   await p.evaluate(async()=>{ const q=state.plans.find(x=>x.nom==='Plan scan non lu'); window.__tr=await planTraiter(q.id,{}); renderPlans(); }); await p.waitForTimeout(1200);
   ok(await p.evaluate(()=>window.__tr&&window.__tr.nPieces===0&&window.__tr.nOuvrages===0&&!state.zonesChantier.some(z=>z.poly&&z.poly.planId===state.plans.find(x=>x.nom==='Plan scan non lu').id)),'plus de lecture automatique : aucune pièce ni ouvrage créés ('+tag+')');
   ok(await p.evaluate(()=>{ planSelOpen='pg'; planSelRedraw(false); const r=[...document.querySelectorAll('.psl-pl')].some(x=>/Plan scan non lu/.test(x.textContent)); planSelOpen=''; planSelRedraw(false); return r; }),'après échec de lecture : le plan est toujours listé ('+tag+')');
-  ok(await p.evaluate(()=>!document.getElementById('planVide')&&!!document.querySelector('#planPixiHost canvas')&&/sans lecture automatique/.test(document.getElementById('ppxNote').textContent)),'après échec de lecture : plan ouvert en affichage simple, message court ('+tag+')');
+  ok(await p.evaluate(()=>!document.getElementById('planVide')&&!!document.querySelector('#planPixiHost canvas')&&!document.getElementById('ppxNote')),'après échec de lecture : plan ouvert en affichage simple ('+tag+')');
   /* --- état vide --- */
   await p.evaluate(()=>{ planSelNiveau('pg','R+2'); }); await p.waitForTimeout(800);
   const vt=await p.evaluate(()=>{ const v=document.getElementById('planVide'); return v?v.innerText.replace(/\s+/g,' ').trim():null; });

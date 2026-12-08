@@ -20,10 +20,10 @@ async function prep(p,mode){
   const p=await b.newPage({viewport:{width:w,height:h}}); const errs=[]; p.on('pageerror',e=>errs.push(e.message));
   await prep(p,'vec'); if(th) await p.evaluate(t=>{ document.documentElement.setAttribute('data-theme',t); },th); await p.waitForTimeout(600);
   const tag=w+(th?'-sombre':'');
-  ok(await p.evaluate(()=>!!document.querySelector('.ppx-sw')),'interrupteur visible ('+tag+')');
+  ok(await p.evaluate(()=>!document.querySelector('.ppx-seg')&&!document.querySelector('[data-ppx]')),'plus d\'interrupteur Vectoriel / PDF ('+tag+')');
   ok(await p.evaluate(()=>!!document.querySelector('#planPixiHost canvas')),'canvas WebGL présent ('+tag+')');
   ok(await p.evaluate(()=>getComputedStyle(document.getElementById('planView')).display==='none'),'ancien rendu masqué ('+tag+')');
-  const sw=await p.evaluate(()=>[...document.querySelectorAll('.ppx-seg button')].map(x=>{ const r=x.getBoundingClientRect(); return [r.width,r.height,r.top]; })); ok(sw.length===2&&sw.every(r=>r[0]>=44&&r[1]>=44)&&new Set(sw.map(r=>Math.round(r[2]))).size===1,'2 boutons (Vectoriel, PDF) alignés de 44 px au moins ('+tag+')');
+  ok(await p.evaluate(()=>!!document.querySelector('.pes-tools [data-pt=snap]')&&!document.querySelector('#planPixiHost [data-act=snap],#planPixiHost [data-act=marquee]')),'accroche dans la barre d\'outils, plus de sélection par rectangle ('+tag+')');
   ok(await p.evaluate(()=>PlanPixiApp.getView().entities().length)>=2,'les pièces sont affichées ('+tag+')');
   if(w===1920&&!th){
    /* sélection : clic sur le Salon */
@@ -84,10 +84,7 @@ async function prep(p,mode){
    { await p.evaluate(()=>{ planPieceSel='ZT1'; renderPlans(true); }); await p.waitForTimeout(700); const c=await sel('pc:ZT1'); const b4=await p.evaluate(()=>JSON.stringify(state.zonesChantier.find(z=>z.id==='ZT1').poly.pts));
      await p.mouse.move(c[0],c[1]); await p.evaluate(()=>document.querySelector('#planPixiHost .ppx-host').focus()); await p.keyboard.press(' '); await p.mouse.move(c[0]+50,c[1]+30,{steps:5}); await p.mouse.down(); await p.mouse.up(); await p.waitForTimeout(600);
      ok(await p.evaluate(b=>JSON.stringify(state.zonesChantier.find(z=>z.id==='ZT1').poly.pts)!==b,b4),'Espace : la pièce suit le pointeur et se dépose au clic'); }
-   /* bascule PDF et Ancien */
-   await p.click('[data-ppx=pdf]'); await p.waitForTimeout(900); ok(await p.evaluate(()=>!!document.querySelector('#planPixiHost canvas')&&localStorage.getItem('planRender')==='pdf'),'mode PDF');
    if(SHOT) await p.screenshot({path:path.join(SHOT,'PXI-bureau-pdf.png')});
-   ok(await p.evaluate(()=>!/Ancien/.test(document.querySelector('.ppx-sw').innerText)),'plus d\'option Ancien');
    ok(await p.evaluate(()=>![...document.querySelectorAll('#pbFly button')].some(b=>/auto|virtuel|Zone/i.test(b.textContent))),'boutons Pièce auto, Contour virtuel et Zone retirés');
   }
   if(SHOT && w===390 && !th){ await p.screenshot({path:path.join(SHOT,'PXI-tel.png')}); }
