@@ -68,7 +68,7 @@ const SEED=()=>{
  ({p,errs}=await neuf(1100));
  await depot(p,[fichier('plan-a.pdf','application/pdf',PDF1)]); await p.click('#dpwRoot [data-corps="GO"]'); await p.click('#dpwRoot [data-lot="Maçonnerie"]');
  await p.selectOption('#dpwType','Plan');
- ok(await p.evaluate(()=>[...document.querySelectorAll('#dpwNiv option')].map(o=>o.value).filter(Boolean).join()==='RDC,R+1,R+2'),'niveaux du projet proposés en liste');
+ ok(await p.evaluate(()=>[...document.querySelectorAll('#dpwNiv option')].map(o=>o.value).filter(Boolean).join()==='R+2,R+1,RDC'),'niveaux du projet proposés en liste');
  await p.click('#dpwRoot [data-dp="ok"]'); ok(await p.evaluate(()=>/Choisissez le niveau du plan/.test(document.querySelector('#dpwMsg').innerText)&&state.ged.length===0&&state.plans.length===0),'plan sans niveau : refusé, rien créé');
  await p.selectOption('#dpwNiv','RDC'); await p.fill('#dpwNom','Plan de coffrage RDC'); await p.click('#dpwRoot [data-dp="ok"]'); await fini(p); await p.waitForTimeout(600);
  await depot(p,[fichier('plan-b.pdf','application/pdf',PDF1)]); await p.click('#dpwRoot [data-corps="GO"]'); await p.click('#dpwRoot [data-lot="Maçonnerie"]'); await p.selectOption('#dpwType','Plan'); await p.selectOption('#dpwNiv','RDC'); await p.fill('#dpwNom','Plan de ferraillage RDC'); await p.click('#dpwRoot [data-dp="ok"]'); await fini(p); await p.waitForTimeout(600);
@@ -144,7 +144,7 @@ const SEED=()=>{
  ok(await p.evaluate(()=>!/peut être lu et rangé/.test(document.getElementById('dpwRoot').innerText)),'plus de « peut être lu et rangé » pour le DWG');
  await p.click('#dpwRoot [data-dp="ok"]'); await fini(p); await p.waitForTimeout(300);
  ok(await p.evaluate(()=>state.ged.length===1&&state.ged[0].type==='Plan'&&!!state.ged[0].fichier&&!state.ged[0].planId),'DWG rangé (type Plan, niveau) sans plan graphique');
- const lire=async(nom,type,buf)=>{ await p.evaluate(async({nom,type,b})=>{ const bin=atob(b), u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); window.depotDocument.lire({file:new File([u],nom,{type})}); },{nom,type,b:buf.toString('base64')}); await p.waitForFunction(()=>document.querySelector('#dpvMain .dpvMsg'),null,{timeout:15000}); const t=await p.evaluate(()=>document.querySelector('#dpvMain .dpvMsg').innerText); await p.click('#dpvRoot [data-vc="fermer"]'); return t; };
+ const lire=async(nom,type,buf)=>{ await p.evaluate(async({nom,type,b})=>{ const bin=atob(b), u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); window.depotDocument.lire({file:new File([u],nom,{type})}); },{nom,type,b:buf.toString('base64')}); await p.waitForFunction(()=>{ const m=document.querySelector('#dpvMain .dpvMsg'); return m&&!/Ouverture/.test(m.innerText); },null,{timeout:15000}); const t=await p.evaluate(()=>document.querySelector('#dpvMain .dpvMsg').innerText); await p.click('#dpvRoot [data-vc="fermer"]'); return t; };
  let t=await lire('coupe.dwg','',Buffer.from('AC1015')); ok(/DWG est rangé et téléchargeable, mais il ne s’affiche pas/.test(t)&&/PDF/.test(t),'lecteur DWG : message honnête : '+t);
  t=await lire('photo.heic','',Buffer.from('x')); ok(/HEIC est rangé/.test(t),'lecteur HEIC : '+t);
  t=await lire('scan.tif','',Buffer.from('x')); ok(/TIF est rangé/.test(t),'lecteur TIF : '+t);
