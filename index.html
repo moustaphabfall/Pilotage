@@ -7864,7 +7864,16 @@ window.espaceBim=(function(){
   function devisTous(){ try{ return finAll().filter(d=>d.type==='devis'); }catch(e){ return []; } }
   const lkey=(d,l,i)=>d.id+'#'+(l.id!=null?l.id:'i'+i);
   function lignesDe(t){ const E=window.assocEng; if(!E||!E.lignesDeOuvrage) return []; try{ return E.lignesDeOuvrage(devisTous(),t.id).map(r=>({d:r.d,l:r.l,k:lkey(r.d,r.l,(r.d.lignes||[]).indexOf(r.l))})); }catch(e){ return []; } }
+  /* lot du plan affiché : le CCTP, le planning et les devis montrés par défaut sont ceux de ce lot */
+  const lk=x=>String(x==null?'':x).trim().toLowerCase();
+  const planLot=()=>{ const p=pl0(); return p?String(p.lot||'').trim():''; };
+  const docLots=g=>(Array.isArray(g.lots)&&g.lots.length?g.lots:[g.corps||'']).map(lk).filter(Boolean);
+  const lotsConnus=()=>{ try{ return pesLotNoms(); }catch(e){ return []; } };
+  const autre=k=>String((U().autre||{})[k]||'');
   function docsMan(m){ return (state.ged||[]).filter(m.test); }
+  function docsLot(m,lot){ return lot?docsMan(m).filter(g=>docLots(g).includes(lk(lot))):[]; }
+  function devisLot(lot){ return lot?devisTous().filter(d=>lk(d.lot)===lk(lot)):[]; }
+  const tacheLot=t=>lk(lotDe(t).nom);
   /* base CCTP issue de la lecture (même structure que la branche des documents techniques) : g.cctp.chap = liste de chapitres {id, num, titre, texte, page}, à plat (parentId facultatif, sinon la profondeur se lit dans le numéro 3.2.1) ou imbriquée (enfants). Le PDF déposé n'est jamais modifié : il reste dans g.fichier. */
   function chapsPlat(g){
     const src=(g&&g.cctp&&Array.isArray(g.cctp.chap))?g.cctp.chap:[], out=[], depthNum=c=>c.num?String(c.num).replace(/[^0-9.]/g,'').split('.').filter(Boolean).length-1:0;
@@ -7954,19 +7963,21 @@ window.espaceBim=(function(){
   }
   function planningRows(L,H,lv){ return L.map(t=>`<div class="esb-r${H.task.has(t.id)?' hl':''}${cur&&cur.kind==='ouvrage'&&cur.id===t.id?' on':''}" style="--lv:${lv||0}" data-rk="${esc(t.id)}"><button type="button" class="esb-t" data-esb="sel" data-kind="ouvrage" data-id="${esc(t.id)}"><span class="esb-nm">${esc(t.quoi||t.id)}</span><small>${t.quand?D(t.quand):'Sans dates'}${(t.dateFin||t.butoir)?' → '+D(t.dateFin||t.butoir):''}</small></button></div>`).join(''); }
   function planningHtml(H){
-    if(!cur){ const L=(state.tasks||[]).filter(t=>t.quand), a=L.map(t=>t.quand).sort()[0], b=L.map(t=>t.dateFin||t.butoir||t.quand).sort().slice(-1)[0];
-      return `<p class="esb-vide">Choisissez une zone ou un ouvrage pour voir quand il commence, quand il finit, ce qui vient avant et après.</p>`+(L.length?`<p class="esb-vide">Projet : ${L.length} tâche${L.length>1?'s':''} datée${L.length>1?'s':''}, du ${D(a)} au ${D(b)}.</p>`:''); }
+    if(!cur){ const lotP=planLot(); if(!lotP) return noLotHtml(); const L=(state.tasks||[]).filter(t=>t.quand&&tacheLot(t)===lk(lotP)), a=L.map(t=>t.quand).sort()[0], b=L.map(t=>t.dateFin||t.butoir||t.quand).sort().slice(-1)[0];
+      return `<p class="esb-vide">Choisissez une zone ou un ouvrage pour voir quand il commence, quand il finit, ce qui vient avant et après.</p>`+(L.length?`<p class="esb-vide">Lot ${esc(lotP)} : ${L.length} tâche${L.length>1?'s':''} datée${L.length>1?'s':''}, du ${D(a)} au ${D(b)}.</p>`:''); }
     if(cur.kind==='ouvrage'){ const t=taskById(cur.id); if(!t) return '';
       const av=avant(t), ap=apres(t);
       return `<div class="esb-sec">Avant (${av.length})</div>`+(av.length?planningRows(av,H,0):'<p class="esb-vide">Rien avant.</p>')
         +`<div class="esb-sec">Cette tâche</div>`+planningRows([t],H,0)+(t.quand?'':'<p class="esb-vide">Pas encore de dates.</p>')
         +`<div class="esb-sec">Après (${ap.length})</div>`+(ap.length?planningRows(ap,H,0):'<p class="esb-vide">Rien après.</p>'); }
-    const L=liees(cur).slice().sort((a,b)=>String(a.quand||'9999').localeCompare(String(b.quand||'9999')));
+    const L=liees(cur).filter(t=>!planLot()||tacheLot(t)===lk(planLot())).slice().sort((a,b)=>String(a.quand||'9999').localeCompare(String(b.quand||'9999')));
     return L.length?`<div class="esb-sec">${L.length} tâche${L.length>1?'s':''} liée${L.length>1?'s':''}, par date</div>`+planningRows(L.slice(0,200),H,0):'<p class="esb-vide">Aucune tâche liée.</p>';
   }
   function cctpHtml(H){
-    let h='', actif=!!cur&&(cur.kind==='ouvrage'||H.cctp.size>0); MANIERES.forEach(m=>{ const G=docsMan(m);
-      h+=`<div class="esb-sec">${esc(m.nom)}</div>`;
+    const lot=planLot(); if(!lot) return noLotHtml(); let h='', actif=!!cur&&(cur.kind==='ouvrage'||H.cctp.size>0), vus=new Set();
+    const docsDe=(m,l)=>docsLot(m,l).concat((state.ged||[]).filter(g=>m.test(g)&&!docLots(g).includes(lk(l))&&[...H.cctp].some(k=>k.split('#')[0]===g.id))).filter(g=>!vus.has(g.id)&&vus.add(g.id));
+    const bloc1=(m,l,titre)=>{ const G=docsDe(m,l);
+      h+=`<div class="esb-sec">${esc(titre)}</div>`;
       if(!G.length){ h+=`<p class="esb-vide">Aucun ${esc(m.nom)} déposé.</p>`; return; }
       G.forEach(g=>{ const k='D:'+g.id, open=!!U().sg[k], P=chapsPlat(g), on=cur&&cur.kind==='cctp'&&cur.id===g.id;
         h+=`<div class="esb-r${on?' on':''}" data-rk="${esc(g.id)}">${P.length?ar(open,`data-esb="node" data-k="${esc(k)}" aria-label="${open?'Replier':'Déplier'} ${esc(g.nom||'Document')}"`):'<span class="esb-ar" aria-hidden="true"></span>'}<button type="button" class="esb-t" data-esb="sel" data-kind="cctp" data-id="${esc(g.id)}"><span class="esb-nm">${esc(g.nom||'Document')}</span><small>${P.length} entrée${P.length>1?'s':''}</small></button></div>`;
@@ -7974,14 +7985,21 @@ window.espaceBim=(function(){
         const by={}; P.forEach(x=>by[x.id]=x); const vis=x=>{ let p=by[x.parent], n=0; while(p&&n++<12){ if(!U().sg['C:'+ckey(g,p)]) return false; p=by[p.parent]; } return true; };
         h+=P.filter(vis).map(c=>{ const kk=ckey(g,c), co=!!U().sg['C:'+kk], link=H.cctp.has(kk), path=H.cpath.has(kk), ina=actif&&!link&&!path;
           return `<div class="esb-r${link?' hl':''}${ina?' ina':''}${cur&&cur.kind==='cctp'&&cur.id===kk?' on':''}" style="--lv:${c.depth+1}" data-rk="${esc(kk)}">${c.enfants?ar(co,`data-esb="node" data-k="${esc('C:'+kk)}" aria-label="${co?'Replier':'Déplier'} ${esc(chapNom(c))}"`):'<span class="esb-ar" aria-hidden="true"></span>'}<button type="button" class="esb-t" data-esb="sel" data-kind="cctp" data-id="${esc(kk)}"${c.texte?` title="${esc(c.texte.slice(0,200))}"`:''}><span class="esb-nm">${esc(chapNom(c))}</span>${c.page?`<small>p. ${esc(c.page)}</small>`:''}</button></div>`; }).join('');
-      }); });
+      }); };
+    MANIERES.forEach(m=>bloc1(m,lot,m.nom+' · lot '+lot));
+    const au=autre('cctp'); if(au) MANIERES.forEach(m=>bloc1(m,au,'Autre lot : '+au));
+    h+=`<div class="esb-acts"><button type="button" class="esb-btn" data-esb="autre" data-k="cctp">${au?'Changer d’autre lot':'Voir un autre lot'}</button>${au?`<button type="button" class="esb-btn" data-esb="autre0" data-k="cctp">Revenir au lot du plan</button>`:''}</div>`;
     return h;
   }
+  function noLotHtml(){ const L=lotsConnus(); return `<p class="esb-vide">Aucun lot : choisissez un lot.</p><div class="esb-dl">${L.map(n=>`<button type="button" data-esb="setlot" data-v="${esc(n)}">${esc(n)}</button>`).join('')||'<p class="esb-vide">Aucun lot dans le projet.</p>'}</div>`; }
   function devisHtml(H){
-    const DV=devisTous(); if(!DV.length) return '<p class="esb-vide">Aucun devis dans le projet.</p>';
+    const lot=planLot(); if(!lot) return noLotHtml(); const au=autre('devis');
+    const vus=new Set(), DV=devisLot(lot).concat(devisTous().filter(d=>lk(d.lot)!==lk(lot)&&[...H.devis].some(k=>k.split('#')[0]===d.id))).concat(au?devisLot(au):[]).filter(d=>!vus.has(d.id)&&vus.add(d.id));
+    const pied=`<div class="esb-acts"><button type="button" class="esb-btn" data-esb="autre" data-k="devis">${au?'Changer d’autre lot':'Voir un autre lot'}</button>${au?`<button type="button" class="esb-btn" data-esb="autre0" data-k="devis">Revenir au lot du plan</button>`:''}</div>`;
+    if(!DV.length) return `<p class="esb-vide">Aucun devis pour le lot ${esc(lot)}.</p>`+pied;
     return DV.map(d=>{ const k='V:'+d.id, open=!!U().sg[k], L=d.lignes||[], on=cur&&cur.kind==='devis'&&cur.id===d.id;
       return `<div class="esb-r${on?' on':''}" data-rk="${esc(d.id)}">${L.length?ar(open,`data-esb="node" data-k="${esc(k)}" aria-label="${open?'Replier':'Déplier'} le devis"`):'<span class="esb-ar" aria-hidden="true"></span>'}<button type="button" class="esb-t" data-esb="sel" data-kind="devis" data-id="${esc(d.id)}"><span class="esb-nm">${d.numero?'N° '+esc(d.numero)+' · ':''}${esc(d.titre||'Devis')}</span><small>${L.length} ligne${L.length>1?'s':''}</small></button></div>`
-        +(open?L.slice(0,300).map((l,i)=>{ const kk=lkey(d,l,i); return `<div class="esb-r${H.devis.has(kk)?' hl':''}${cur&&cur.kind==='devis'&&cur.id===kk?' on':''}" style="--lv:1" data-rk="${esc(kk)}"><button type="button" class="esb-t" data-esb="sel" data-kind="devis" data-id="${esc(kk)}"><span class="esb-nm">${esc(l.libelle||l.designation||'Ligne')}</span><small>${l.montant==null||l.montant===''?'':esc(l.montant)}</small></button></div>`; }).join('')+(L.length>300?`<p class="esb-vide">… ${L.length-300} autres lignes</p>`:''):''); }).join('');
+        +(open?L.slice(0,300).map((l,i)=>{ const kk=lkey(d,l,i); return `<div class="esb-r${H.devis.has(kk)?' hl':''}${cur&&cur.kind==='devis'&&cur.id===kk?' on':''}" style="--lv:1" data-rk="${esc(kk)}"><button type="button" class="esb-t" data-esb="sel" data-kind="devis" data-id="${esc(kk)}"><span class="esb-nm">${esc(l.libelle||l.designation||'Ligne')}</span><small>${l.montant==null||l.montant===''?'':esc(l.montant)}</small></button></div>`; }).join('')+(L.length>300?`<p class="esb-vide">… ${L.length-300} autres lignes</p>`:''):''); }).join('')+pied;
   }
   function gaucheHtml(pl){
     const H=hlSets(), t=cur&&cur.kind==='ouvrage'?taskById(cur.id):null, C=CT();
@@ -7990,7 +8008,7 @@ window.espaceBim=(function(){
       const ch=chapsDeOuvrage(t); rc=ch.length?chapNom(ch[0].c)+(ch.length>1?' (+'+(ch.length-1)+')':''):''; const li=lignesDe(t); rd=li.length?(li[0].l.libelle||li[0].l.designation||'Ligne')+(li.length>1?' (+'+(li.length-1)+')':''):''; }
     else if(cur){ const L=liees(cur); const tag=L.length+' ouvrage'+(L.length>1?'s':''); rz=cur.kind==='zone'?(C&&C.noeud(cur.id)?C.noeud(cur.id).nom:''):''; rp=cur.kind==='zone'?tag:''; rc=cur.kind==='cctp'?tag:''; rd=cur.kind==='devis'?tag:''; }
     const nZ=C?(()=>{ try{ return C.descendre('P:'+((state.projet&&state.projet.id)||'projet')).filter(x=>x.type==='piece'||x.type==='compartiment').length; }catch(e){ return 0; } })():0;
-    const nC=MANIERES.reduce((a,m)=>a+docsMan(m).length,0), nD=devisTous().length, nP=(state.tasks||[]).filter(x=>x.quand).length;
+    const lotP=planLot(), nC=MANIERES.reduce((a,m)=>a+docsLot(m,lotP).length,0), nD=devisLot(lotP).length, nP=(state.tasks||[]).filter(x=>x.quand&&lotP&&tacheLot(x)===lk(lotP)).length;
     return `<div class="esb-lb"><button type="button" data-esb="tout" data-v="1">Tout déplier</button><button type="button" data-esb="tout" data-v="0">Tout replier</button></div>`
       +bloc('zones','Zones',rz,nZ,()=>zonesHtml(H))+bloc('planning','Planning',rp,nP,()=>planningHtml(H))+bloc('cctp','CCTP',rc,nC,()=>cctpHtml(H))+bloc('devis','Devis',rd,nD,()=>devisHtml(H));
   }
@@ -8060,18 +8078,19 @@ window.espaceBim=(function(){
     const t=taskById(id), C=CT(); if(!t||!C) return; const L=C.descendre('P:'+((state.projet&&state.projet.id)||'projet')).filter(x=>x.type==='piece'||x.type==='compartiment');
     dlg('Associer à une zone',`<div class="esb-dl">${L.map(n=>`<button type="button" class="esb-c" data-esb="zset" data-id="${esc(t.id)}" data-z="${esc(n.id)}"><span>${esc(C.chemin(n.key).replace(/^[^›]*› ?/,'')||n.nom)}</span></button>`).join('')||'<p class="esb-vide">Aucune zone. Dessinez-en une sur le plan avec les outils.</p>'}</div>`);
   }
-  function cctpDlg(id,docId){
-    const t=taskById(id); if(!t) return; const G=[].concat(...MANIERES.map(m=>docsMan(m)));
-    if(!docId){ dlg('Associer à un chapitre',`<div class="esb-dl">${G.map(g=>`<button type="button" class="esb-c" data-esb="cdoc" data-id="${esc(id)}" data-d="${esc(g.id)}"><span>${esc(g.nom||'Document')}<small>${chapsDe(g).length} chapitre(s)</small></span></button>`).join('')||'<p class="esb-vide">Aucun CCTP déposé. Déposez-le dans la bibliothèque du projet.</p>'}</div>`); return; }
+  function cctpDlg(id,docId,lotSel){
+    const t=taskById(id); if(!t) return; const lot=lotSel===undefined?planLot():lotSel; if(!lot&&!docId){ dlg('Associer à un chapitre',noLotHtml()); return; } const G=[].concat(...MANIERES.map(m=>docsLot(m,lot)));
+    if(!docId){ dlg('Associer à un chapitre — lot '+lot,`<div class="esb-dl">${G.map(g=>`<button type="button" class="esb-c" data-esb="cdoc" data-id="${esc(id)}" data-d="${esc(g.id)}"><span>${esc(g.nom||'Document')}<small>${chapsDe(g).length} chapitre(s)</small></span></button>`).join('')||'<p class="esb-vide">Aucun CCTP déposé pour ce lot. Déposez-le dans la bibliothèque du projet.</p>'}</div><div class="esb-acts"><button type="button" class="esb-btn" data-esb="cautre" data-id="${esc(id)}">Autre lot</button></div>`); return; }
     const g=(state.ged||[]).find(x=>x.id===docId); if(!g) return; const P=chapsPlat(g), by={}; P.forEach(x=>by[x.id]=x);
     dlg(g.nom||'Chapitres',`<p class="esb-vide" style="margin:0 0 6px">Touchez les chapitres qui concernent cet ouvrage. Touchez-les encore pour retirer le lien.</p><div class="esb-dl">${P.map(c=>{ const k=ckey(g,c), on=(t.cctpIds||[]).includes(k); return `<button type="button" class="esb-c${on?' on':''}" style="padding-inline-start:${10+c.depth*16}px" role="checkbox" aria-checked="${on}" data-esb="ctog" data-id="${esc(id)}" data-k="${esc(k)}">${on?'☑':'☐'} <span>${esc(chapNom(c))}${on?`<small>${esc(SRC[cSrc(t,k)]||'')}</small>`:''}</span></button>`; }).join('')||'<p class="esb-vide">Aucun chapitre enregistré pour ce document.</p>'}</div>`,`<button type="button" class="pad-b" data-esb="cdocs" data-id="${esc(id)}">Autre document</button><button type="button" class="pad-pri" data-esb="dclose">Terminé</button>`);
   }
-  function devisDlg(id,did){
-    const t=taskById(id); if(!t) return; const DV=devisTous();
-    if(!did){ dlg('Associer à une ligne de devis',`<div class="esb-dl">${DV.map(d=>`<button type="button" class="esb-c" data-esb="ddev" data-id="${esc(id)}" data-d="${esc(d.id)}"><span>${d.numero?'N° '+esc(d.numero)+' · ':''}${esc(d.titre||'Devis')}<small>${(d.lignes||[]).length} ligne(s)</small></span></button>`).join('')||'<p class="esb-vide">Aucun devis dans le projet.</p>'}</div>`); return; }
+  function devisDlg(id,did,lotSel){
+    const t=taskById(id); if(!t) return; const lot=lotSel===undefined?planLot():lotSel, DV=lot?devisLot(lot):devisTous();
+    if(!did){ dlg('Associer à une ligne de devis'+(lot?' — lot '+lot:''),`<div class="esb-dl">${DV.map(d=>`<button type="button" class="esb-c" data-esb="ddev" data-id="${esc(id)}" data-d="${esc(d.id)}"><span>${d.numero?'N° '+esc(d.numero)+' · ':''}${esc(d.titre||'Devis')}<small>${(d.lignes||[]).length} ligne(s)</small></span></button>`).join('')||'<p class="esb-vide">Aucun devis pour ce lot.</p>'}</div><div class="esb-acts"><button type="button" class="esb-btn" data-esb="dautre" data-id="${esc(id)}">Autre lot</button></div>`); return; }
     const d=finById(did); if(!d) return; const E=window.assocEng;
     dlg(d.titre||'Devis',`<div class="esb-dl">${(d.lignes||[]).map((l,i)=>{ const on=E&&E.liee(l,t.id); return `<button type="button" class="esb-c${on?' on':''}" data-esb="dlig" data-id="${esc(id)}" data-k="${esc(lkey(d,l,i))}"><span>${esc(l.libelle||l.designation||'Ligne')}<small>qté ${l.qte==null||l.qte===''?'—':esc(l.qte)} · ${l.montant==null||l.montant===''?'—':esc(l.montant)}${on?' · déjà associée':''}</small></span></button>`; }).join('')||'<p class="esb-vide">Ce devis n’a pas de ligne.</p>'}</div>`,`<button type="button" class="pad-b" data-esb="ddevs" data-id="${esc(id)}">Autre devis</button>`);
   }
+  function lotDlg(titre,act,extra){ dlg(titre,`<div class="esb-dl">${lotsConnus().map(n=>`<button type="button" class="esb-c" data-esb="${act}" ${extra||''} data-v="${esc(n)}">${esc(n)}</button>`).join('')||'<p class="esb-vide">Aucun lot dans le projet.</p>'}</div>`); }
   function datesDlg(id){ const t=taskById(id); if(!t) return; dlg('Fixer les dates',`<div class="esb-dr"><label class="pad-fl">Début<input type="date" id="esbD1" value="${esc(String(t.quand||'').slice(0,10))}"></label><label class="pad-fl">Fin<input type="date" id="esbD2" value="${esc(String(t.dateFin||t.butoir||'').slice(0,10))}"></label></div><p class="pad-msg" id="esbDm"></p>`,`<button type="button" class="pad-b" data-esb="dclose">Annuler</button><button type="button" class="pad-pri" data-esb="dsave" data-id="${esc(id)}">Enregistrer</button>`); }
   const PRESETS=['Date de pose','Date de commande','Date de livraison','Fournisseur','Statut','Observation'];
   function propDlg(id){ const t=taskById(id); if(!t) return; dlg('Ajouter une propriété',`<div class="esb-dr"><label class="pad-fl">Nom<select id="esbPn">${PRESETS.map(p=>`<option>${esc(p)}</option>`).join('')}</select></label><label class="pad-fl">Valeur<input id="esbPv" type="date"></label></div><p class="pad-msg" id="esbDm"></p>`,`<button type="button" class="pad-b" data-esb="dclose">Annuler</button><button type="button" class="pad-pri" data-esb="psave" data-id="${esc(id)}">Ajouter</button>`);
@@ -8095,12 +8114,20 @@ window.espaceBim=(function(){
     else if(a==='assoc-devis') devisDlg(id);
     else if(a==='dclose') dlgClose();
     else if(a==='zset'){ const t=taskById(id), z=zoneById(b.dataset.z); if(t&&z){ t.zoneChantierId=z.id; t.zoneChantierIds=[z.id]; t.zone=z.nom||''; if(!t.niveau&&z.niveau) t.niveau=z.niveau; } dlgClose(); apres_(); }
-    else if(a==='cdoc') cctpDlg(id,b.dataset.d);
+    else if(a==='cdoc') cctpDlg(id,b.dataset.d,'');
     else if(a==='cdocs') cctpDlg(id);
     else if(a==='ctog'){ const t=taskById(id); if(t){ t.cctpIds=Array.isArray(t.cctpIds)?t.cctpIds:[]; const i=t.cctpIds.indexOf(k); if(i<0){ t.cctpIds.push(k); cSet(t,k,'utilisateur'); } else { t.cctpIds.splice(i,1); if(t.cctpSrc) delete t.cctpSrc[k]; } apres_(); const i2=k.indexOf('#'); cctpDlg(id,k.slice(0,i2)); } }
+    else if(a==='setlot'){ const p=pl0(); if(p){ p.lot=b.dataset.v; } apres_(); }
+    else if(a==='autre') lotDlg('Choisir un autre lot','autreset','data-k="'+k+'"');
+    else if(a==='autreset'){ s.autre=s.autre||{}; s.autre[k]=b.dataset.v; dlgClose(); uiSave(); re(); }
+    else if(a==='autre0'){ s.autre=s.autre||{}; s.autre[k]=''; uiSave(); re(); }
+    else if(a==='cautre') lotDlg('CCTP d’un autre lot','cautreset','data-id="'+id+'"');
+    else if(a==='cautreset') cctpDlg(id,null,b.dataset.v);
+    else if(a==='dautre') lotDlg('Devis d’un autre lot','dautreset','data-id="'+id+'"');
+    else if(a==='dautreset') devisDlg(id,null,b.dataset.v);
     else if(a==='cval'){ const t=taskById(id); if(t){ cSet(t,k,'valide'); apres_(); } }
     else if(a==='cret'){ const t=taskById(id); if(t) miniConfirm('Retirer ce chapitre de l’ouvrage ?',()=>{ t.cctpIds=(t.cctpIds||[]).filter(x=>x!==k); if(t.cctpSrc) delete t.cctpSrc[k]; apres_(); }); }
-    else if(a==='ddev') devisDlg(id,b.dataset.d);
+    else if(a==='ddev') devisDlg(id,b.dataset.d,'');
     else if(a==='ddevs') devisDlg(id);
     else if(a==='dlig'){ const t=taskById(id), i=k.indexOf('#'), d=finById(k.slice(0,i)), E=window.assocEng; if(t&&d&&E){ const l=(d.lignes||[]).find((x,n)=>lkey(d,x,n)===k); if(l){ if(E.liee(l,t.id)){ try{ E.delier(l,t.id); }catch(x){} } else { try{ E.lier(l,t.id,'plan'); }catch(x){} } } } apres_(); devisDlg(id,k.slice(0,i)); }
     else if(a==='dsave'){ const t=taskById(id), d1=document.getElementById('esbD1').value, d2=document.getElementById('esbD2').value; if(d1&&d2&&d2<d1){ document.getElementById('esbDm').textContent='La fin doit venir après le début.'; return; } if(t){ t.quand=d1||''; if(d2){ t.dateFin=d2; t.butoir=d2; } if(d1&&d2){ try{ t.dureeEstimee=Math.max(1,dtDays(d1,d2)+1); }catch(x){} } } dlgClose(); apres_(); }

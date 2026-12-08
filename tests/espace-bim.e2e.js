@@ -13,8 +13,9 @@ async function prep(p,opt){
   await p.evaluate(opts=>{
     const cv=document.createElement('canvas'); cv.width=800; cv.height=600; const g=cv.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,800,600); g.strokeStyle='#000'; g.lineWidth=4; g.strokeRect(60,60,300,200); g.strokeRect(360,60,300,200);
     ['R+0','R+1'].forEach(v=>{ if(!state.niveaux.includes(v)) state.niveaux.push(v); });
-    state.plans=[{id:'PLBIM',nom:'Plan archi RDC',niveau:'R+0',lot:'Architecture',typeDoc:'Plan de repérage',src:cv.toDataURL('image/png'),echelle:{mpp:0.025},
+    state.plans=[{id:'PLBIM',nom:'Plan archi RDC',niveau:'R+0',lot:'Électricité',typeDoc:'Plan de repérage',src:cv.toDataURL('image/png'),echelle:{mpp:0.025},
       vec:{unit:'m',recale:true,vectoriel:true,segments:[[0,0,10,0],[10,0,10,6],[10,6,0,6],[0,6,0,0]],page:{largeur:20,hauteur:15},date:'2026-01-01',nSegments:4}}];
+    ['PLBIM2|Plan peinture|Peinture','PLBIM3|Plan sans lot|'].forEach(x=>{ const q=x.split('|'); state.plans.push({id:q[0],nom:q[1],niveau:'R+1',lot:q[2],typeDoc:'Plan de repérage',src:cv.toDataURL('image/png'),echelle:{mpp:0.025}}); });
     state.batiments=[{id:'B1',nom:'Bâtiment A'}]; state.nivBat={'R+0':'B1','R+1':'B1'};
     state.zonesChantier=[{id:'ZN',nom:'Aile nord',niveau:'R+0'},{id:'ZP1',nom:'Salon',niveau:'R+0',parentId:'ZN',poly:{planId:'PLBIM',pts:[[.1,.1],[.45,.1],[.45,.43],[.1,.43]]}},{id:'ZP2',nom:'Cuisine',niveau:'R+0',parentId:'ZN',poly:{planId:'PLBIM',pts:[[.5,.1],[.85,.1],[.85,.43],[.5,.43]]}}];
     const T=(id,quoi,lot,ex)=>Object.assign({id,quoi,niveau:'R+0',etat:'afaire',pct:0,lotId:lot,dependances:[]},ex||{});
@@ -24,8 +25,8 @@ async function prep(p,opt){
       T('TO4','Prise cuisine','LOT-A',{zoneChantierId:'ZP2',zoneChantierIds:['ZP2'],pos:{planId:'PLBIM',x:.6,y:.3}}),
       T('TO5','Libre','LOT-B',{pos:{planId:'PLBIM',x:.9,y:.9}})];
     state.reperage=state.reperage||{}; state.reperage.entreprises=[{id:'LOT-A',nom:'Électricité'},{id:'LOT-B',nom:'Peinture'}];
-    state.ged=(state.ged||[]); if(opts.cctp) state.ged.push({id:'GD1',type:'Document technique',nom:'CCTP lot Électricité',sousType:'CCTP',cctp:{chap:[{id:'k0',num:'3',titre:'Électricité',page:10},{id:'k1',num:'3.1',titre:'Appareillage',page:11},{id:'k2',num:'3.2',titre:'Câblage',page:12},{id:'k3',num:'3.2.1',titre:'Chemins de câbles',page:13}]}});
-    state.finDocs=[{id:'DV1',type:'devis',titre:'Devis électricité',numero:'12',lignes:[{id:'L1',libelle:'Prises 2P+T',qte:10,montant:450,liens:[{tid:'TO1',poids:1}]},{id:'L2',libelle:'Tableau divisionnaire',qte:1,montant:900}]}];
+    state.ged=(state.ged||[]); if(opts.cctp) state.ged.push({id:'GD2',type:'Document technique',nom:'CCTP lot Peinture',sousType:'CCTP',lots:['Peinture'],cctp:{chap:[{id:'p1',num:'5',titre:'Peinture murs'}]}}); if(opts.cctp) state.ged.push({id:'GD1',type:'Document technique',nom:'CCTP lot Électricité',sousType:'CCTP',lots:['Électricité'],cctp:{chap:[{id:'k0',num:'3',titre:'Électricité',page:10},{id:'k1',num:'3.1',titre:'Appareillage',page:11},{id:'k2',num:'3.2',titre:'Câblage',page:12},{id:'k3',num:'3.2.1',titre:'Chemins de câbles',page:13}]}});
+    state.finDocs=[{id:'DV2',type:'devis',titre:'Devis peinture',lot:'Peinture',lignes:[{id:'P1',libelle:'Peinture murs',qte:50,montant:700}]},{id:'DV1',type:'devis',lot:'Électricité',titre:'Devis électricité',numero:'12',lignes:[{id:'L1',libelle:'Prises 2P+T',qte:10,montant:450,liens:[{tid:'TO1',poids:1}]},{id:'L2',libelle:'Tableau divisionnaire',qte:1,montant:900}]}];
     state.espaceBim=undefined; planSel='PLBIM'; planPieceSel=null; try{ pesZ.sel=null; }catch(e){} persist();
   },opt);
 }
@@ -136,9 +137,38 @@ async function cas(b,w,h,th){
   ok(errs.length===0,'aucune erreur de page ('+tag+') '+errs.slice(0,2).join(' ; '));
   await p.close();
 }
+async function lotsTest(b){
+ const p=await b.newPage({viewport:{width:1180,height:820}}); const errs=[]; p.on('pageerror',e=>errs.push(e.message)); await prep(p,{cctp:true}); await ouvrir(p); await panneaux(p);
+ const bloc=(k)=>p.evaluate(k=>{ const e=document.querySelector('#pesL [data-bloc='+k+']'); return e?e.innerText:''; },k);
+ await p.evaluate(()=>{ ['cctp','devis','planning'].forEach(k=>{ const b=document.querySelector('#pesL [data-esb=blk][data-k='+k+']'); if(b&&b.getAttribute('aria-expanded')==='false') b.click(); }); }); await p.waitForTimeout(400);
+ let c=await bloc('cctp'), d=await bloc('devis');
+ ok(/lot Électricité/.test(c)&&!/lot Peinture/.test(c.replace('CCTP · lot Électricité','')),'plan lot Électricité : le CCTP de ce lot seulement');
+ ok(/Devis électricité/.test(d)&&!/Devis peinture/.test(d),'plan lot Électricité : les devis de ce lot seulement');
+ await p.evaluate(()=>{ planSel='PLBIM2'; renderPlans(true); }); await p.waitForTimeout(1200); await panneaux(p);
+ c=await bloc('cctp'); d=await bloc('devis');
+ ok(/CCTP lot Peinture/.test(c)&&!/CCTP lot Électricité/.test(c),'changer de plan (lot Peinture) change le CCTP affiché');
+ ok(/Devis peinture/.test(d)&&!/Devis électricité/.test(d),'changer de plan change les devis affichés');
+ await p.evaluate(()=>{ planSel='PLBIM3'; renderPlans(true); }); await p.waitForTimeout(1200); await panneaux(p);
+ for(const k of ['cctp','devis','planning']) ok(/Aucun lot : choisissez un lot/.test(await bloc(k)),'plan sans lot : « Aucun lot : choisissez un lot » ('+k+')');
+ ok(await p.evaluate(()=>document.querySelectorAll('#pesL [data-bloc=cctp] input[type=text],#pesL [data-bloc=cctp] textarea').length===0),'choix de lot par liste, pas de saisie libre');
+ await click(p,'#pesL [data-bloc=cctp] [data-esb=setlot][data-v="Peinture"]'); ok(await p.evaluate(()=>planById('PLBIM3').lot==='Peinture'),'le lot choisi dans la liste est enregistré sur le plan');
+ await p.evaluate(()=>{ planSel='PLBIM'; renderPlans(true); }); await p.waitForTimeout(1200); await panneaux(p);
+ await p.evaluate(()=>{ const b=document.querySelector('#pesL [data-bloc=cctp] [data-esb=blk]'); });
+ await click(p,'#pesL [data-bloc=cctp] [data-esb=autre][data-k=cctp]'); ok(await cnt(p,'#esbDlg')===1,'sélecteur « autre lot » distinct');
+ await click(p,'#esbDlg [data-esb=autreset][data-v="Peinture"]'); c=await bloc('cctp');
+ ok(/Autre lot : Peinture/.test(c)&&/CCTP lot Peinture/.test(c)&&/lot Électricité/.test(c),'autre lot affiché à part, le lot du plan reste par défaut');
+ await click(p,'#pesL [data-bloc=cctp] [data-esb=autre0]'); ok(!/Autre lot/.test(await bloc('cctp')),'revenir au lot du plan');
+ /* tâches : planning du lot seulement */
+ await click(p,'#pesL [data-esb=blk][data-k=zones]'); for(let i=0;i<3;i++){ await p.evaluate(()=>{ const a=document.querySelector('#pesL [data-bloc=zones] .esb-ar[aria-expanded=false]'); if(a) a.click(); }); await p.waitForTimeout(150); }
+ await p.evaluate(()=>document.querySelector('#pesL [data-rk="Z:ZP1"] .esb-t').click()); await p.waitForTimeout(400);
+ const pl=await bloc('planning'); ok(/Prise salon/.test(pl)&&/Câblage salon/.test(pl)&&!/Peinture salon/.test(pl),'planning : seulement les tâches du lot du plan');
+ ok(errs.length===0,'aucune erreur de page (lots)'); await p.close();
+}
 if(require.main===module)(async()=>{
  const b=await chromium.launch({args:['--no-sandbox']});
  for(const [w,h,th] of [[1180,820,''],[1024,768,''],[820,1100,''],[600,900,''],[390,780,''],[360,740,''],[844,390,''],[1180,820,'sombre'],[390,780,'sombre']]) await cas(b,w,h,th);
+ /* le lot du plan commande ce qui s'affiche : CCTP, devis, planning */
+ await lotsTest(b);
  /* sans CCTP : état clair */
  const p=await b.newPage({viewport:{width:1180,height:820}}); const errs=[]; p.on('pageerror',e=>errs.push(e.message)); await prep(p,{cctp:false}); await ouvrir(p); await panneaux(p);
  await click(p,'#pesL [data-esb=blk][data-k=cctp]'); ok(await p.evaluate(()=>/Aucun CCTP déposé/.test(document.querySelector('#pesL [data-bloc=cctp]').innerText)),'sans CCTP : « Aucun CCTP déposé »');
