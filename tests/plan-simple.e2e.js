@@ -58,7 +58,7 @@ const fonds=p=>p.evaluate(()=>[...document.querySelectorAll('#page-plans button,
   ok(await vis('[data-pes=tps]')&&await vis('[data-psl=pg] .psl-btn'),'« Temps · État » et sélecteur de plan gardés ('+tag+')');
   /* --- volet Ouvrages --- */
   await p.evaluate(()=>{ if(!pesVol.r) document.querySelector('.pes-top [data-pes=vr]').click(); }); await p.waitForTimeout(500);
-  ok(await p.evaluate(()=>{ const t=document.getElementById('pesR').innerText; return /Lots/.test(t)&&/Sélection multiple/.test(t)&&/Tout déplier/.test(t)&&/Tout replier/.test(t)&&/Ajouter un ouvrage/.test(t)&&!/Exporter/.test(t); }),'volet Ouvrages : Lots, Sélection multiple, Tout déplier/replier, Ajouter un ouvrage, sans Exporter ('+tag+')');
+  ok(await p.evaluate(()=>{ const t=document.getElementById('pesR').innerText; const g=document.getElementById('pesL').innerText; return /Catégories et familles/.test(t)&&/Détail/.test(t)&&/Tout déplier/.test(g)&&/Tout replier/.test(g)&&/Ajouter un ouvrage/.test(t)&&!/Exporter/.test(t); }),'volet Ouvrage (3 niveaux), volet gauche Tout déplier/replier, Ajouter un ouvrage, sans Exporter ('+tag+')');
   await p.evaluate(()=>{ if(window.innerWidth<900&&pesVol.r) document.querySelector('.pes-top [data-pes=vr]').click(); }); await p.waitForTimeout(400);
   /* --- Gestion des plans : juste après la barre du plan --- */
   ok(await p.evaluate(()=>{ const s=document.querySelector('.pes-top [data-psl=pg]'), g=s&&s.nextElementSibling; return !!g&&g.dataset.pes==='gp'&&/^Gestion des plans$/.test(g.textContent.trim()); }),'« Gestion des plans » juste après la barre du plan ('+tag+')');
