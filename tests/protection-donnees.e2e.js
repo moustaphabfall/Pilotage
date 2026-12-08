@@ -32,13 +32,10 @@ function morceaux(str){ const o={}, CH=80000; let k=0; for(let i=0;i<str.length|
    let r=await p.evaluate(()=>({ecrits:window.__S.ops.filter(o=>o[0]==='set').length,n:window.__S.m.get('pilotage/meta').n,size:window.__S.m.get('pilotage/meta').size}));
    ok(r.ecrits===0&&r.n===nChunks,w+' A : rien n’est écrit pendant le chargement ('+r.ecrits+' écriture(s))');
    await p.waitForTimeout(3500);
-   r=await p.evaluate(()=>({modal:document.getElementById('modalBody').innerText.slice(0,200),n:window.__S.m.get('pilotage/meta').n,ts:window.__S.m.get('pilotage/meta').ts,ecrits:window.__S.ops.filter(o=>o[0]==='set'&&/pilotage\/p\d/.test(o[1])).length}));
-   ok(r.n===nChunks&&r.ts==='2026-12-01T10:00:00.000Z'&&r.ecrits===0,w+' A : l’état en ligne est intact après chargement ('+r.n+' morceaux)');
-   ok(/quelle version garder/i.test(r.modal),w+' A : l’utilisateur choisit (version en ligne ou cet appareil) : '+r.modal.slice(0,60));
-   /* choix « utiliser la version en ligne » */
-   await p.evaluate(()=>{ closeModal(); window._sbAdopt(); }); await p.waitForTimeout(600);
-   r=await p.evaluate(()=>({t:state.tasks.length,m:state.missions.length}));
-   ok(r.t===700&&r.m===3,w+' A : version en ligne adoptée ('+r.t+' ouvrages, '+r.m+' missions)');
+   r=await p.evaluate(()=>({modal:document.getElementById('modalBody').innerText.slice(0,200),t:state.tasks.length,m:state.missions.length,ids:state.missions.map(x=>x.id),ecrits:window.__S.ops.filter(o=>o[0]==='set'&&/pilotage\/p\d/.test(o[1])).length}));
+   ok(!/quelle version/i.test(r.modal),w+' A : plus aucune fenêtre de choix : '+r.modal.slice(0,60));
+   ok(r.t===700&&r.m===4&&r.ids.indexOf('MI-new')>=0,w+' A : en ligne + appareil gardés ('+r.t+' ouvrages, '+r.m+' missions)');
+   await p.waitForTimeout(3000); r.ecrits=await p.evaluate(()=>window.__S.ops.filter(o=>o[0]==='set'&&/pilotage\/p\d/.test(o[1])).length); ok(r.ecrits>0,w+' A : la mission de l’appareil est envoyée en ligne ('+r.ecrits+')');
    ok(errs.length===0,w+' A : aucune erreur de page '+errs.slice(0,2).join('|')); await p.close(); }
 
   /* ===== B. avertissement de forte baisse, puis choix ===== */
@@ -46,11 +43,12 @@ function morceaux(str){ const o={}, CH=80000; let k=0; for(let i=0;i<str.length|
    await p.addInitScript(DOUBLE,{init}); await p.goto(URL_); await p.waitForTimeout(3500); await p.evaluate(()=>{ if(/quelle version/i.test(document.getElementById('modalBody').innerText)){ closeModal(); window._sbAdopt(); } }); await p.waitForTimeout(800);
    let r=await p.evaluate(()=>({t:state.tasks.length,sync:(document.getElementById('syncStatus')||{}).dataset&&document.getElementById('syncStatus').dataset.kind}));
    ok(r.t===700,w+' B : projet chargé ('+r.t+' ouvrages)');
+   const e0=await p.evaluate(()=>window.__S.ops.filter(o=>o[0]==='set'&&/pilotage\/p\d/.test(o[1])).length);
    await p.evaluate(()=>{ state.tasks=state.tasks.slice(0,5); state.missions=[]; persist(); }); await p.waitForTimeout(2500);
    r=await p.evaluate(()=>({modal:document.getElementById('modalBody').innerText,btns:[...document.querySelectorAll('#modalBody [data-pa]')].map(x=>x.textContent.trim()),h:[...document.querySelectorAll('#modalBody [data-pa]:not([data-pa=fermer])')].map(x=>Math.round(x.getBoundingClientRect().height)),n:window.__S.m.get('pilotage/meta').n,ecrits:window.__S.ops.filter(o=>o[0]==='set'&&/pilotage\/p\d/.test(o[1])).length,hold:typeof sbHold!=='undefined'&&sbHold,scroll:document.documentElement.scrollWidth-innerWidth}));
    ok(/Cette sauvegarde supprimerait beaucoup de données : vérifiez avant de continuer/.test(r.modal),w+' B : avertissement affiché');
    ok(r.btns.indexOf('Garder l’état actuel')>=0&&r.btns.indexOf('Envoyer quand même')>=0,w+' B : les deux choix '+r.btns.join('|'));
-   ok(r.n===nChunks&&r.ecrits===0&&r.hold,w+' B : sauvegarde en attente, rien écrasé');
+   ok(r.n===nChunks&&r.ecrits===e0&&r.hold,w+' B : sauvegarde en attente, rien écrasé');
    ok(r.h.every(x=>x>=44),w+' B : boutons ≥ 44 px '+r.h.join(',')); ok(r.scroll<=0,w+' B : pas de défilement horizontal');
    await p.evaluate(()=>{ document.querySelector('#modalBody [data-pa="garder-ligne"]').click(); }); await p.waitForTimeout(1200);
    r=await p.evaluate(()=>({t:state.tasks.length,m:state.missions.length,n:window.__S.m.get('pilotage/meta').n}));

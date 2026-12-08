@@ -8108,12 +8108,27 @@ async function initSupabaseSyncImpl(opt){
     const diffCnt = !!(cR && Object.keys(cR).some(k=>cL[k]!==cR[k]));
     const conflit = !!(remote && remote.data && sbDirty() && (autre || (!baseTs && diffCnt)));
     if(remote && remote.data && (!synced || differ || conflit)){
-      const dt=remote.updated_at?new Date(remote.updated_at).toLocaleString('fr-FR'):'?';
-      window._sbAdopt=adopt; window._sbKeepLocal=async()=>{ closeModal(); if(!snap('pilotage_bak_remote',remote.data,nr)) exportData(); sbHold=false; window._sbForce=true; protOk(true); await pushToSupabase(); };
-      window._sbMerge=()=>{ closeModal(); protAct('fusionner'); };
-      const lib=window.protLib||(()=>'');
-      openModal(`<h3>Synchronisation : quelle version garder ?</h3><p>En ligne : <b>${esc(lib(cR)||nr+' ouvrages')}</b> (enregistrées le ${dt}).<br>Cet appareil : <b>${esc(lib(cL)||nl+' ouvrages')}</b>.</p><p style="font-size:12.5px;color:var(--ink-soft);">L'autre version est mise de côté automatiquement : le bouton 🛟 permet de la restaurer. « Fusionner » garde les deux : rien n'est supprimé.</p><div class="modal-actions" style="flex-wrap:wrap;gap:8px;"><button class="primary" onclick="_sbMerge()">Fusionner</button><button class="ghost" onclick="_sbKeepLocal()">Garder cet appareil</button><button class="ghost" onclick="closeModal();_sbAdopt()">Utiliser la version en ligne</button></div>`);
-      sbHold=true; setSyncStatus('pending','En attente de votre choix…');
+      /* Plus de fenêtre : on fusionne toujours (les deux versions sont gardées, rien n'est supprimé). La version en ligne n'écrase jamais ce que le serveur n'a pas. Copies de sécurité (bouton 🛟) des deux versions. */
+      sbHold=true; /* pendant la fusion, aucune sauvegarde de l'ancien état local ne part */
+      for(let i=0;i<150&&sbBusy;i++) await new Promise(rs=>setTimeout(rs,100)); /* un envoi de l'ancien état local peut être en cours : on l'attend */
+      try{ protFermerFenetre(); closeModal(); }catch(e){}
+      snap('pilotage_bak_remote',remote.data,nr);
+      const r = window.protEng.fusionner(remote.data, JSON.parse(JSON.stringify(state)));
+      /* appareil neuf (jamais synchronisé, rien de modifié, aucun ouvrage absent du serveur) : ses valeurs d'origine ne sont pas des données à envoyer */
+      const idsR={}; (remote.data.tasks||[]).forEach(x=>{ if(x&&x.id!=null) idsR[x.id]=1; });
+      const aDesDonnees = synced || (state.tasks||[]).some(x=>x&&x.id!=null&&!idsR[x.id]);
+      if(r.ajoutes>0 && aDesDonnees){
+        if(!snap('pilotage_bak_local',state,nl)) exportData();
+        state = mergeState(r.etat); try{ userRebase(); }catch(e){}
+        sbHold=false; protOk(true); sbDirty(true);
+        try{ localStorage.setItem('pilotage_state', lightJSON(state)); localStorage.setItem('pilotage_synced','1'); }catch(e){}
+        renderAll();
+        try{ if(document.getElementById('page-travaux').classList.contains('active')) renderTravaux(); }catch(e){}
+        await pushToSupabase();
+        if(!sbHold) setSyncStatus('ok','Synchronisé');
+        try{ blobPullMissing(); }catch(e){}
+      } else { clearTimeout(sbSyncTimer); adopt(); }
+      window._initTry=0; setTimeout(()=>{ try{ window.protNotifierOrphelins(window._protInst); }catch(e){} },1500);
       return;
     }
     if(remote && remote.data && !sbDirty()){
