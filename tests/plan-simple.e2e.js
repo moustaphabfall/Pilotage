@@ -27,13 +27,17 @@ async function prep(p){
   });
 }
 const rect=(p,sel)=>p.evaluate(s=>{ const e=document.querySelector(s); if(!e) return null; const r=e.getBoundingClientRect(); return [Math.round(r.left),Math.round(r.top),Math.round(r.width),Math.round(r.height)].join(','); },sel);
-const FRAME=['#page-plans .pes-top','#page-plans .pes-bar','#pesGrid','#planPixiHost','#pesGrid .ws-g','#pesGrid .ws-d','.pes-tools'];
+const FRAME=['#page-plans .pes-top','#page-plans .pes-bar','#pesGrid','#planPixiHost','#pesGrid .ws-g','#pesGrid .ws-d','.pb-board'];
 const frame=async p=>{ const o={}; for(const s of FRAME) o[s]=await rect(p,s); return JSON.stringify(o); };
+const openT=async p=>{ if(!await p.evaluate(()=>pesToolsOpen)){ await p.click('.pes-tools [data-pt=outils]'); await p.waitForTimeout(200); } };
+const closeT=async p=>{ if(await p.evaluate(()=>pesToolsOpen)){ await p.click('.pes-tools [data-pt=outils]'); await p.waitForTimeout(200); } };
+const tp=async(p,k)=>{ await openT(p); await p.click('.pes-tools [data-pt='+k+']'); };
 /* boutons visibles de la vue Plan dont le fond calculé n'est pas transparent (hors pastilles d'ouvrages posées sur le plan) */
 const fonds=p=>p.evaluate(()=>[...document.querySelectorAll('#page-plans button,.pad-ov button')].filter(b=>b.offsetParent!==null&&!b.classList.contains('pz-pt')).map(b=>({t:(b.getAttribute('aria-label')||b.textContent||b.className).trim().slice(0,30),bg:getComputedStyle(b).backgroundColor,bi:getComputedStyle(b).backgroundImage})).filter(x=>!(x.bg==='rgba(0, 0, 0, 0)'||x.bg==='transparent')||x.bi!=='none'));
 (async()=>{
  const b=await chromium.launch({args:['--no-sandbox']});
- const CAS=[[360,740,''],[390,780,''],[600,900,''],[820,1100,''],[1024,768,''],[1180,820,''],[844,390,''],[1180,820,'blanc'],[390,780,'blanc'],[1180,820,'sombre'],[390,780,'sombre']];
+ const CAS_ALL=[[360,740,''],[390,780,''],[600,900,''],[820,1100,''],[1024,768,''],[1180,820,''],[844,390,''],[1180,820,'blanc'],[390,780,'blanc'],[1180,820,'sombre'],[390,780,'sombre']];
+ const CAS=process.env.ONLY?CAS_ALL.filter(c=>c[0]+'x'+c[1]===process.env.ONLY):CAS_ALL; /* ONLY=360x740 pour un seul cas */
  for(const [w,h,th] of CAS){
   const tag=w+'x'+h+(th?'-'+th:'');
   const p=await b.newPage({viewport:{width:w,height:h}}); const errs=[]; p.on('pageerror',e=>errs.push(e.message));
@@ -78,59 +82,82 @@ const fonds=p=>p.evaluate(()=>[...document.querySelectorAll('#page-plans button,
   await p.click('.pes-top [data-pes=vue]'); await p.waitForTimeout(900);
   ok(await lib()==='Vue simplifiée'&&await p.evaluate(()=>pesVue==='simp'),'second clic : retour à « Vue simplifiée » ('+tag+')');
   /* --- barre d'outils restaurée, mêmes icônes --- */
-  const T=await p.evaluate(()=>[...document.querySelectorAll('.pes-tools>[data-pt]')].map(x=>({k:x.dataset.pt,l:x.querySelector('.pes-tll').textContent,svg:x.querySelector('svg')&&x.querySelector('svg').outerHTML,h:x.getBoundingClientRect().height,w:x.getBoundingClientRect().width,top:Math.round(x.getBoundingClientRect().top)})));
-  ok(T.map(x=>x.l).join()==='Dessiner,Pièces,Ouvrages,Sol,Plafonds,Murs,Accroche','sept outils : '+T.map(x=>x.l).join()+' ('+tag+')');
-  const IC={dessin:'tracer',pieces:'piece',ouvrages:'ouvrage',sol:'sol',ceil:'ceil',mur:'mur'}; /* l'accroche a sa propre icône (le réticule du plan) */
-  ok(await p.evaluate(ic=>[...document.querySelectorAll('.pes-tools>[data-pt]')].filter(x=>x.dataset.pt!=='snap').every(x=>(d=>{ d.innerHTML=PJI(ic[x.dataset.pt],24); return x.querySelector('svg').outerHTML===d.firstChild.outerHTML; })(document.createElement('div'))),IC),'icônes identiques à celles de la version précédente (PJI) ('+tag+')');
-  ok(T.every(x=>x.h>=43.5&&x.w>=43.5)&&new Set(T.map(x=>x.top)).size===1,'outils ≥ 44 px, alignés sur une seule rangée régulière ('+tag+')');
-  ok(await p.evaluate(()=>{ const t=document.querySelector('.pes-tools').getBoundingClientRect(), c=document.querySelector('#planPixiHost').getBoundingClientRect(); return t.bottom<=c.top+1; }),'barre dans le flux, jamais par-dessus le plan ('+tag+')');
+  /* --- colonne d'outils : un seul bouton « Outils » dans l'espace graphique, à gauche ; la colonne sort en surimpression --- */
+  const box=sel=>p.evaluate(s=>{ const e=document.querySelector(s); if(!e||e.offsetParent===null&&getComputedStyle(e).position!=='fixed') return null; const r=e.getBoundingClientRect(); return {l:r.left,t:r.top,r:r.right,b:r.bottom,w:r.width,h:r.height}; },sel);
+  const hit=(a,b)=>a&&b&&a.l<b.r-0.5&&a.r>b.l+0.5&&a.t<b.b-0.5&&a.b>b.t+0.5;
+  await closeT(p); await p.waitForTimeout(200);
+  const tg=await box('.pes-tools [data-pt=outils]'), hb=await box('#planPixiHost'), bd=await box('.pb-board');
+  ok(tg&&tg.w>=43.5&&tg.h>=43.5&&/^Outils$/.test(await p.evaluate(()=>document.querySelector('.pes-tools [data-pt=outils]').textContent.trim())),'un seul bouton « Outils », ≥ 44 px ('+tag+')');
+  ok(tg.l>=bd.l&&tg.l-bd.l<24&&tg.t>=bd.t&&tg.t-bd.t<24,'« Outils » dans l’espace graphique, à gauche, en haut ('+tag+')');
+  ok(await p.evaluate(()=>document.getElementById('pesTc').hidden&&!document.querySelector('.pes-bar .pes-tools')&&!document.querySelector('.pes-top .pes-tools')),'colonne fermée par défaut, plus de rangée d’outils au-dessus du plan ('+tag+')');
+  const fC=await frame(p);
+  await p.click('.pes-tools [data-pt=outils]'); await p.waitForTimeout(300);
+  ok(await frame(p)===fC,'le cadre du plan ne bouge pas à l’ouverture de la colonne ('+tag+')');
+  const T=await p.evaluate(()=>[...document.querySelectorAll('.pes-tc>[data-pt]')].map(x=>{ const r=x.getBoundingClientRect(); return {k:x.dataset.pt,l:x.querySelector('.pes-tll').textContent,svg:x.querySelector('svg')&&x.querySelector('svg').outerHTML,h:r.height,w:r.width,left:Math.round(r.left),top:r.top}; }));
+  ok(T.map(x=>x.l).join()==='Dessiner,Pièces,Ouvrages,Sol,Plafonds,Murs,Accroche,Fermer','colonne : '+T.map(x=>x.l).join()+' ('+tag+')');
+  const IC={dessin:'tracer',pieces:'piece',ouvrages:'ouvrage',sol:'sol',ceil:'ceil',mur:'mur',fermer:'close'}; /* l'accroche a sa propre icône (le réticule du plan) */
+  ok(await p.evaluate(ic=>[...document.querySelectorAll('.pes-tc>[data-pt]')].filter(x=>x.dataset.pt!=='snap').every(x=>(d=>{ d.innerHTML=PJI(ic[x.dataset.pt],24); return x.querySelector('svg').outerHTML===d.firstChild.outerHTML; })(document.createElement('div'))),IC),'icônes identiques à celles de la version précédente (PJI) ('+tag+')');
+  ok(T.every(x=>x.h>=43.5&&x.w>=43.5)&&new Set(T.map(x=>x.left)).size===1&&T.every((x,i)=>i===0||x.top>T[i-1].top),'outils ≥ 44 px, en colonne verticale régulière ('+tag+')');
+  const col=await box('.pes-tools'), zi=await box('#planPixiHost [data-act=zoom-in]'), zo=await box('#planPixiHost [data-act=zoom-out]'), fi=await box('#planPixiHost [data-act=fit]');
+  ok(col.l>=bd.l-1&&col.r<=bd.r+1&&col.b<=bd.b-60&&!hit(col,zi)&&!hit(col,zo)&&!hit(col,fi),'colonne en surimpression : ne cache ni zoom ni « Ajuster », reste dans le cadre ('+tag+')');
+  ok(await p.evaluate(()=>{ const c=document.getElementById('pesTc'); return getComputedStyle(c).overflowY==='auto'; }),'colonne défilante dans son propre cadre si l’espace manque ('+tag+')');
+  ok(await p.evaluate(()=>{ const c=document.getElementById('pesTc'), t=document.querySelector('.pes-tools'); const last=[...c.children].pop(); c.scrollTop=c.scrollHeight; const a=last.getBoundingClientRect(), b=c.getBoundingClientRect(); c.scrollTop=0; return a.bottom<=b.bottom+1&&t.getBoundingClientRect().height>=44; }),'tous les outils restent atteignables, dont « Fermer » ('+tag+')');
+  await p.click('.pes-tools [data-pt=outils]'); await p.waitForTimeout(300);
+  ok(await p.evaluate(()=>document.getElementById('pesTc').hidden&&!pesToolsOpen)&&await frame(p)===fC,'second clic sur « Outils » : colonne refermée, cadre identique ('+tag+')');
+  await p.click('.pes-tools [data-pt=outils]'); await p.waitForTimeout(200); await p.click('.pes-tc [data-pt=fermer]'); await p.waitForTimeout(250);
+  ok(await p.evaluate(()=>document.getElementById('pesTc').hidden),'« Fermer » referme la colonne ('+tag+')');
+  await p.click('.pes-tools [data-pt=outils]'); await p.waitForTimeout(200); await p.keyboard.press('Escape'); await p.waitForTimeout(250);
+  ok(await p.evaluate(()=>document.getElementById('pesTc').hidden),'Échap referme la colonne ('+tag+')');
+  await openT(p);
+  ok((await fonds(p)).length===0,'colonne ouverte : aucun bouton à fond plein '+JSON.stringify(await fonds(p))+' ('+tag+')');
+  if(SHOT&&!th) await p.screenshot({path:path.join(SHOT,'PS-colonne-'+tag+'.png')});
   const f1=await frame(p);
-  await p.click('.pes-tools [data-pt=dessin]'); await p.waitForTimeout(300);
+  await tp(p,'dessin'); await p.waitForTimeout(300);
   const MI=await p.evaluate(()=>[...document.querySelectorAll('#pesTm [data-ptm]')].map(x=>({k:x.dataset.ptm,l:x.textContent.trim(),h:x.getBoundingClientRect().height,w:x.getBoundingClientRect().width,svg:!!x.querySelector('svg')})));
-  ok(MI.map(x=>x.k).join()==='piece,rect,cloison,auto,contour,ouv,edit,conflit,undo,redo,close','menu Dessiner : '+MI.map(x=>x.l).join(', ')+' ('+tag+')');
+  ok(MI.map(x=>x.k).join()==='piece,rect,cloison,ouv,edit,conflit,undo,redo,close','menu Dessiner : '+MI.map(x=>x.l).join(', ')+' ('+tag+')');
   ok(MI.every(x=>x.svg&&x.h>=43.5&&x.w>=43.5),'outils du menu : icône et ≥ 44 px ('+tag+')');
-  ok(await p.evaluate(()=>{ const ic={piece:'tracer',auto:'auto',contour:'contour',close:'close',cloison:'cloison',ouv:'poseouv',edit:'edit',conflit:'conflit',undo:'undo',redo:'redo'}; return Object.keys(ic).every(k=>(d=>{ d.innerHTML=PJI(ic[k],24); return document.querySelector('#pesTm [data-ptm='+k+'] svg').outerHTML===d.firstChild.outerHTML; })(document.createElement('div'))); }),'icônes du menu identiques à la version précédente ('+tag+')');
+  ok(await p.evaluate(()=>{ const ic={piece:'tracer',close:'close',cloison:'cloison',ouv:'poseouv',edit:'edit',conflit:'conflit',undo:'undo',redo:'redo'}; return Object.keys(ic).every(k=>(d=>{ d.innerHTML=PJI(ic[k],24); return document.querySelector('#pesTm [data-ptm='+k+'] svg').outerHTML===d.firstChild.outerHTML; })(document.createElement('div'))); }),'icônes du menu identiques à la version précédente ('+tag+')');
   ok(await frame(p)===f1,'cadre identique avec le menu Dessiner ouvert ('+tag+')');
   ok((await fonds(p)).length===0,'menu ouvert : aucun fond plein '+JSON.stringify(await fonds(p))+' ('+tag+')');
   if(SHOT&&!th) await p.screenshot({path:path.join(SHOT,'PS-menu-'+tag+'.png')});
   await p.keyboard.press('Escape'); await p.waitForTimeout(200);
   ok(await p.evaluate(()=>document.getElementById('pesTm').hidden),'Échap ferme le menu ('+tag+')');
   /* --- boutons d'affichage --- */
-  for(const k of ['sol','ceil','mur']){ await p.click('.pes-tools [data-pt='+k+']'); await p.waitForTimeout(600); ok(await p.evaluate(k=>pzView[k]===true&&document.querySelector('.pes-tools [data-pt='+k+']').getAttribute('aria-pressed')==='true',k),'bouton '+k+' : affichage activé ('+tag+')'); }
+  for(const k of ['sol','ceil','mur']){ await tp(p,k); await p.waitForTimeout(600); ok(await p.evaluate(k=>pzView[k]===true&&document.querySelector('.pes-tools [data-pt='+k+']').getAttribute('aria-pressed')==='true',k),'bouton '+k+' : affichage activé ('+tag+')'); }
   ok(await p.evaluate(()=>pzView.sol===false||pzView.ceil===false),'sol et plafonds ne s’affichent pas ensemble ('+tag+')');
   for(const k of ['sol','ceil','mur']){ await p.evaluate(k=>{ if(pzView[k]) document.querySelector('.pes-tools [data-pt='+k+']').click(); },k); await p.waitForTimeout(500); }
-  await p.click('.pes-tools [data-pt=pieces]'); await p.waitForTimeout(300);
+  await tp(p,'pieces'); await p.waitForTimeout(300);
   ok(await p.evaluate(()=>PlanPixiApp.getView().getLayerVisible().pieces===false&&document.querySelector('.pes-tools [data-pt=pieces]').getAttribute('aria-pressed')==='false'),'bouton Pièces : masque les pièces ('+tag+')');
-  await p.click('.pes-tools [data-pt=pieces]'); await p.waitForTimeout(300);
+  await tp(p,'pieces'); await p.waitForTimeout(300);
   ok(await p.evaluate(()=>PlanPixiApp.getView().getLayerVisible().pieces!==false),'bouton Pièces : les ré-affiche ('+tag+')');
-  await p.click('.pes-tools [data-pt=ouvrages]'); await p.waitForTimeout(700);
+  await tp(p,'ouvrages'); await p.waitForTimeout(700);
   ok(await p.evaluate(()=>document.querySelectorAll('#pesOv .pz-pt').length)===3,'bouton Ouvrages : pastilles affichées ('+tag+')');
-  await p.click('.pes-tools [data-pt=ouvrages]'); await p.waitForTimeout(700);
+  await tp(p,'ouvrages'); await p.waitForTimeout(700);
   ok(await p.evaluate(()=>document.querySelectorAll('#pesOv .pz-pt').length)===0,'bouton Ouvrages : pastilles masquées ('+tag+')');
   /* --- tracé manuel d'une pièce complet : tracer, annuler un point, fermer, nommer --- */
   const nz0=await p.evaluate(()=>state.zonesChantier.length);
-  await p.click('.pes-tools [data-pt=dessin]'); await p.waitForTimeout(200); await p.click('#pesTm [data-ptm=piece]'); await p.waitForTimeout(600);
+  await tp(p,'dessin'); await p.waitForTimeout(200); await p.click('#pesTm [data-ptm=piece]'); await p.waitForTimeout(600);
   ok(await p.evaluate(()=>planMode==='piece'&&window._pesZone===true),'Dessiner › Pièce : tracé actif ('+tag+')');
   const clickN=async q=>{ const bx=await p.evaluate(()=>{ const r=document.querySelector('#planPixiHost canvas').getBoundingClientRect(); return [r.left,r.top]; }); const s=await p.evaluate(q=>{ const v=PlanPixiApp.getView(); const R=PlanPixiCore.repereOf(planById(planSel)); const wd=PlanPixiCore.toWorld(R,q[0],q[1]); return v.worldToScreen(wd[0],wd[1]); },q); await p.mouse.click(bx[0]+s[0],bx[1]+s[1]); await p.waitForTimeout(250); };
   await clickN([.55,.12]); await clickN([.9,.12]); await clickN([.9,.4]); await clickN([.6,.45]);
   ok(await p.evaluate(()=>planPoly.length)===4,'4 sommets posés ('+tag+')');
-  await p.click('.pes-tools [data-pt=dessin]'); await p.waitForTimeout(200); await p.click('#pesTm [data-ptm=undo]'); await p.waitForTimeout(500);
+  await tp(p,'dessin'); await p.waitForTimeout(200); await p.click('#pesTm [data-ptm=undo]'); await p.waitForTimeout(500);
   ok(await p.evaluate(()=>planPoly.length)===3,'Annuler retire le dernier point ('+tag+')');
   await clickN([.55,.12]); await p.waitForTimeout(500);
   ok(await p.evaluate(()=>document.getElementById('miniPromptOverlay').style.display==='flex'),'re-cliquer le 1er point ferme la pièce et demande un nom ('+tag+')');
   await p.fill('#miniPromptInput','Hall Test'); await p.click('#miniPromptOkBtn'); await p.waitForTimeout(900);
   ok(await p.evaluate(n=>state.zonesChantier.length===n+1&&!!state.zonesChantier.find(z=>z.nom==='Hall Test'&&z.poly.pts.length>=3),nz0),'pièce créée et enregistrée ('+tag+')');
   await p.evaluate(()=>{ planPieceSel=null; if(window.innerWidth<900){ pesVol.l=false; pesVol.r=false; } renderPlans(true); }); await p.waitForTimeout(900);
-  await p.click('.pes-tools [data-pt=dessin]'); await p.waitForTimeout(200); await p.click('#pesTm [data-ptm=rect]'); await p.waitForTimeout(500);
+  await tp(p,'dessin'); await p.waitForTimeout(200); await p.click('#pesTm [data-ptm=rect]'); await p.waitForTimeout(500);
   ok(await p.evaluate(()=>planMode==='piece'&&pieceRect===true),'Dessiner › Rectangle : tracé actif ('+tag+')');
   await p.keyboard.press('Escape'); await p.waitForTimeout(500);
   ok(await p.evaluate(()=>planMode==='pieces'&&planPoly.length===0),'Échap annule le tracé ('+tag+')');
-  await p.click('.pes-tools [data-pt=dessin]'); await p.waitForTimeout(200); await p.click('#pesTm [data-ptm=cloison]'); await p.waitForTimeout(500);
+  await tp(p,'dessin'); await p.waitForTimeout(200); await p.click('#pesTm [data-ptm=cloison]'); await p.waitForTimeout(500);
   ok(await p.evaluate(()=>planMode==='cloison'),'Dessiner › Cloison : tracé actif ('+tag+')');
   await p.keyboard.press('Escape'); await p.waitForTimeout(400);
 
   /* --- bouton Fermer la pièce (tactile compris) et Fermer du mode --- */
-  await p.click('.pes-tools [data-pt=dessin]'); await p.waitForTimeout(200); await p.click('#pesTm [data-ptm=piece]'); await p.waitForTimeout(600);
+  await tp(p,'dessin'); await p.waitForTimeout(200); await p.click('#pesTm [data-ptm=piece]'); await p.waitForTimeout(600);
   const strip=()=>p.evaluate(()=>{ const m=document.getElementById('pesMode'); if(!m||m.hidden) return null; return [...m.querySelectorAll('button')].map(x=>({k:x.dataset.pm,t:x.textContent.trim(),d:x.disabled,h:x.getBoundingClientRect().height,w:x.getBoundingClientRect().width})); });
   let S=await strip();
   ok(S&&S.map(x=>x.t).join()==='Fermer la pièce,Fermer'&&S.every(x=>x.h>=43.5&&x.w>=43.5),'tracé : boutons « Fermer la pièce » et « Fermer » visibles, ≥ 44 px ('+tag+')');
@@ -146,40 +173,12 @@ const fonds=p=>p.evaluate(()=>[...document.querySelectorAll('#page-plans button,
   await p.fill('#miniPromptInput','Hall Bouton'); await p.click('#miniPromptOkBtn'); await p.waitForTimeout(900);
   ok(await p.evaluate(()=>!!state.zonesChantier.find(z=>z.nom==='Hall Bouton'&&z.poly.pts.length===3)),'pièce créée par le bouton ('+tag+')');
   await p.evaluate(()=>{ planPieceSel=null; if(window.innerWidth<900){ pesVol.l=false; pesVol.r=false; } renderPlans(true); }); await p.waitForTimeout(800);
-  await p.click('.pes-tools [data-pt=dessin]'); await p.waitForTimeout(200); await p.click('#pesTm [data-ptm=cloison]'); await p.waitForTimeout(500);
+  await tp(p,'dessin'); await p.waitForTimeout(200); await p.click('#pesTm [data-ptm=cloison]'); await p.waitForTimeout(500);
   ok(await p.evaluate(()=>!!document.querySelector('#pesMode [data-pm=close]')&&!document.getElementById('pesMode').hidden),'cloison : bouton « Fermer » visible ('+tag+')');
   await p.click('#pesMode [data-pm=close]'); await p.waitForTimeout(500);
   ok(await p.evaluate(()=>planMode==='pieces'&&document.getElementById('pesMode').hidden),'« Fermer » quitte le mode ('+tag+')');
-  /* --- Pièce auto : proposé en pointillé, créé seulement après « Valider » --- */
-  const nzA=await p.evaluate(()=>state.zonesChantier.length);
-  await p.click('.pes-tools [data-pt=dessin]'); await p.waitForTimeout(200); await p.click('#pesTm [data-ptm=auto]'); await p.waitForTimeout(600);
-  S=await strip(); ok(await p.evaluate(()=>planMode==='auto')&&S.map(x=>x.t).join()==='Valider,Refuser,Fermer'&&S[0].d&&S[1].d,'Pièce auto : Valider et Refuser inactifs tant que rien n’est proposé ('+tag+')');
-  await clickN([.7,.25]); await p.waitForTimeout(1500);
-  ok(await p.evaluate(n=>state.zonesChantier.length===n,nzA),'un simple toucher ne crée aucune pièce ('+tag+')');
-  await p.evaluate(()=>{ PESAUTO.cand={ok:true,poly:[[.55,.12],[.9,.12],[.9,.4],[.55,.4]],nom:'Pièce proposée'}; PESAUTO.msg='Contour proposé'; pesAutoRepaint(); }); await p.waitForTimeout(500);
-  S=await strip(); ok(!S[0].d&&!S[1].d&&S.every(x=>x.h>=43.5&&x.w>=43.5),'proposition : Valider et Refuser actifs, ≥ 44 px ('+tag+')');
-  if(SHOT&&!th) await p.screenshot({path:path.join(SHOT,'PS-auto-'+tag+'.png')});
-  await p.click('#pesMode [data-pm=no]'); await p.waitForTimeout(400);
-  ok(await p.evaluate(n=>!PESAUTO.cand&&state.zonesChantier.length===n&&planMode==='auto',nzA),'Refuser efface la proposition, rien n’est créé ('+tag+')');
-  await p.evaluate(()=>{ PESAUTO.cand={ok:true,poly:[[.55,.12],[.9,.12],[.9,.4],[.55,.4]],nom:'Pièce proposée'}; pesAutoRepaint(); }); await p.waitForTimeout(300);
-  await p.click('#pesMode [data-pm=ok]'); await p.waitForTimeout(500);
-  ok(await p.evaluate(()=>document.getElementById('miniPromptOverlay').style.display==='flex'&&document.getElementById('miniPromptInput').value==='Pièce proposée')&&await p.evaluate(n=>state.zonesChantier.length===n,nzA),'Valider demande le nom (proposé), toujours rien de créé avant ('+tag+')');
-  await p.click('#miniPromptOkBtn'); await p.waitForTimeout(900);
-  ok(await p.evaluate(n=>state.zonesChantier.length===n+1&&!!state.zonesChantier.find(z=>z.nom==='Pièce proposée'),nzA),'après validation, la pièce est créée ('+tag+')');
-  await p.evaluate(()=>{ planPieceSel=null; if(window.innerWidth<900){ pesVol.l=false; pesVol.r=false; } renderPlans(true); }); await p.waitForTimeout(800);
-  /* --- Contour : tracé en pointillé, enregistré seulement après « Valider » --- */
-  const nv=()=>p.evaluate(()=>((planById(planSel).virt)||[]).length); const nv0=await nv();
-  await p.click('.pes-tools [data-pt=dessin]'); await p.waitForTimeout(200); await p.click('#pesTm [data-ptm=contour]'); await p.waitForTimeout(600);
-  await clickN([.55,.12]); await clickN([.9,.12]); await clickN([.9,.4]);
-  ok(await p.evaluate(()=>planMode==='contour'&&PESAUTO.pts.length===3)&&await nv()===nv0,'Contour : 3 points posés, rien d’enregistré ('+tag+')');
-  await p.click('#pesMode [data-pm=no]'); await p.waitForTimeout(300);
-  ok(await p.evaluate(()=>PESAUTO.pts.length===0)&&await nv()===nv0,'Refuser efface le tracé ('+tag+')');
-  await clickN([.55,.12]); await clickN([.9,.12]); await clickN([.9,.4]); await p.click('#pesMode [data-pm=ok]'); await p.waitForTimeout(500);
-  ok(await nv()===nv0+1,'Valider enregistre le contour d’aide ('+tag+')');
-  await p.keyboard.press('Escape'); await p.waitForTimeout(400);
-  ok(await p.evaluate(()=>planMode==='pieces'),'Échap quitte le mode Contour ('+tag+')');
   /* --- tout menu ouvert garde un « Fermer » visible --- */
-  await p.click('.pes-tools [data-pt=dessin]'); await p.waitForTimeout(250);
+  await tp(p,'dessin'); await p.waitForTimeout(250);
   ok(await p.evaluate(()=>{ const b=document.querySelector('#pesTm [data-ptm=close]'); return !!b&&b.getBoundingClientRect().height>=43.5&&/Fermer/.test(b.textContent); }),'menu Dessiner : bouton « Fermer » visible ('+tag+')');
   await p.click('#pesTm [data-ptm=close]'); await p.waitForTimeout(250);
   ok(await p.evaluate(()=>document.getElementById('pesTm').hidden),'« Fermer » ferme le menu Dessiner ('+tag+')');
@@ -192,9 +191,9 @@ const fonds=p=>p.evaluate(()=>[...document.querySelectorAll('#page-plans button,
   await p.click('[data-psl-x]'); await p.waitForTimeout(300);
   /* --- accroche aux points dans la barre d'outils --- */
   const sn0=await p.evaluate(()=>PlanPixiApp.getView().isSnap());
-  await p.click('.pes-tools [data-pt=snap]'); await p.waitForTimeout(300);
+  await tp(p,'snap'); await p.waitForTimeout(300);
   ok(await p.evaluate(s=>PlanPixiApp.getView().isSnap()===!s&&document.querySelector('.pes-tools [data-pt=snap]').getAttribute('aria-pressed')===String(!s),sn0),'bouton Accroche : bascule l’accroche ('+tag+')');
-  await p.click('.pes-tools [data-pt=snap]'); await p.waitForTimeout(300);
+  await tp(p,'snap'); await p.waitForTimeout(300);
   ok(await p.evaluate(s=>PlanPixiApp.getView().isSnap()===s,sn0),'bouton Accroche : revient à l’état de départ ('+tag+')');
   /* --- zoom et navigation --- */
   ok(await p.evaluate(()=>['zoom-in','zoom-out','fit'].every(a=>{ const e=document.querySelector('#planPixiHost [data-act='+a+']'); return e&&e.offsetParent&&e.getBoundingClientRect().height>=43.5; })),'boutons + − ajuster présents, ≥ 44 px ('+tag+')');
@@ -213,12 +212,12 @@ const fonds=p=>p.evaluate(()=>[...document.querySelectorAll('#page-plans button,
   await p.evaluate(()=>{ planPieceSel=null; planMode='pieces'; planPoly=[]; renderPlans(true); }); await p.waitForTimeout(900);
   /* le décalage est mesuré sur ce qui suit : menus et rotation (les tracés ci-dessus se font par appels programmés qui rafraîchissent les compteurs des pastilles) */
   await p.evaluate(()=>{ window.__cls=0; window.__cll=[]; });
-  const fA=await frame(p);
-  await p.click('.pes-tools [data-pt=dessin]'); await p.waitForTimeout(200); await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+  await openT(p); const fA=await frame(p), tA=await box('.pes-tools');
+  await tp(p,'dessin'); await p.waitForTimeout(200); await p.keyboard.press('Escape'); await p.waitForTimeout(200);
   await p.click('.pes-top [data-pes=tps]'); await p.waitForTimeout(300); await p.click('.pes-top [data-pes=tps]'); await p.waitForTimeout(300);
   ok(await frame(p)===fA,'positions identiques après menus ('+tag+')');
   await p.setViewportSize({width:h,height:w}); await p.waitForTimeout(900); await p.setViewportSize({width:w,height:h}); await p.waitForTimeout(1200);
-  ok(await frame(p)===fA,'positions identiques après rotation aller-retour ('+tag+')');
+  ok(await frame(p)===fA&&await p.evaluate(()=>pesToolsOpen&&!document.getElementById('pesTc').hidden),'positions identiques et colonne toujours ouverte après rotation aller-retour ('+tag+')');
   ok(await p.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1&&document.body.scrollWidth<=document.documentElement.clientWidth+1),'aucun défilement horizontal ('+tag+')');
   ok(await p.evaluate(()=>window.__cls<0.05),'aucun décalage de mise en page ('+await p.evaluate(()=>window.__cls+' '+JSON.stringify(window.__cll))+') ('+tag+')');
   if(SHOT&&!th) await p.screenshot({path:path.join(SHOT,'PS-'+tag+'.png')});

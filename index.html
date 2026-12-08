@@ -6762,7 +6762,7 @@ function renderPlans(keepScroll){
       idx[c.id] = (idx[c.id]||0)+1;
       return `<div class="pm ${o.etat==='fait'?'fait':''}" style="left:${o.x*100}%; top:${o.y*100}%; background:${c.color};" title="${esc(c.nom)} n°${idx[c.id]} — ${o.etat==='fait'?'fait':'à faire'}${pieceOfObjet(o)?' — dans : '+esc(pieceOfObjet(o).nom):''}" data-drag="o:${o.id}" data-px="${o.x}" data-py="${o.y}" onclick="planMarkerClick(event,'${o.id}')">${idx[c.id]}</div>`;
     }).join('');
-    viewer = `<div class="pes-bar">${pesToolsHtml(pl)}${planRepli&&window.planPixiSwitchHtml?planPixiSwitchHtml(pl):''}</div><div class="pb-board">
+    viewer = `<div class="pes-bar">${planRepli&&window.planPixiSwitchHtml?planPixiSwitchHtml(pl):''}</div><div class="pb-board">${pesToolsHtml(pl)}
         <div class="plan-view" id="planView" style="--ps:${planPinSize()}px;"><div class="plan-inner" style="width:${planZoom}%;" onclick="planClick(event)"><img src="${planSrcView(pl)}" onerror="planImgFallback(this,'${pl.id}')" decoding="async" style="width:100%;" alt="${esc(pl.nom)}" draggable="false">${planSvgHtml(pl)}</div></div>
       <div class="pes-mode" id="pesMode" role="group" aria-label="Mode en cours" ${pesDrawing()?'':'hidden'}>${pesModeHtml()}</div></div>`;
     legendHtml = `<div class="fam-legend" style="margin-top:8px;"><div style="font:600 12px var(--font-titre),sans-serif; margin-bottom:3px;">Légende — familles du niveau ${esc(pl.niveau)}</div>${famLegendHtml(pl.niveau,'data-pfam',null)}</div>`;
@@ -7246,8 +7246,8 @@ function pesZoneStart(rect){
   try{ if(window.matchMedia('(max-width:899px)').matches){ pesVol.l=false; pesVol.r=false; } }catch(e){}
   renderPlans(true); try{ clipToast(rect?'Cliquez 3 points : un côté, puis la largeur.':'Cliquez les sommets de la zone, puis re-cliquez le 1er point pour terminer.'); }catch(e){}
 }
-function pesZoneNommer(pl,pts,h0){
-  let hint=h0||''; try{ const h1=(window.apcxHintTake&&window.apcxHintTake())||''; hint=hint||h1; }catch(e){}
+function pesZoneNommer(pl,pts){
+  let hint=''; try{ hint=(window.apcxHintTake&&window.apcxHintTake())||''; }catch(e){}
   miniPrompt('Nom de la zone :',hint,v=>{
     v=(v||'').trim(); if(!v){ planPoly=[]; planMode='pieces'; renderPlans(true); return; }
     const par=(state.lastPieceZone&&zoneById(state.lastPieceZone)&&zoneById(state.lastPieceZone).niveau===pl.niveau&&!zoneById(state.lastPieceZone).poly)?state.lastPieceZone:((state.zonesChantier||[]).find(z=>z.niveau===pl.niveau&&!z.poly)||{}).id||'';
@@ -7409,85 +7409,39 @@ function pesExpHtml(k){
 var pesPastForce=(function(){ try{ const v=localStorage.getItem('pes_past'); return v==='1'?true:v==='0'?false:null; }catch(e){ return null; } })();
 function pesLayerVis(k){ try{ const v=pesView(); if(v&&v.getLayerVisible) return v.getLayerVisible()[k]!==false; }catch(e){} try{ return ((JSON.parse(localStorage.getItem('planPixi.calques')||'{}')||{}).vis||{})[k]!==false; }catch(e){ return true; } }
 function pesSnapOn(){ try{ const v=pesView(); if(v&&v.isSnap) return !!v.isSnap(); }catch(e){} return true; }
-function pesIco(k){ if(k==='snap') return '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg>'; return window.PJI?PJI(k,24):''; }
-function pesAutoMode(){ return planMode==='auto'||planMode==='contour'; }
-function pesDrawing(){ return planMode==='piece'||planMode==='cloison'||pesAutoMode(); }
-/* Pièce auto et Contour : le programme PROPOSE (tracé en pointillé), la personne VALIDE ou REFUSE. Rien n'est créé avant « Valider ». */
-var PESAUTO={cand:null,pts:[],closed:false,msg:''};
-function pesAutoReset(){ PESAUTO={cand:null,pts:[],closed:false,msg:''}; }
+var pesToolsOpen=false;
+function pesToolsSet(on){
+  pesToolsOpen=!!on; const c=document.getElementById('pesTc'), b=document.querySelector('.pes-tools [data-pt=outils]');
+  if(c) c.hidden=!pesToolsOpen; if(b){ b.setAttribute('aria-expanded',String(pesToolsOpen)); b.classList.toggle('on',pesToolsOpen); }
+  if(!pesToolsOpen) pesToolMenu(false);
+}
+function pesIco(k){ if(k==='outils') return '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><rect x="14" y="14" width="6" height="6"/></svg>'; if(k==='snap') return '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg>'; return window.PJI?PJI(k,24):''; }
+function pesDrawing(){ return planMode==='piece'||planMode==='cloison'; }
+/* Bandeau du mode de tracé (pièce, rectangle, cloison) : « Fermer la pièce » ferme le polygone, « Fermer » quitte le mode. */
 function pesModeHtml(){
   const B=(k,t,tip,dis)=>`<button type="button" class="pes-mb" data-pm="${k}" title="${tip}"${dis?' disabled':''}>${t}</button>`, T=t=>`<span class="pes-mt" id="pesMt">${t}</span>`;
   const X=B('close','Fermer','Quitter ce mode');
   if(planMode==='piece') return T(pieceRect?'Rectangle : un côté, puis la largeur':'Pièce : '+planPoly.length+' point'+(planPoly.length>1?'s':''))+(pieceRect?'':B('pclose','Fermer la pièce','Relier le dernier point au premier : la pièce est fermée',planPoly.length<3))+X;
   if(planMode==='cloison') return T('Cloison : 1er point, puis 2e')+X;
-  if(planMode==='auto') return T(PESAUTO.msg||'Touchez une zone fermée : son contour est proposé.')+B('ok','Valider','Créer la pièce avec ce contour',!PESAUTO.cand)+B('no','Refuser','Effacer cette proposition',!PESAUTO.cand)+X;
-  if(planMode==='contour'){ const n=PESAUTO.pts.length; return T(n?'Contour : '+n+' point'+(n>1?'s':'')+(PESAUTO.closed?' (fermé)':''):(PESAUTO.msg||'Contour : touchez les points du tracé'))+B('ok','Valider','Enregistrer ce contour d’aide',n<2)+B('no','Refuser','Effacer ce tracé',!n)+X; }
   return '';
 }
-function pesModeSync(){ const m=document.getElementById('pesMode'); if(!m) return; m.hidden=!pesDrawing(); m.innerHTML=pesDrawing()?pesModeHtml():''; }
-function pesAutoRepaint(){ pesModeSync(); try{ const v=pesView(); if(v&&v.setSnap) v.setSnap(v.isSnap()); }catch(e){} }
-function pesAutoStart(k){
-  window._pesZone=false; pieceRect=false; planPoly=[]; planMode=k; planSelOpen=''; pesAutoReset();
-  try{ if(window.matchMedia('(max-width:899px)').matches){ pesVol.l=false; pesVol.r=false; } }catch(e){}
-  renderPlans(true);
-}
-function pesModeQuit(){ window._pesZone=false; planPoly=[]; planMode='pieces'; pesAutoReset(); renderPlans(true); }
-window.pesAutoDraw=function(nx,ny){
-  if(!pesAutoMode()) return false;
-  const pl=planById(planSel); if(!pl) return true;
-  if(planMode==='contour'){
-    const P=PESAUTO.pts;
-    if(P.length>=3&&Math.hypot(nx-P[0][0],ny-P[0][1])<0.012) PESAUTO.closed=true;
-    else if(!PESAUTO.closed) P.push([+nx.toFixed(4),+ny.toFixed(4)]);
-    pesAutoRepaint(); return true;
-  }
-  const T=window.__apcxT; PESAUTO.cand=null;
-  if(!T){ PESAUTO.msg='Détection indisponible : tracez à la main.'; pesAutoRepaint(); return true; }
-  PESAUTO.msg='Recherche du contour…'; pesAutoRepaint();
-  try{ T.prep(pl,e=>{
-    if(!e){ PESAUTO.msg='Plan illisible : tracez à la main.'; pesAutoRepaint(); return; }
-    let r=null; try{ r=T.region(e,nx,ny,pl); }catch(x){ console.error(x); }
-    if(r&&r.ok&&!r.exists){ PESAUTO.cand=r; PESAUTO.msg='Contour proposé'+(r.nom?' : '+r.nom:'')+'. Valider ou refuser ?'; }
-    else if(r&&r.exists) PESAUTO.msg='Pièce déjà créée ici : '+(r.exists.nom||'');
-    else if(r&&r.open) PESAUTO.msg='Contour non fermé (porte ouverte ?)';
-    else if(r&&r.tiny) PESAUTO.msg='Zone trop petite';
-    else PESAUTO.msg='Aucune zone trouvée ici';
-    pesAutoRepaint();
-  }); }catch(x){ console.error(x); PESAUTO.msg='Détection impossible : tracez à la main.'; pesAutoRepaint(); }
-  return true;
-};
-/* tracé en pointillé dans le plan : proposition en cours (orange) et contours d'aide enregistrés (violet) */
-window.pesAutoPaint=function(g,x,C){
-  const pl=planById(planSel); if(!pl) return; const R=C.repereOf(pl);
-  const S=p=>{ const w=C.toWorld(R,p[0],p[1]); return x.w2s(w[0],w[1]); };
-  const dash=(P,close,col,w)=>{ const n=P.length, m=close?n:n-1; for(let i=0;i<m;i++){ const a=P[i], b=P[(i+1)%n], L=Math.hypot(b[0]-a[0],b[1]-a[1]); if(L<1) continue; const ux=(b[0]-a[0])/L, uy=(b[1]-a[1])/L; for(let t=0;t<L;t+=12){ const e=Math.min(t+6,L); g.moveTo(a[0]+ux*t,a[1]+uy*t).lineTo(a[0]+ux*e,a[1]+uy*e); } } g.stroke({width:w,color:col,alpha:1}); };
-  (pl.virt||[]).forEach(v=>{ if(v.pts&&v.pts.length>=2) dash(v.pts.map(S),!!v.closed,0xB5179E,1.5); });
-  if(!pesAutoMode()) return;
-  const P=(planMode==='auto'?(PESAUTO.cand?PESAUTO.cand.poly:[]):PESAUTO.pts).map(S); if(!P.length) return;
-  if(P.length>=2) dash(P,planMode==='auto'||PESAUTO.closed,0xCC5F00,3);
-  P.forEach(q=>{ g.circle(q[0],q[1],4).fill({color:0xFFFFFF,alpha:1}); g.circle(q[0],q[1],4).stroke({width:2,color:0xCC5F00,alpha:1}); });
-};
+function pesModeQuit(){ window._pesZone=false; planPoly=[]; planMode='pieces'; renderPlans(true); }
 function pesModeAct(k){
-  const pl=planById(planSel);
   if(k==='close'){ pesModeQuit(); return; }
   if(k==='pclose'){ if(planPoly.length>=3) planPolyClose(); return; }
-  if(k==='no'){ pesAutoReset(); pesAutoRepaint(); return; }
-  if(k==='ok'&&pl){
-    if(planMode==='auto'&&PESAUTO.cand){ const c=PESAUTO.cand; pesAutoReset(); pesZoneNommer(pl,c.poly,c.nom||''); return; }
-    if(planMode==='contour'&&PESAUTO.pts.length>=2){ pl.virt=pl.virt||[]; pl.virt.push({id:uid('V'),pts:PESAUTO.pts.map(p=>[p[0],p[1]]),closed:!!PESAUTO.closed}); try{ persist(); }catch(e){} pesAutoReset(); PESAUTO.msg='Contour enregistré. Tracez-en un autre ou fermez.'; pesAutoRepaint(); }
-  }
 }
 function pesToolsHtml(pl){
-  const PES_DESS=[['piece','tracer','Pièce','Tracer une pièce (polygone) : cliquez les sommets, re-cliquez le 1er point pour fermer'],['rect','rc','Rectangle','Tracer une pièce rectangulaire : un côté, puis la largeur'],['cloison','cloison','Cloison','Tracer une cloison : 1er point, puis 2e point'],['auto','auto','Pièce auto','Proposer le contour d’une zone fermée (en pointillé) : vous validez ou vous refusez'],['contour','contour','Contour','Tracer un contour d’aide pour la détection (en pointillé) : vous validez ou vous refusez'],['ouv','poseouv','Ouvrage','Ajouter un ouvrage'],['edit','edit','Modifier','Sélectionner et modifier les pièces'],['conflit','conflit','Conflits','Gestionnaire de conflits'],['undo','undo','Annuler','Annuler (retire le dernier point pendant un tracé)'],['redo','redo','Rétablir','Rétablir'],['close','close','Fermer','Fermer ce menu']];
+  const PES_DESS=[['piece','tracer','Pièce','Tracer une pièce (polygone) : cliquez les sommets, re-cliquez le 1er point pour fermer'],['rect','rc','Rectangle','Tracer une pièce rectangulaire : un côté, puis la largeur'],['cloison','cloison','Cloison','Tracer une cloison : 1er point, puis 2e point'],['ouv','poseouv','Ouvrage','Ajouter un ouvrage'],['edit','edit','Modifier','Sélectionner et modifier les pièces'],['conflit','conflit','Conflits','Gestionnaire de conflits'],['undo','undo','Annuler','Annuler (retire le dernier point pendant un tracé)'],['redo','redo','Rétablir','Rétablir'],['close','close','Fermer','Fermer ce menu']];
   const T=(k,ic,lb,tip,on)=>`<button type="button" class="pes-tl" data-pt="${k}" aria-pressed="${!!on}" title="${tip}"><span class="pes-tli">${pesIco(ic)}</span><span class="pes-tll">${lb}</span></button>`;
-  const dess=`<button type="button" class="pes-tl ${pesDrawing()?'on':''}" data-pt="dessin" aria-haspopup="menu" aria-expanded="false" aria-controls="pesTm" title="Outils de dessin : pièce, cloison, pièce auto…"><span class="pes-tli">${pesIco('tracer')}</span><span class="pes-tll">Dessiner</span></button>`;
+  const dess=`<button type="button" class="pes-tl ${pesDrawing()?'on':''}" data-pt="dessin" aria-haspopup="menu" aria-expanded="false" aria-controls="pesTm" title="Outils de dessin : pièce, rectangle, cloison, ouvrage…"><span class="pes-tli">${pesIco('tracer')}</span><span class="pes-tll">Dessiner</span></button>`;
   const menu=`<div class="pes-tm" id="pesTm" role="menu" aria-label="Outils de dessin" hidden>${PES_DESS.map(d=>`<button type="button" role="menuitem" class="pes-tm-i" data-ptm="${d[0]}" title="${d[3]}"><span class="pes-tli">${d[1]==='rc'?PES_IC.rc:pesIco(d[1])}</span><span class="pes-tll">${d[2]}</span></button>`).join('')}</div>`;
-  return `<div class="pes-tools" role="toolbar" aria-label="Outils du plan">${dess}${T('pieces','piece','Pièces','Afficher ou masquer les pièces',pesLayerVis('pieces'))}${T('ouvrages','ouvrage','Ouvrages','Afficher ou masquer les pastilles des ouvrages',pesShowPast())}${T('sol','sol','Sol','Afficher l’avancement des sols (ne s’affiche pas avec les plafonds)',pzView.sol)}${T('ceil','ceil','Plafonds','Afficher l’avancement des plafonds (ne s’affiche pas avec les sols)',pzView.ceil)}${T('mur','mur','Murs','Afficher l’avancement des murs',pzView.mur)}${T('snap','snap','Accroche','Accroche aux points : les clics se collent aux sommets proches',pesSnapOn())}${menu}</div>`;
+  const o=pesToolsOpen, fm=`<button type="button" class="pes-tl" data-pt="fermer" title="Fermer la colonne d’outils"><span class="pes-tli">${pesIco('close')}</span><span class="pes-tll">Fermer</span></button>`;
+  return `<div class="pes-tools" role="toolbar" aria-label="Outils du plan"><button type="button" class="pes-tl pes-to ${o?'on':''}" data-pt="outils" aria-expanded="${o}" aria-controls="pesTc" title="Ouvrir ou fermer la colonne d’outils"><span class="pes-tli">${pesIco('outils')}</span><span class="pes-tll">Outils</span></button><div class="pes-tc" id="pesTc" ${o?'':'hidden'}>${dess}${T('pieces','piece','Pièces','Afficher ou masquer les pièces',pesLayerVis('pieces'))}${T('ouvrages','ouvrage','Ouvrages','Afficher ou masquer les pastilles des ouvrages',pesShowPast())}${T('sol','sol','Sol','Afficher l’avancement des sols (ne s’affiche pas avec les plafonds)',pzView.sol)}${T('ceil','ceil','Plafonds','Afficher l’avancement des plafonds (ne s’affiche pas avec les sols)',pzView.ceil)}${T('mur','mur','Murs','Afficher l’avancement des murs',pzView.mur)}${T('snap','snap','Accroche','Accroche aux points : les clics se collent aux sommets proches',pesSnapOn())}${fm}</div>${menu}</div>`;
 }
 function pesToolMenu(force){
   const m=document.getElementById('pesTm'), b=document.querySelector('.pes-tools [data-pt=dessin]'); if(!m||!b) return;
   const open=force===undefined?m.hidden:!!force; m.hidden=!open; b.setAttribute('aria-expanded',String(open));
-  if(open){ const r=b.getBoundingClientRect(), vw=document.documentElement.clientWidth, w=Math.min(372,vw-24); m.style.width=w+'px'; m.style.left=Math.max(12,Math.min(r.left,vw-12-w))+'px'; m.style.top=Math.round(r.bottom+2)+'px'; }
+  if(open){ const r=b.getBoundingClientRect(), vw=document.documentElement.clientWidth, vh=window.innerHeight, L=Math.round(r.right+4), w=Math.max(176,Math.min(372,vw-L-12)); m.style.width=w+'px'; m.style.left=Math.min(L,Math.max(8,vw-8-w))+'px'; m.style.top=Math.max(8,Math.min(Math.round(r.top),vh-8-Math.min(m.scrollHeight,vh-16)))+'px'; m.style.maxHeight=(vh-16)+'px'; }
 }
 function pesToolsSync(){
   const set=(k,v)=>{ const b=document.querySelector('.pes-tools [data-pt='+k+']'); if(b) b.setAttribute('aria-pressed',String(!!v)); };
@@ -7495,6 +7449,8 @@ function pesToolsSync(){
   const d=document.querySelector('.pes-tools [data-pt=dessin]'); if(d) d.classList.toggle('on',pesDrawing());
 }
 function pesToolPress(k){
+  if(k==='outils'){ pesToolsSet(!pesToolsOpen); return; }
+  if(k==='fermer'){ pesToolsSet(false); return; }
   if(k==='pieces'){ const on=!pesLayerVis('pieces'), v=pesView(); if(v&&v.setLayerVisible) v.setLayerVisible('pieces',on); else { try{ const all=JSON.parse(localStorage.getItem('planPixi.calques')||'{}')||{}; all.vis=all.vis||{}; all.vis.pieces=on; localStorage.setItem('planPixi.calques',JSON.stringify(all)); }catch(e){} } pesToolsSync(); return; }
   if(k==='ouvrages'){ pesPastForce=!pesShowPast(); try{ localStorage.setItem('pes_past',pesPastForce?'1':'0'); }catch(e){} pesSoft(); pesToolsSync(); return; }
   if(k==='sol'||k==='ceil'||k==='mur'){ pzViewToggle(k); return; }
@@ -7502,17 +7458,17 @@ function pesToolPress(k){
 }
 function pesToolRun(k){
   pesToolMenu(false);
+  if(['piece','rect','cloison','ouv','edit','conflit'].includes(k)) pesToolsSet(false);
   if(!planById(planSel)) return;
   try{
     if(k==='piece') pesZoneStart(false);
     else if(k==='rect') pesZoneStart(true);
     else if(k==='cloison'){ window._pesZone=false; planSetMode('cloison'); }
-    else if(k==='auto'||k==='contour') pesAutoStart(k);
     else if(k==='close') return;
     else if(k==='ouv') pesAjouterOuvrage();
     else if(k==='edit'){ pesModeQuit(); }
     else if(k==='conflit') openConflictManager(null);
-    else if(k==='undo'){ if(planMode==='contour'&&PESAUTO.pts.length){ PESAUTO.pts.pop(); PESAUTO.closed=false; pesAutoRepaint(); } else if(pesDrawing()&&planPoly.length) planPolyUndo(); else undoLast(); }
+    else if(k==='undo'){ if(pesDrawing()&&planPoly.length) planPolyUndo(); else undoLast(); }
     else if(k==='redo') redoLast();
   }catch(e){ console.error(e); }
 }
@@ -7526,7 +7482,8 @@ document.addEventListener('click',e=>{
 document.addEventListener('keydown',e=>{
   if(e.key!=='Escape'||!document.body.classList.contains('plan-esp-on')) return;
   const m=document.getElementById('pesTm'); if(m&&!m.hidden){ pesToolMenu(false); return; }
-  if(pesDrawing()&&!document.getElementById('modalBody')?.children.length&&!document.getElementById('padOv')){ pesModeQuit(); }
+  if(pesDrawing()&&!document.getElementById('modalBody')?.children.length&&!document.getElementById('padOv')){ pesModeQuit(); return; }
+  if(pesToolsOpen) pesToolsSet(false);
 });
 /*PLANSIMPLE-END*/
 function pesFiltresHtml(pl){
@@ -28748,9 +28705,13 @@ body.plan-esp-on #page-plans .pes-row small,body.plan-esp-on #page-plans .psl-e{
 body.plan-esp-on .pad-ov .pad-pri{font-weight:700;text-decoration:underline;text-underline-offset:4px}
 body.plan-esp-on .pad-ov .pad-big{border-bottom:1px solid var(--ds-line,#DAD8D1);text-align:left}
 /* barre d'outils : grille régulière dans le flux, hauteur fixe, icônes sans cadre, nom dessous */
+body.plan-esp-on .pes-bar:empty{display:none}
 body.plan-esp-on .pes-bar{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;margin:0 0 4px;border-bottom:1px solid var(--ds-line,#DAD8D1);min-height:56px;box-sizing:border-box}
 body.plan-esp-on .pes-bar .ppx-sw{margin:0;flex:none}
-body.plan-esp-on .pes-tools{display:grid;grid-template-columns:repeat(6,minmax(0,84px));width:100%;max-width:504px;flex:0 1 504px;min-width:0}
+body.plan-esp-on .pb-board>.pes-tools{position:absolute;left:8px;top:8px;z-index:7;box-sizing:border-box;display:flex;flex-direction:column;width:68px;max-height:calc(100% - 8px - 76px);background:var(--ds-bg,#fff);border:1px solid var(--ds-line,#DAD8D1)}
+body.plan-esp-on .pes-tools .pes-to{flex:none}
+body.plan-esp-on .pes-tc{display:flex;flex-direction:column;min-height:0;overflow-y:auto;overscroll-behavior:contain;border-top:1px solid var(--ds-line,#DAD8D1)}
+body.plan-esp-on .pes-tc[hidden]{display:none}
 body.plan-esp-on #page-plans .pes-tl{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:56px;min-width:0;width:100%;padding:2px 0;font:600 11px/1.1 inherit}
 body.plan-esp-on .pes-tli{display:inline-flex;align-items:center;justify-content:center;width:44px;height:28px}
 body.plan-esp-on .pes-tli svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -28764,10 +28725,9 @@ body.plan-esp-on .ppx-br{top:8px}
 body.plan-esp-on #page-plans .ppx-btn{opacity:.8;background:transparent}
 body.plan-esp-on #page-plans .ppx-btn[aria-pressed=true]{opacity:1;background:transparent;color:var(--ds-ink,#16232B);border:0}
 body.plan-esp-on .ppx-hint{background:transparent;border:0;color:var(--ds-ink,#16232B);text-shadow:0 0 3px var(--ds-bg,#fff),0 0 3px var(--ds-bg,#fff),0 0 3px var(--ds-bg,#fff)}
-@media (max-height:520px){body.plan-esp-on .pes-tll{display:none}body.plan-esp-on #page-plans .pes-tl,body.plan-esp-on .pes-bar{min-height:44px}body.plan-esp-on #page-plans .pes-tm-i{min-height:48px}body.plan-esp-on #page-plans .pes-tm-i .pes-tll{display:block}}
+@media (max-height:520px){body.plan-esp-on #page-plans .pes-tl{min-height:48px}body.plan-esp-on #page-plans .pes-tm-i{min-height:48px}body.plan-esp-on #page-plans .pes-tm-i .pes-tll{display:block}}
 @media (max-width:640px){body.plan-esp-on .pes-bar{min-height:0}body.plan-esp-on #page-plans .pes-top .pes-gp{flex:1 1 100%;order:7;justify-content:flex-start}}
 
-body.plan-esp-on .pes-tools{grid-template-columns:repeat(7,minmax(0,84px));max-width:588px;flex-basis:588px}
 body.plan-esp-on .pb-board .pes-mode{position:absolute;left:0;right:0;bottom:0;z-index:6;display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;padding:4px 8px;box-sizing:border-box;min-height:52px;background:var(--ds-bg,#fff);border-top:1px solid var(--ds-line,#DAD8D1);color:var(--ds-ink,#16232B)}
 body.plan-esp-on .pb-board .pes-mode[hidden]{display:none}
 body.plan-esp-on .pes-mt{flex:1 1 160px;min-width:0;font-size:13px;line-height:1.25}
@@ -28778,7 +28738,7 @@ body.plan-esp-on #page-plans .psl-x{width:auto;min-width:44px;gap:4px;padding:0 
 body.plan-esp-on #page-plans .psl-xt{font-size:13px;font-weight:600;text-decoration:underline;text-underline-offset:3px}
 body.plan-esp-on .pb-board:has(.pes-mode:not([hidden])) .ppx-bl{bottom:64px}
 body.plan-esp-on .pb-board:has(.pes-mode:not([hidden])) .ppx-hint{display:none!important}
-@media (max-width:640px){body.plan-esp-on .pes-tools{grid-template-columns:repeat(7,minmax(0,1fr))}}
+
 </style>
 <script id="pjThemeJs">
 (function(){
