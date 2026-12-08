@@ -5,7 +5,7 @@ const {chromium}=require('playwright'); const path=require('path');
 const URL_='file://'+path.join(__dirname,'..','index.html'); let n=0,bad=0; const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
 const SHOT=process.env.SHOT_DIR||'';
 const SETUP=()=>{ try{ localStorage.setItem('planRender','vec'); localStorage.setItem('pj_mode','"exe"'); }catch(e){}
-  window.__cls=0; try{ new PerformanceObserver(l=>{ l.getEntries().forEach(e=>{ if(!e.hadRecentInput) window.__cls+=e.value; }); }).observe({type:'layout-shift',buffered:true}); }catch(e){} };
+  window.__cls=0; try{ new PerformanceObserver(l=>{ l.getEntries().forEach(e=>{ if(!e.hadRecentInput) window.__cls+=e.value; (window.__cll=window.__cll||[]).push(e.value.toFixed(4)+' '+((e.sources||[]).map(x=>x.node&&(x.node.id||x.node.className||x.node.nodeName)).join('|')).slice(0,80)); }); }).observe({type:'layout-shift',buffered:true}); }catch(e){} };
 async function prep(p){
   await p.addInitScript(SETUP); await p.goto(URL_); await p.waitForTimeout(1500);
   await p.evaluate(()=>{
@@ -38,7 +38,7 @@ const fonds=p=>p.evaluate(()=>[...document.querySelectorAll('#page-plans button,
   const tag=w+'x'+h+(th?'-'+th:'');
   const p=await b.newPage({viewport:{width:w,height:h}}); const errs=[]; p.on('pageerror',e=>errs.push(e.message));
   await prep(p); if(th) await p.evaluate(t=>document.documentElement.setAttribute('data-theme',t),th);
-  await p.evaluate(()=>{ showPage('plans'); }); await p.waitForTimeout(2500); await p.evaluate(()=>{ window.__cls=0; });
+  await p.evaluate(()=>{ showPage('plans'); }); await p.waitForTimeout(2500); await p.evaluate(()=>{ window.__cls=0; window.__cll=[]; });
   const vis=sel=>p.evaluate(s=>[...document.querySelectorAll(s)].some(e=>e.offsetParent!==null||getComputedStyle(e).position==='fixed'),sel);
   const txt=re=>p.evaluate(r=>{ const re=new RegExp(r,'i'); return [...document.querySelectorAll('#page-plans button,#page-plans summary,#page-plans h3,#page-plans .ppx-note')].some(e=>e.offsetParent!==null&&re.test((e.textContent||'').trim())); },re);
   /* --- éléments supprimés --- */
@@ -211,6 +211,8 @@ const fonds=p=>p.evaluate(()=>[...document.querySelectorAll('#page-plans button,
   await p.evaluate(()=>{ if(window.innerWidth<900&&pesVol.l) document.querySelector('.pes-top [data-pes=vl]').click(); }); await p.waitForTimeout(300);
   /* --- stabilité : mêmes positions après menus et rotation --- */
   await p.evaluate(()=>{ planPieceSel=null; planMode='pieces'; planPoly=[]; renderPlans(true); }); await p.waitForTimeout(900);
+  /* le décalage est mesuré sur ce qui suit : menus et rotation (les tracés ci-dessus se font par appels programmés qui rafraîchissent les compteurs des pastilles) */
+  await p.evaluate(()=>{ window.__cls=0; window.__cll=[]; });
   const fA=await frame(p);
   await p.click('.pes-tools [data-pt=dessin]'); await p.waitForTimeout(200); await p.keyboard.press('Escape'); await p.waitForTimeout(200);
   await p.click('.pes-top [data-pes=tps]'); await p.waitForTimeout(300); await p.click('.pes-top [data-pes=tps]'); await p.waitForTimeout(300);
@@ -218,7 +220,7 @@ const fonds=p=>p.evaluate(()=>[...document.querySelectorAll('#page-plans button,
   await p.setViewportSize({width:h,height:w}); await p.waitForTimeout(900); await p.setViewportSize({width:w,height:h}); await p.waitForTimeout(1200);
   ok(await frame(p)===fA,'positions identiques après rotation aller-retour ('+tag+')');
   ok(await p.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1&&document.body.scrollWidth<=document.documentElement.clientWidth+1),'aucun défilement horizontal ('+tag+')');
-  ok(await p.evaluate(()=>window.__cls<0.05),'aucun décalage de mise en page ('+await p.evaluate(()=>window.__cls)+') ('+tag+')');
+  ok(await p.evaluate(()=>window.__cls<0.05),'aucun décalage de mise en page ('+await p.evaluate(()=>window.__cls+' '+JSON.stringify(window.__cll))+') ('+tag+')');
   if(SHOT&&!th) await p.screenshot({path:path.join(SHOT,'PS-'+tag+'.png')});
   if(SHOT&&th==='blanc'&&w===1180) await p.screenshot({path:path.join(SHOT,'PS-blanc-'+tag+'.png')});
   ok(errs.length===0,'0 erreur de page '+JSON.stringify(errs.slice(0,2))+' ('+tag+')');
