@@ -12,7 +12,7 @@ const SEED=()=>{
  state.finDocs=(state.finDocs||[]).filter(d=>d.type!=='devis');
  state.finDocs.push({id:'FIN-A',type:'devis',numero:12,titre:'Cloisons',societe:'Plâtrerie Martin',date:'2026-10-12',montant:12500,lot:'Cloisons',cond:{},lignes:[L('A1','RDC','Cloison',10,50)]});
  state.finDocs.push({id:'FIN-B',type:'devis',numero:7,titre:'Chauffage',societe:'Chauffage Dupont',date:'2026-09-03',montant:8400,lot:'Chauffage',cond:{},lignes:[L('B1','RDC','Radiateur',6,210)]});
- state.plans=[]; state.zonesChantier=[]; state.tasks=[]; state.ged=[]; state.documents=(state.documents||[]).filter(d=>d.planning); persist();
+ state.niveaux=['RDC','R+1']; state.plans=[]; state.zonesChantier=[]; state.tasks=[]; state.ged=[]; state.documents=(state.documents||[]).filter(d=>d.planning); persist();
 };
 (async()=>{
  const b=await chromium.launch({args:['--no-sandbox']});
@@ -37,7 +37,7 @@ const SEED=()=>{
  await fc.setFiles([PDF]); await p.waitForSelector('#dpwRoot .dpw',{timeout:4000});
  ok(await p.evaluate(()=>document.querySelector('#dpwNom').value==='c1-residence-les-tilleuls'),'nom pré-rempli avec le nom du fichier');
  ok(await p.evaluate(()=>[...document.querySelectorAll('#dpwRoot [data-corps]')].map(x=>x.dataset.corps).join()==='CEA,GO,CC,CET'),'barre de gauche : corps d’état');
- ok(await p.evaluate(()=>/Type de document/.test(document.querySelector('.dpwF').innerText)),'fichier non reconnu comme plan : « Type de document » (pas d’étape imposée)');
+ ok(await p.evaluate(()=>/Type du document/.test(document.querySelector('.dpwF').innerText)),'« Type du document » à choisir');
  await p.click('#dpwRoot [data-corps="CEA"]');
  const lots=await p.evaluate(()=>[...document.querySelectorAll('#dpwRoot [data-lot]')].map(x=>x.dataset.lot));
  ok(lots.includes('Cloisons')&&lots.includes('Peinture')&&!lots.includes('Chauffage'),'lots du corps d’état seulement : '+lots);
@@ -50,27 +50,28 @@ const SEED=()=>{
  await p.click('#dpwRoot [data-dp-type]',{trial:true}).catch(()=>{});
  await p.evaluate(()=>{ const s=document.querySelector('#dpwType'); window.__hasType=!!s; });
  await shot(p,'fenetre-1100');
- /* nature « plan » par le nom : type de plan */
- await p.fill('#dpwNom','Plan RDC Revit'); await p.evaluate(()=>{ /* nom saisi : le type reste à choisir */ });
- await p.evaluate(()=>{ const st=window.depotDocument.etatFenetre(); st.type='Plan de calepinage'; st.nature='plan'; });
- await p.evaluate(()=>{ /* redessiner */ document.querySelector('#dpwRoot [data-corps="CEA"]').click(); });
- ok(await p.evaluate(()=>/Type de plan/.test(document.querySelector('.dpwF').innerText)),'« Type de plan » pour un plan');
- ok(await p.evaluate(()=>/Ajouter un nouveau type de plan/.test(document.querySelector('.dpwBar').innerText)),'bouton « Ajouter un nouveau type de plan »');
+ /* le type se choisit dans une liste (jamais deviné d'après le nom) ; « Plan » demande un niveau du projet */
+ await p.fill('#dpwNom','Plan RDC Revit');
+ ok(await p.evaluate(()=>/Type du document/.test(document.querySelector('.dpwF').innerText)&&document.querySelector('#dpwType').value===''),'type à choisir dans une liste, rien de présélectionné');
+ ok(await p.evaluate(()=>/Ajouter un type/.test(document.querySelector('.dpwBar').innerText)),'bouton « Ajouter un type »');
  const tp=await p.evaluate(()=>[...document.querySelectorAll('#dpwType option')].map(o=>o.value).filter(Boolean));
- ok(tp.length&&tp.every(t=>/^(Plan|Coupe|Détail|Synoptique|Schéma|Perspective)/.test(t)),'types de plans du corps d’état : '+tp.join('|'));
+ ok(tp.slice(0,5).join('|')==='Plan|Note de calcul|Synoptique|Tableau|Document technique'&&tp.includes('PV de réception')&&tp[tp.length-1]==='Autre','liste des types : '+tp.join('|'));
+ await p.selectOption('#dpwType','Plan');
+ ok(await p.evaluate(()=>!!document.querySelector('#dpwNiv')&&[...document.querySelectorAll('#dpwNiv option')].length>1),'type Plan : liste des niveaux du projet');
+ const niv0=await p.evaluate(()=>[...document.querySelectorAll('#dpwNiv option')].map(o=>o.value).filter(Boolean)[0]);
+ await p.selectOption('#dpwNiv',niv0);
  /* ajout d'un type sans doublon */
- const r1=await p.evaluate(()=>window.depotDocument.ajouterType('plan','CEA','Plan de calepinage')); ok(r1.doublon===true,'type existant : pas de doublon');
- const r2=await p.evaluate(()=>window.depotDocument.ajouterType('plan','CEA','Plan de teintes')); ok(r2.ok&&!r2.doublon,'nouveau type ajouté');
- ok(await p.evaluate(()=>lotsApi.typesFor('Cloisons').includes('Plan de teintes')),'le nouveau type est dans les listes existantes');
+ const r1=await p.evaluate(()=>window.depotDocument.ajouterType('Plan')); ok(r1.ok===false&&r1.doublon===true,'type existant : refusé (pas de doublon)');
+ const r2=await p.evaluate(()=>window.depotDocument.ajouterType('Fiche de teintes')); ok(r2.ok&&!r2.doublon,'nouveau type ajouté');
+ ok(await p.evaluate(()=>state.typesDocUtil.includes('Fiche de teintes')),'le nouveau type est rangé dans le projet');
  /* case à cocher + validation */
  await p.evaluate(()=>{ window.__appels=[]; window.PlanDepot={lancer(){},traiter(id,o){ window.__appels.push(['traiter',id,o]); }}; window.plpAuto&&(window.plpAuto.lancer=function(id){ window.__appels.push(['auto',id]); }); });
  ok(await p.evaluate(()=>!document.querySelector('#dpwRoot [data-dp="creer"]')),'dépôt d’un plan : plus de case « Créer les ouvrages associés » (création automatique supprimée)');
- await p.evaluate(()=>{ const s=document.querySelector('#dpwType'); s.value='Plan de calepinage'; s.dispatchEvent(new Event('change',{bubbles:true})); });
  await p.click('#dpwRoot [data-dp="ok"]'); await p.waitForFunction(()=>!document.getElementById('dpwRoot'),null,{timeout:30000});
  await p.waitForTimeout(800);
  const res=await p.evaluate(()=>({pl:state.plans.filter(x=>x.nom==='Plan RDC Revit').map(x=>({id:x.id,nom:x.nom,lot:x.lot,typeDoc:x.typeDoc,dv:x.devisIds})),g:state.ged.filter(x=>x.nom==='Plan RDC Revit').map(x=>({n:x.nom,t:x.type,c:x.corps,pid:x.planId,dv:x.devisIds,lots:x.lots})),ap:window.__appels}));
  ok(res.pl.length===1&&res.pl[0].nom==='Plan RDC Revit'&&res.pl[0].dv.join()==='FIN-A','plan créé, associé au devis : '+JSON.stringify(res.pl));
- ok(res.g.length===1&&res.g[0].pid===res.pl[0].id&&res.g[0].t==='Plan de calepinage'&&res.g[0].dv.join()==='FIN-A'&&res.g[0].lots.join()==='Cloisons,Peinture','ligne du document rangée (type, lots, devis) : '+JSON.stringify(res.g));
+ ok(res.g.length===1&&res.g[0].pid===res.pl[0].id&&res.g[0].t==='Plan'&&res.g[0].dv.join()==='FIN-A'&&res.g[0].lots.join()==='Cloisons,Peinture','ligne du document rangée (type, lots, devis) : '+JSON.stringify(res.g));
  ok(res.ap.length===0,'plus de lecture ni de création automatique lancée par le dépôt : '+JSON.stringify(res.ap));
  /* 2. signalement : document avec devis mais sans ouvrage → point d'exclamation ; légende */
  await p.evaluate(()=>{ window.pjOpenOuvragesStructure('Gros œuvre / Structure','Alpha'); }); await p.waitForTimeout(500);
