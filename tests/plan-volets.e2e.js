@@ -19,7 +19,7 @@ async function prep(p){
     planSel=P.id; persist();
   });
 }
-const rect=(p,sel)=>p.evaluate(s=>{ const e=document.querySelector(s); if(!e) return null; const r=e.getBoundingClientRect(); return {l:r.left,t:r.top,r:r.right,b:r.bottom,w:r.width,h:r.height,vis:getComputedStyle(e).display!=='none'&&r.right>1&&r.left<innerWidth-1}; },sel);
+const rect=(p,sel)=>p.evaluate(s=>{ const e=document.querySelector(s); if(!e) return null; const r=e.getBoundingClientRect(); return {l:r.left,t:r.top,r:r.right,b:r.bottom,w:r.width,h:r.height,vis:getComputedStyle(e).display!=='none'&&r.right>1&&r.left<innerWidth-1&&r.top<innerHeight-1&&r.bottom>1}; },sel);
 const SD2=SHOT;
 (async()=>{
  const b=await chromium.launch({args:['--no-sandbox']});
@@ -28,8 +28,8 @@ const SD2=SHOT;
   const p=await b.newPage({viewport:{width:w,height:h},acceptDownloads:true}); const errs=[]; p.on('pageerror',e=>errs.push(e.message));
   await prep(p); if(th) await p.evaluate(t=>document.documentElement.setAttribute('data-theme',t),th);
   await p.evaluate(()=>{ showPage('plans'); }); await p.waitForTimeout(1500);
-  const openL=async()=>{ await p.evaluate(()=>{ if(!pesVol.l) document.querySelector('.pes-top [data-pes=vl]').click(); }); await p.waitForTimeout(300); };
-  const openR=async()=>{ await p.evaluate(()=>{ if(!pesVol.r) document.querySelector('.pes-top [data-pes=vr]').click(); }); await p.waitForTimeout(300); };
+  const openL=async()=>{ await p.evaluate(()=>{ if(!pesVol.l) document.querySelector('.pes-top [data-pes=vl]').click(); }); await p.waitForTimeout(300); /* structure du projet repliée par défaut : on la déplie pour chercher une zone */ await p.evaluate(()=>{ const x=document.querySelector('#pesL [data-esb=tout][data-v="1"]'); if(x) x.click(); }); await p.waitForTimeout(250); };
+  const openR=async()=>{ await p.evaluate(()=>{ if(!pesVol.r) document.querySelector('.pes-top [data-pes=vr]').click(); }); await p.waitForTimeout(300); /* niveau « Catégories et familles » replié par défaut : on l'ouvre pour atteindre les lots */ await p.evaluate(()=>{ ['n1','n2'].forEach(k=>{ const x=document.querySelector('#pesR [data-esb=lvl][data-k='+k+']'); if(x&&x.getAttribute('aria-expanded')==='false') x.click(); }); }); await p.waitForTimeout(250); };
   const closePan=async()=>{ await p.evaluate(()=>{ if(window.innerWidth<900){ if(pesVol.l) document.querySelector('.pes-top [data-pes=vl]').click(); if(pesVol.r) document.querySelector('.pes-top [data-pes=vr]').click(); } }); await p.waitForTimeout(300); };
   const vis=async s=>{ const r=await rect(p,s); return !!(r&&r.vis&&r.w>0); };
   /* --- disposition --- */
@@ -83,12 +83,12 @@ const SD2=SHOT;
   await openL(); ok(await p.evaluate(()=>document.querySelector('#pesL [data-pz="ZP1"]').classList.contains('on')),'surbrillance dans le volet Pièces ('+tag+')');
   await closePan(); await openR();
   /* --- lots = filtres du volet Ouvrages --- */
-  const lots=()=>p.evaluate(()=>({all:[...document.querySelectorAll('#pesR [data-plot]')].map(x=>x.textContent.replace(/\s+/g,' ').trim()),on:[...document.querySelectorAll('#pesR [data-plot].on')].map(x=>x.dataset.plot),rows:document.querySelectorAll('#pesR [data-po]').length,sel:pesLots.slice()}));
+  const lots=()=>p.evaluate(()=>({all:[...document.querySelectorAll('#pesR [data-plot]')].map(x=>x.textContent.replace(/\s+/g,' ').trim()),on:[...document.querySelectorAll('#pesR [data-plot].on')].map(x=>x.dataset.plot),rows:pesFiltres(planById(planSel)).length,sel:pesLots.slice()}));
   let L0=await lots();
   ok(L0.all.length===3&&L0.all.some(x=>/Électricité.*40 %/.test(x))&&L0.all.some(x=>/Peinture.*100 %/.test(x))&&L0.all.some(x=>/Sans lot.*—/.test(x)),'lots dans le volet Ouvrages avec pourcentage ; « — » sans donnée ('+JSON.stringify(L0.all)+') ('+tag+')');
   ok(L0.on.length===0&&L0.rows===4,'par défaut tous les lots sont actifs (rien de sélectionné, tout affiché) ('+L0.rows+') ('+tag+')');
   ok(await p.evaluate(()=>[...document.querySelectorAll('#pesR [data-plot],#pesR [data-pes=multi]')].every(e=>e.getBoundingClientRect().height>=44)),'cibles des lots ≥ 44 px ('+tag+')');
-  ok(await p.evaluate(()=>document.querySelectorAll('#pesR details.pes-lot[open]').length===0),'liste des ouvrages repliée par défaut ('+tag+')');
+  ok(await p.evaluate(()=>document.querySelectorAll('#pesR [data-po]').length===0),'liste des ouvrages repliée par défaut ('+tag+')');
   const lot=(n)=>p.evaluate(n=>[...document.querySelectorAll('#pesR [data-plot]')].find(x=>x.textContent.indexOf(n)>=0).dataset.plot,n);
   const ckLot=async n=>p.click('#pesR [data-plot="'+(await lot(n))+'"]',{});
   await ckLot('Peinture'); await p.waitForTimeout(500); L0=await lots();
@@ -151,7 +151,7 @@ const SD2=SHOT;
   await p.evaluate(()=>document.querySelector('[data-pad=ajouter]').click()); await p.waitForTimeout(700);
   const t1=await p.evaluate(()=>{ const t=state.tasks.find(x=>x.quoi==='Plinthes salon'); return t?{z:t.zoneChantierId,n:t.niveau,l:t.lotNom,d1:t.quand,d2:t.dateFin}:null; });
   ok(t1&&t1.z==='ZP1'&&t1.n==='R+0'&&t1.l==='Peinture'&&t1.d1==='2026-02-02'&&t1.d2==='2026-02-06','ouvrage manuel créé : zone, niveau, lot, dates ('+JSON.stringify(t1)+') ('+tag+')');
-  await openR(); ok(await p.evaluate(()=>!document.getElementById('padOv')&&/Peinture \(2\)/.test(document.getElementById('pesR').innerText)),'le nouvel ouvrage apparaît dans le volet ('+tag+')');
+  await openR(); ok(await p.evaluate(()=>!document.getElementById('padOv')&&/Peinture\s+2\s+·/.test(document.getElementById('pesR').innerText)),'le nouvel ouvrage apparaît dans le volet ('+tag+')');
   /* --- ajout avec un devis --- */
   await p.evaluate(()=>{ delete window.dimIaCall; document.querySelector('#pesR .pes-add').click(); }); await p.waitForTimeout(300);
   await p.evaluate(()=>document.querySelector('[data-pad=m-devis]').click()); await p.waitForTimeout(200);
