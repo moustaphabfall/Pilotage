@@ -74,7 +74,7 @@ const SEED=()=>{
  await p.click('#vgFam [data-e="sec"]'); await p.waitForTimeout(150);
  ok(await p.evaluate(()=>document.querySelectorAll('#vgBody tbody tr').length===2),'sécurité : 2 documents réels');
  await p.click('#vgBody tbody tr:nth-child(2)'); ok(await p.evaluate(()=>/PPSPS/.test(document.querySelector('#vgBody .vgPaper').textContent)||/PGC/.test(document.querySelector('#vgBody .vgPaper').textContent)),'lecteur : fiche du document choisi');
- ok(await p.evaluate(()=>!document.body.innerText.includes('Déposer')),'aucun dépôt dans le centre');
+ ok(await p.evaluate(()=>!document.querySelector('#vgC2').innerText.includes('Déposer')),'aucun dépôt dans le centre (le dépôt se fait dans le cadre Entrée)');
  await p.click('#vgBody #vgTbPp'); await p.click('#vgBody input[data-c="fmt"]'); ok(await p.evaluate(()=>[...document.querySelectorAll('#vgBody thead th')].some(t=>t.textContent==='Format')),'Propriétés : colonne Format');
  await p.click('#vgBody #vgTbFl'); await p.fill('#vgTbQ','PPSPS'); await p.waitForTimeout(100); ok(await p.evaluate(()=>document.querySelectorAll('#vgBody tbody tr').length===1),'Filtre par nom');
  await p.click('#vgBody #vgTbFl');
@@ -154,6 +154,61 @@ const SEED=()=>{
  ok(await p.evaluate(()=>/Aucun intervenant|Aucune demande reçue/.test(document.body.innerText)),'états vides clairs');
  await shot(p,'sans-maquette');
  ok(errs.length===0,'0 erreur (sans maquette) '+errs.join('|')); await p.close();
+
+
+ /* 5. Déposer (cadre Entrée) : fenêtre en 5 étapes, lot obligatoire, compteurs et version mis à jour */
+ const PDF1=Buffer.from('%PDF-1.3\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count 1/Kids[3 0 R]>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n');
+ const fich=(name,type,buf)=>({name,mimeType:type,buffer:buf||PDF1});
+ const choisir=async(p,f)=>{ const [fc]=await Promise.all([p.waitForEvent('filechooser',{timeout:5000}),p.click('#vgDep')]); await fc.setFiles(f); await p.waitForSelector('#vgDlg .vgDlgC',{timeout:5000}); };
+ const dx=(p,a,v)=>p.click('#vgDlg [data-dx="'+a+'"]'+(v!==undefined?'[data-v="'+v+'"]':''));
+ const etape=p=>p.evaluate(()=>(document.querySelector('#vgDlg .vgDlgH small')||{}).textContent||'');
+ const cnt=(p,e)=>p.evaluate(e=>+document.querySelector('#vgFam [data-e="'+e+'"] .vgN').textContent,e);
+ ({p,errs}=await neuf(1100,860));
+ ok(await p.evaluate(()=>{ const t=document.querySelector('#vgC1 .vgTag'), ph=t.querySelector('#vgPh'), d=t.querySelector('#vgDep'); return !!d&&/Déposer/.test(d.textContent)&&ph.nextElementSibling===d&&d.getBoundingClientRect().height>=44; }),'bouton « Déposer » juste après Pro / Exe, ≥ 44 px');
+ ok(await p.evaluate(()=>document.querySelector('#vgPh').nextElementSibling===document.querySelector('#vgDep')),'« Déposer » placé juste après l’interrupteur Pro / Exe');
+ { const q2=(await neuf(1920,900)); ok(await q2.p.evaluate(()=>{ const d=document.querySelector('#vgDep').getBoundingClientRect(), e=document.querySelector('#vgPh [data-ph="Exe"]').getBoundingClientRect(), v=document.querySelector('#vgVbtn').getBoundingClientRect(); return Math.abs(d.top-e.top)<6&&Math.abs(v.top-e.top)<6&&d.left>=e.right-1&&v.left>=d.right; }),'colonne large : Pro / Exe, Déposer et le badge V sur la même ligne'); await q2.p.close(); }
+ const t0=await cnt(p,'tec'), v0=await p.evaluate(()=>document.querySelector('#vgVbtn').textContent);
+ await choisir(p,fich('cctp-lot-gros-oeuvre.pdf','application/pdf'));
+ ok(/1 sur 5/.test(await etape(p)),'étape 1 sur 5 : fichier'); ok(await p.evaluate(()=>/cctp-lot-gros-oeuvre\.pdf/.test(document.querySelector('#vgDlg').textContent)),'étape 1 : nom du fichier');
+ ok(await p.evaluate(()=>!!document.querySelector('#vgDlg [data-dx="close"]')),'Fermer à l’étape 1'); await dx(p,'next');
+ ok(/2 sur 5/.test(await etape(p))&&await p.evaluate(()=>document.querySelectorAll('#vgDlg [data-dx="ent"]').length===6),'étape 2 : six types d’entrée');
+ ok(await p.evaluate(()=>[...document.querySelectorAll('#vgDlg [data-dx="ent"]')].map(b=>b.textContent.trim()).join('|')==='Organigramme du projet|Maquette|Sécurité|Planning|Pièces techniques|Budget'),'étape 2 : organigramme, maquette, sécurité, planning, pièces techniques, budget');
+ await dx(p,'ent','tec');
+ ok(/3 sur 5/.test(await etape(p))&&await p.evaluate(()=>[...document.querySelectorAll('#vgDlg [data-dx="typ"]')].some(b=>/^CCTP/.test(b.textContent.trim()))&&[...document.querySelectorAll('#vgDlg [data-dx="typ"]')].some(b=>/Note de calcul/.test(b.textContent))),'étape 3 : types existants (CCTP, note de calcul…)');
+ await dx(p,'typ','CCTP'); ok(/4 sur 5/.test(await etape(p)),'étape 4 : lot');
+ await dx(p,'lot',''); ok(/4 sur 5/.test(await etape(p))&&await p.evaluate(()=>/lot est obligatoire|Choisissez un lot/.test(document.querySelector('#vgDlg [role=alert]').textContent)),'CCTP sans lot : refusé avec message, on reste à l’étape 4');
+ ok(await p.evaluate(()=>(state.ged||[]).every(g=>g.nom!=='cctp-lot-gros-oeuvre')),'rien n’est enregistré sans lot');
+ await dx(p,'prev'); ok(/3 sur 5/.test(await etape(p)),'Précédent revient à l’étape 3'); await dx(p,'typ','CCTP');
+ await dx(p,'lot','Gros œuvre'); ok(/5 sur 5/.test(await etape(p))&&await p.evaluate(()=>/Gros œuvre/.test(document.querySelector('#vgDlg .vgRecap').textContent)&&/CCTP/.test(document.querySelector('#vgDlg .vgRecap').textContent)),'confirmation : récapitulatif');
+ await dx(p,'ok'); await p.waitForFunction(()=>document.querySelector('#vgDlg .vgDlgOk'),null,{timeout:20000});
+ ok(await cnt(p,'tec')===t0+1,'compteur Pièces techniques +1 tout de suite ('+t0+' → '+await cnt(p,'tec')+')');
+ ok(await p.evaluate(()=>state.ged.some(g=>g.nom==='cctp-lot-gros-oeuvre'&&g.sousType==='CCTP'&&(g.lots||[])[0]==='Gros œuvre')),'enregistré dans la bibliothèque (ged) avec le lot et le sous-type CCTP');
+ const v1=await p.evaluate(()=>document.querySelector('#vgVbtn').textContent); ok(v1!==v0&&/^V\d+$/.test(v1),'badge de version avancé : '+v0+' → '+v1);
+ ok(await p.evaluate(()=>/Dernière modification : Ajout de « cctp-lot-gros-oeuvre/.test((document.querySelector('#vgVbtn').getAttribute('data-tip')||'')+(document.querySelector('#vgFam [data-e="tec"] .vgVt')||{getAttribute(){return '';}}).getAttribute('data-tip'))||/cctp-lot-gros-oeuvre/.test(document.querySelector('#vgFam [data-e="tec"] .vgVt').getAttribute('data-tip'))),'infobulle de modification');
+ await dx(p,'close'); ok(await p.evaluate(()=>!document.getElementById('vgDlg')),'Fermer ferme la fenêtre');
+ /* sécurité : tous les lots permis ; organigramme : pièce « Organigramme » ; maquette : IFC seulement */
+ const s0=await cnt(p,'sec'); await choisir(p,fich('pgc.pdf','application/pdf')); await dx(p,'next'); await dx(p,'ent','sec'); await dx(p,'typ','PGC'); await dx(p,'lot',''); ok(/5 sur 5/.test(await etape(p)),'sécurité PGC : « Tous les lots » accepté'); await dx(p,'ok'); await p.waitForFunction(()=>document.querySelector('#vgDlg .vgDlgOk'),null,{timeout:20000}); ok(await cnt(p,'sec')===s0+1,'compteur Sécurité +1'); await dx(p,'close');
+ await choisir(p,fich('organigramme-chantier.pdf','application/pdf')); await dx(p,'next'); await dx(p,'ent','org'); await dx(p,'typ','Organigramme'); await dx(p,'lot',''); await dx(p,'ok'); await p.waitForFunction(()=>document.querySelector('#vgDlg .vgDlgOk'),null,{timeout:20000});
+ ok(await p.evaluate(()=>state.ged.some(g=>g.type==='Organigramme')&&/1 pièce/.test(document.querySelector('#vgFam [data-e="org"]').textContent)),'organigramme : pièce « Organigramme » enregistrée et comptée'); await dx(p,'close');
+ await choisir(p,fich('plan.pdf','application/pdf')); await dx(p,'next'); await dx(p,'ent','mai'); ok(/2 sur 5/.test(await etape(p))&&await p.evaluate(()=>/fichier IFC/.test(document.querySelector('#vgDlg [role=alert]').textContent)),'maquette avec un PDF : refusé (IFC seulement)'); await dx(p,'close');
+ await p.evaluate(()=>{ window.__ifc=[]; window.ifcOuvrir=function(f){ window.__ifc.push(f&&f.name); }; });
+ await choisir(p,fich('batiment.ifc','application/octet-stream',Buffer.from('ISO-10303-21;\nEND-ISO-10303-21;\n'))); await dx(p,'next'); await dx(p,'ent','org'); ok(await p.evaluate(()=>/maquette/i.test(document.querySelector('#vgDlg [role=alert]').textContent)),'fichier IFC hors « Maquette » : refusé'); await dx(p,'ent','mai'); await dx(p,'typ','Maquette IFC'); await dx(p,'lot',''); await dx(p,'ok'); await p.waitForFunction(()=>document.querySelector('#vgDlg .vgDlgOk'),null,{timeout:20000}); await p.waitForTimeout(400);
+ ok(await p.evaluate(()=>window.__ifc.includes('batiment.ifc')&&state.ged.some(g=>g.nom==='batiment'&&g.type==='Maquette IFC')),'maquette IFC : chemin existant de lecture ouvert'); await dx(p,'close');
+ /* annulation de l'explorateur : rien */
+ await p.evaluate(()=>{ const o=HTMLInputElement.prototype.click; HTMLInputElement.prototype.click=function(){ if(this.type==='file'){ const i=this; setTimeout(()=>i.dispatchEvent(new Event('cancel')),20); return; } return o.apply(this,arguments); }; }); await p.click('#vgDep'); await p.waitForTimeout(150); ok(await p.evaluate(()=>!document.getElementById('vgDlg')),'explorateur annulé : aucune fenêtre');
+ ok(errs.length===0,'dépôt : 0 erreur de page '+errs.slice(0,2).join('|')); await p.close();
+
+ /* 6. largeurs et thèmes : fenêtre de dépôt sans défilement horizontal, cibles ≥ 44 px, Fermer visible */
+ for(const th of ['','sombre']) for(const [w,h] of WIDTHS){
+  const r=await neuf(w,h,th); const q=r.p;
+  await choisir(q,fich('plan-rdc.pdf','application/pdf')); await dx(q,'next'); await dx(q,'ent','tec'); await dx(q,'typ','Plan de repérage');
+  const mesure=async lab=>{ const m=await q.evaluate(()=>{ const c=document.querySelector('#vgDlg .vgDlgC').getBoundingClientRect(); const bs=[...document.querySelectorAll('#vgDlg button')].filter(b=>b.getBoundingClientRect().width>0); return {sw:document.documentElement.scrollWidth,iw:innerWidth,dw:document.querySelector('#vgDlg').scrollWidth,cw:Math.round(c.width),cl:Math.round(c.left),cr:Math.round(c.right),petit:bs.filter(b=>b.getBoundingClientRect().height<43.5||b.getBoundingClientRect().width<43.5).map(b=>b.textContent.trim().slice(0,20)),fermer:!!document.querySelector('#vgDlg [data-dx="close"]')}; });
+   ok(m.sw<=m.iw&&m.dw<=m.iw&&m.cl>=0&&m.cr<=m.iw,w+'×'+h+(th?' sombre':'')+' '+lab+' : pas de défilement horizontal ('+m.sw+'/'+m.iw+')'); ok(m.petit.length===0,w+'×'+h+' '+lab+' : cibles ≥ 44 px '+m.petit.join(',')); ok(m.fermer,w+' '+lab+' : Fermer présent'); };
+  await mesure('étape 4 (lots)'); if(w===390||w===1180||w===844) await shot(q,'depot-'+w+'x'+h+(th?'-sombre':''));
+  await dx(q,'lot','Gros œuvre'); await mesure('étape 5'); await dx(q,'close');
+  const pg=await q.evaluate(()=>({sw:document.documentElement.scrollWidth,iw:innerWidth})); ok(pg.sw<=pg.iw,w+'×'+h+' page : bouton « Déposer » sans défilement horizontal ('+pg.sw+'/'+pg.iw+')');
+  ok(r.errs.length===0,w+'×'+h+' dépôt : 0 erreur '+r.errs.slice(0,2).join('|')); await q.close();
+ }
 
  await b.close(); console.log(bad?('ÉCHECS : '+bad+' / '+n):('Vue globale : '+n+' contrôles verts')); process.exit(bad?1:0);
 })();
