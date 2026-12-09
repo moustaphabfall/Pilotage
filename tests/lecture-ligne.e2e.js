@@ -54,7 +54,7 @@ async function moteur(){
   opt=opt||{};
   await ctx.exposeBinding('__srv',async(_,op,p,o)=>{
    if(op==='get'){ F.gets.push([Date.now()-F.t0,p]); F.infl++; F.max=Math.max(F.max,F.infl); try{ await sleep(F.mode==='lent'?1500:8); if(F.mode==='erreur') throw new Error('Warp server error'); return F.S.has(p)?{e:true,d:F.S.get(p)}:{e:false}; } finally { F.infl--; } }
-   if(op==='set'){ F.sets.push([Date.now()-F.t0,p]); F.S.set(p,o); return 1; } if(op==='delete'){ F.S.delete(p); return 1; } });
+   if(op==='set'){ F.sets.push([Date.now()-F.t0,p,!!(o&&o.prochain)]); F.S.set(p,o); return 1; } if(op==='delete'){ F.S.delete(p); return 1; } });
   await ctx.addInitScript(()=>{ window.PILOTAGE_SB=async()=>({doc:p=>({
    get:async()=>{ const r=await window.__srv('get',p); return r.e?{exists:true,data:()=>JSON.parse(JSON.stringify(r.d))}:{exists:false,data:()=>null}; },
    set:async o=>{ await window.__srv('set',p,JSON.parse(JSON.stringify(o))); }, delete:async()=>{ await window.__srv('delete',p); } })});
@@ -106,7 +106,7 @@ async function moteur(){
    await a.waitForTimeout(9000);
    const vers=F.sets.filter(s=>/^pilotage\/hist\/[^/]+\/meta$/.test(s[1])).length;
    ok(vers<=1,'B5 : plusieurs modifications rapprochées : au plus 1 version d’historique ('+vers+')');
-   const mt=F.sets.filter(s=>s[1]==='pilotage/meta').map(s=>s[0]); let gap=1e9; for(let i=1;i<mt.length;i++) gap=Math.min(gap,mt[i]-mt[i-1]); ok(mt.length>=1&&gap>=2500,'B5 : au moins 3 s entre deux envois ('+mt.length+' envois, écart mini '+gap+' ms)');
+   const mt=F.sets.filter(s=>s[1]==='pilotage/meta'&&!s[2]).map(s=>s[0]); /* meta final seulement (l'annonce « prochain » fait partie du même envoi) */ let gap=1e9; for(let i=1;i<mt.length;i++) gap=Math.min(gap,mt[i]-mt[i-1]); ok(mt.length>=1&&gap>=2500,'B5 : au moins 3 s entre deux envois ('+mt.length+' envois, écart mini '+gap+' ms)');
    await ctx.close(); }
 
  /* ---- B6. deux onglets modifient en même temps : l'état en ligne reste d'un seul tenant (morceaux et somme de contrôle cohérents) ---- */

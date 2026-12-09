@@ -2028,12 +2028,14 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
     if(E.connu) throw erreur('introuvable');
     E.meta=null; E.parts=[]; E.cnt=null; E.orphelins=0; E.charge=true; return null;
    }
-   var parts=await lireParts(m), str=parts.join('');
+   var parts=await lireParts(m), str=parts.join(''), repris=null;
+   /* sauvegarde interrompue juste avant le meta final (onglet fermé) : tous les morceaux du nouvel état sont là et annoncés dans « prochain » → on reprend ce nouvel état */
+   async function reprise(mm){ var pr=mm&&mm.prochain; if(!pr||!pr.sum||!(pr.n|0)) return null; try{ var pp=await lireParts({n:pr.n|0}), s2=pp.join(''); if(hash(s2)===pr.sum) return {parts:pp,str:s2,n:pr.n|0,size:pr.size|0,sum:pr.sum}; }catch(e){} return null; }
    /* lecture pendant qu'un autre onglet écrit : on relit après une attente croissante (le temps que l'écriture finisse) avant de refuser */
-   for(var tr=0,AT=o.attente==null?[800,2500,6000]:[o.attente,o.attente,o.attente];m.sum&&hash(str)!==m.sum;tr++){ if(tr>=AT.length) throw erreur('incoherent',{detail:'somme de contrôle'}); await pause(AT[tr]); m=await lire('pilotage/meta'); if(!m) throw erreur('incoherent',{detail:'index absent'}); parts=await lireParts(m); str=parts.join(''); }
+   for(var tr=0,AT=o.attente==null?[800,2500,6000]:[o.attente,o.attente,o.attente];m.sum&&hash(str)!==m.sum;tr++){ repris=await reprise(m); if(repris){ parts=repris.parts; str=repris.str; break; } if(tr>=AT.length) throw erreur('incoherent',{detail:'somme de contrôle'}); await pause(AT[tr]); m=await lire('pilotage/meta'); if(!m) throw erreur('incoherent',{detail:'index absent'}); parts=await lireParts(m); str=parts.join(''); }
    var st; try{ st=parse(str); }catch(e){ throw erreur('incoherent',{detail:'lecture impossible'}); }
-   E.meta={ts:m.ts,n:m.n|0,size:m.size|0,sum:m.sum||''}; E.parts=parts; E.cnt=cptr(st); E.connu=true;
-   try{ E.orphelins=await compterOrphelins(m.n|0); }catch(e){ E.orphelins=0; }
+   E.meta=repris?{ts:m.ts,n:repris.n,size:repris.size,sum:repris.sum}:{ts:m.ts,n:m.n|0,size:m.size|0,sum:m.sum||''}; E.parts=parts; E.cnt=cptr(st); E.connu=true; E.repris=!!repris;
+   try{ E.orphelins=await compterOrphelins(Math.max(m.n|0,(m.prochain&&m.prochain.n)|0)); }catch(e){ E.orphelins=0; }
    E.charge=true;
    return {str:str,meta:m,parts:parts,cnt:E.cnt};
   };
@@ -2054,7 +2056,7 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
   async function archiver(m,motif){
    var meme=E.meta&&E.meta.ts===m.ts, parts=meme?E.parts:await lireParts(m), str=parts.join('');
    var cnt=meme?E.cnt:null; if(!cnt){ try{ cnt=cptr(parse(str)); }catch(e){ cnt=null; } }
-   return ecrireVersion(str,{motif:motif,tsEtat:m.ts,cnt:cnt,sum:m.sum||hash(str)});
+   return ecrireVersion(str,{motif:motif,tsEtat:m.ts,cnt:cnt,sum:hash(str)});
   }
   async function archiverOrphelins(n){
    var t='', k=n; for(;;){ var d=await lire('pilotage/p'+k); if(!d||typeof d.s!=='string') break; t+=d.s; k++; if(k-n>400) break; }
@@ -2066,17 +2068,25 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
   /* écriture : copie de l'ancien état d'abord, morceaux, puis meta EN DERNIER, puis nettoyage des morceaux devenus inutiles */
   async function ecrireEtat(str,cnt,m,tout){
    var chunks=[]; for(var k=0;k<str.length;k+=CH) chunks.push(str.slice(k,k+CH)); if(!chunks.length) chunks.push('');
-   var meme=!!(m&&E.meta&&E.meta.ts===m.ts&&!tout), old=meme?E.parts:[], ecrits=[];
+   var meme=!!(m&&E.meta&&E.meta.ts===m.ts&&!tout), old=meme?E.parts:[], ecrits=[], sum=hash(str);
+   var aEcrire=[]; for(var i=0;i<chunks.length;i++){ if(!meme||old[i]!==chunks[i]) aEcrire.push(i); }
+   E.enCours=true;
    try{
-    for(var i=0;i<chunks.length;i++){ if(!meme||old[i]!==chunks[i]){ await ecrire('pilotage/p'+i,{s:chunks[i]}); ecrits.push(i); } }
-    var meta={n:chunks.length,ts:new Date(now()).toISOString(),size:str.length,sum:hash(str),v:2};
+    /* annonce du nouvel état AVANT les morceaux (même ts : aucun autre onglet ne croit à une nouvelle version) : si l'écriture est coupée après le dernier morceau, la lecture reprend ce nouvel état au lieu de bloquer */
+    if(m&&aEcrire.length){ var ann={}; for(var kk in m) if(kk!=='prochain') ann[kk]=m[kk]; ann.prochain={n:chunks.length,size:str.length,sum:sum,ts:new Date(now()).toISOString()}; await ecrire('pilotage/meta',ann); }
+    /* morceaux par groupes de 3 en parallèle : la fenêtre d'écriture est ~3 fois plus courte, le serveur n'est pas submergé */
+    var GE=o.groupeEcriture||3;
+    for(var g=0;g<aEcrire.length;g+=GE){ var lot=aEcrire.slice(g,g+GE), err=null; await Promise.all(lot.map(function(ix){ ecrits.push(ix); return ecrire('pilotage/p'+ix,{s:chunks[ix]}).catch(function(x){ err=err||x; }); })); if(err) throw err; }
+    var meta={n:chunks.length,ts:new Date(now()).toISOString(),size:str.length,sum:sum,v:2};
     await ecrire('pilotage/meta',meta);
    }catch(e){
-    if(meme) for(var j=0;j<ecrits.length;j++){ try{ if(old[ecrits[j]]!==undefined) await ecrire('pilotage/p'+ecrits[j],{s:old[ecrits[j]]}); else await effacer('pilotage/p'+ecrits[j]); }catch(_){} }
+    if(meme){ for(var j=0;j<ecrits.length;j++){ try{ if(old[ecrits[j]]!==undefined) await ecrire('pilotage/p'+ecrits[j],{s:old[ecrits[j]]}); else await effacer('pilotage/p'+ecrits[j]); }catch(_){} } try{ await ecrire('pilotage/meta',m); }catch(_){} }
+    E.enCours=false;
     throw e;
    }
-   E.meta={ts:meta.ts,n:meta.n,size:meta.size,sum:meta.sum}; E.parts=chunks; E.cnt=cnt; E.connu=true; E.charge=true;
-   var oldN=m?(m.n|0):0; for(var q=chunks.length;q<oldN;q++) await effacer('pilotage/p'+q);
+   E.enCours=false;
+   E.meta={ts:meta.ts,n:meta.n,size:meta.size,sum:meta.sum}; E.parts=chunks; E.cnt=cnt; E.connu=true; E.charge=true; E.repris=false;
+   var oldN=m?Math.max(m.n|0,(m.prochain&&m.prochain.n)|0):0; for(var q=chunks.length;q<oldN;q++) await effacer('pilotage/p'+q);
    return meta;
   }
   E.push=async function(str,opt){
@@ -2164,6 +2174,9 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
   } else if(c==='introuvable'){
    h='<h3>Données en ligne introuvables</h3><p>Ce projet avait des données en ligne mais elles ne sont pas lisibles pour l’instant. Il s’agit probablement d’un souci de connexion. Rien n’est envoyé.</p>';
    b='<button class="ghost" data-pa="relire">Réessayer la lecture</button>'+(admin()?'<button class="ghost" data-pa="versions">Versions précédentes</button>':'')+'<button class="ghost" data-pa="envoyer">Envoyer quand même</button>';
+  } else if(e.detail==='somme de contrôle'||e.detail==='lecture impossible'){
+   h='<h3>Sauvegarde en ligne interrompue</h3><p>Une sauvegarde a été coupée en cours d’envoi (onglet ou appareil fermé trop tôt) : les données en ligne sont incomplètes. Pour les protéger, aucune sauvegarde n’est envoyée depuis cet appareil.</p><p>'+(admin()?'Ouvrez « Versions précédentes » et restaurez la plus récente : l’état actuel est copié avant.':'Prévenez l’administrateur du projet : il peut restaurer la dernière version enregistrée.')+'</p>';
+   b='<button class="ghost" data-pa="relire">Réessayer la lecture</button>'+(admin()?'<button class="primary" data-pa="versions">Versions précédentes</button>':'');
   } else {
    h='<h3>Chargement en ligne incomplet</h3><p>Les données en ligne n’ont pas pu être lues en entier. Pour les protéger, aucune sauvegarde n’est envoyée depuis cet appareil.</p><p><b>Le serveur est lent, rien n’est perdu.</b> L’application réessaie toute seule, à intervalles de plus en plus longs. Vous pouvez aussi toucher « Réessayer la lecture » (fermez les autres onglets Been11 pour aller plus vite).</p>';
    b='<button class="ghost" data-pa="relire">Réessayer la lecture</button>'+(admin()?'<button class="primary" data-pa="versions">Versions précédentes</button>':'');
@@ -7907,7 +7920,8 @@ try{ _undoLast=JSON.stringify(state); }catch(e){}
 let _pTimer=null;
 function persist(){ if(_pTimer) return; _pTimer=setTimeout(()=>{ _pTimer=null; _persistNow(); },150); }
 function persistFlush(){ if(_pTimer){ clearTimeout(_pTimer); _pTimer=null; _persistNow(); } }
-window.addEventListener('pagehide',()=>{ persistFlush(); try{ if(SB_ENABLED && sbDirty()) pushToSupabase(); }catch(e){} }); document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden'){ persistFlush(); try{ if(SB_ENABLED && sbDirty()) pushToSupabase(); }catch(e){} } }); window.addEventListener('beforeunload',persistFlush);
+/* fermeture / changement d'onglet : on garde tout sur l'appareil, mais on ne LANCE PAS d'envoi en ligne (un envoi coupé par la fermeture laissait en ligne un mélange de deux états) ; les saisies restent marquées « à envoyer » et partent à la réouverture. Si un envoi est déjà en cours, le navigateur demande confirmation avant de fermer. */
+window.addEventListener('pagehide',()=>{ persistFlush(); }); document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden'){ persistFlush(); } }); window.addEventListener('beforeunload',e=>{ persistFlush(); try{ if(window._protInst&&window._protInst.enCours){ e.preventDefault(); e.returnValue=''; return ''; } }catch(_){} });
 /* ===== Utilisateur : chaque modification est signée (dernier modificateur par ouvrage + auteur dans l'historique) ===== */
 var _usrBase = null;
 function pilotageMe(){
@@ -8051,7 +8065,7 @@ document.addEventListener('visibilitychange',()=>{ if(_initVis && document.visib
 /* échec de lecture : on note l'essai (partagé), on programme le suivant avec une attente plus longue ; au bout de LECT_MAX essais automatiques, on s'arrête et on l'explique */
 function lectEchec(e){
   const st=lectEtat(), n=st.n+1, w=lectAttente(n); lectSet({n, until:Date.now()+w});
-  if(n>=LECT_MAX){ clearTimeout(_initT); clearInterval(_initCpt); setSyncStatus('ko','Chargement en ligne incomplet — réessayez quand vous voulez'); if(!protModalOuvert()){ try{ window.protRefusOuvrir({prot:true, code:'lecture'}); }catch(_){} } return; }
+  if(n>=LECT_MAX){ clearTimeout(_initT); clearInterval(_initCpt); setSyncStatus('ko','Chargement en ligne incomplet — réessayez quand vous voulez'); if(!protModalOuvert()){ try{ window.protRefusOuvrir({prot:true, code:'lecture', detail:e&&e.detail}); }catch(_){} } return; }
   initRelancer(w);
 }
 function protModalOuvert(){ return !!document.querySelector('#modalBody [data-pa="relire"]'); }
@@ -28401,7 +28415,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
 
 /* ===== Mode test : étiquette TEST, bouton Évaluation, demandes d'accès et comptes d'essai (administrateur général) ===== */
 (function(){
-  const VER='v593';
+  const VER='v594';
   window.PILOTAGE_VER=VER;
   const E=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const P=()=>window.PILOTAGE_PROJET||{}, glob=()=>!!P().global, ACC=b=>window.PILOTAGE_ACC?window.PILOTAGE_ACC(b):Promise.reject(new Error('Hors connexion'));

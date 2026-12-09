@@ -113,5 +113,41 @@ const ser=o=>JSON.stringify(o);
    const t2=await W.lireVersion(orph.id,{brut:true}); const x2=P.extraire(t2); ok(x2.missions.some(m=>m.client==='DIAWARTOULLAH'),'récupérable aussi depuis l’archive'); }
  /* ---------- 9. aucune référence de source dans les textes affichés ---------- */
  { const ui=bloc('protJs'); ok(!/classeur|Concrete Centre|Pratique de l.EC2|guide p\./i.test(ui),'aucune référence de source dans les textes'); }
+ /* ---------- 10. sauvegarde coupée par la fermeture de l'onglet (cas réel du 8 déc. 2026, projet TEST) ---------- */
+ { const f=serveur(), W=moteur(f); await W.pull();
+   const e1=grosEtat(300,2); const s1=ser(e1); await W.push(s1,{cnt:P.compter(e1)});
+   const m1=f.S.get('pilotage/meta'); ok(!m1.prochain,'sauvegarde normale : pas d’annonce restante dans le meta');
+   /* ordre : annonce (même ts) → morceaux → meta final */
+   const e2=JSON.parse(s1); e2.tasks[0].quoi='Ouvrage modifié A'; e2.tasks.push({id:'TX',quoi:'Nouvel ouvrage',niveau:'R+1'}); const s2=ser(e2);
+   f.ops=[]; await W.push(s2,{cnt:P.compter(e2)});
+   const sets=f.ops.filter(o=>o[0]==='set'&&!/hist/.test(o[1])).map(o=>o[1]);
+   ok(sets[0]==='pilotage/meta'&&sets[sets.length-1]==='pilotage/meta'&&sets.slice(1,-1).every(p=>/^pilotage\/p\d+$/.test(p)),'ordre d’écriture : annonce, morceaux, meta en dernier ('+sets.join(',')+')');
+   /* coupure APRÈS le dernier morceau, AVANT le meta final */
+   const e3=JSON.parse(s2); e3.tasks[1].quoi='Ouvrage modifié B — texte plus long pour décaler les morceaux'; const s3=ser(e3);
+   let finals=0; f.echec=p=>{ if(p!=='pilotage/meta') return false; finals++; return finals===2; };
+   let ec=null; try{ await W.push(s3,{cnt:P.compter(e3)}); }catch(x){ ec=x; } f.echec=null;
+   /* le moteur remet l'ancien meta s'il peut ; on simule l'onglet tué : le meta garde l'annonce, les morceaux sont du nouvel état */
+   const metaEnLigne=f.S.get('pilotage/meta'); ok(!!ec,'coupure simulée');
+   const ann=Object.assign({},m1,{ts:f.S.get('pilotage/meta').ts,n:Math.ceil(s2.length/80000),size:s2.length,sum:P.hash(s2),v:2,prochain:{n:Math.ceil(s3.length/80000),size:s3.length,sum:P.hash(s3),ts:new Date().toISOString()}});
+   for(let k=0;k*80000<s3.length;k++) f.S.set('pilotage/p'+k,{s:s3.slice(k*80000,(k+1)*80000)}); f.S.set('pilotage/meta',ann);
+   const R=moteur(f,{attente:0,attenteMorceau:0}); const r=await R.pull();
+   ok(r&&r.str===s3&&R.repris===true,'lecture : le nouvel état complet est repris au lieu de bloquer');
+   const e4=JSON.parse(s3); e4.tasks[2].quoi='Après reprise'; const s4=ser(e4); await R.push(s4,{cnt:P.compter(e4)});
+   const m4=f.S.get('pilotage/meta'); ok(!m4.prochain&&m4.sum===P.hash(s4),'après reprise : sauvegarde normale, meta propre');
+   const R2=moteur(f,{attente:0,attenteMorceau:0}); const r2=await R2.pull(); ok(r2.str===s4&&!R2.repris,'relecture : état cohérent');
+   const vs=await R2.versions(); let lisible=true; for(const v of vs.slice(0,2)){ try{ await R2.lireVersion(v.id); }catch(x){ lisible=false; } } ok(lisible,'les versions archivées pendant la reprise restent restaurables');
+   /* coupure AU MILIEU des morceaux : mélange de deux états → refus (pas de faux succès) */
+   const e5=JSON.parse(s4); e5.tasks.forEach(t=>t.note='y'.repeat(1310)); const s5=ser(e5);
+   let nb=0; f.echec=p=>/^pilotage\/p\d+$/.test(p)&&(++nb===3); let em=null; try{ await R2.push(s5,{cnt:P.compter(e5)}); }catch(x){ em=x; } f.echec=null;
+   ok(!!em,'coupure au milieu simulée');
+   ok(f.S.get('pilotage/meta').sum===P.hash(s4)&&!f.S.get('pilotage/meta').prochain,'erreur pendant l’envoi : morceaux et meta remis à l’état précédent');
+   const R3=moteur(f,{attente:0,attenteMorceau:0}); const r3=await R3.pull(); ok(r3.str===s4,'relecture après erreur : état précédent intact');
+   /* même coupure mais onglet tué (pas de remise en état) : refus */
+   for(let k=0;k<2;k++) f.S.set('pilotage/p'+k,{s:s5.slice(k*80000,(k+1)*80000)}); f.S.set('pilotage/meta',Object.assign({},f.S.get('pilotage/meta'),{prochain:{n:Math.ceil(s5.length/80000),size:s5.length,sum:P.hash(s5),ts:''}}));
+   let ei=null; try{ await moteur(f,{attente:0,attenteMorceau:0}).pull(); }catch(x){ ei=x; } ok(ei&&ei.code==='incoherent'&&ei.detail==='somme de contrôle','mélange de deux états : lecture refusée (somme de contrôle)');
+   ok(metaEnLigne&&true,'(contrôle)'); }
+ /* ---------- 11. fermeture de l'onglet : aucun envoi lancé ---------- */
+ { ok(!/addEventListener\('pagehide',\(\)=>\{[^}]*pushToSupabase/.test(h),'fermeture (pagehide) : aucun envoi en ligne lancé');
+   ok(!/visibilityState==='hidden'\)\{[^}]*pushToSupabase/.test(h),'onglet masqué : aucun envoi en ligne lancé'); }
  console.log(n+' vérifications, '+bad+' échec(s)');
 })().catch(e=>{ console.error(e); process.exit(1); });
