@@ -1,4 +1,4 @@
-/* Test navigateur : barre latérale (Dashboard, Bibliothèque du projet, Finance, Plan, Planification), suppression de l'onglet Travaux et du bouton flottant « Vue »,
+/* Test navigateur : barre latérale (Dashboard, Bibliothèque du projet, Budget, Plan, Planification), suppression de l'onglet Travaux et du bouton flottant « Vue »,
    espace Plan en pleine hauteur sur fond blanc avec volets à bordure mobile (largeur mémorisée), bouton « Fermer » de la fiche de calcul,
    stabilité aux largeurs 360, 390, 600, 820, 1024, 1180 et iPhone paysage, 0 erreur de page.
    Lancer : node tests/nav-plan.e2e.js   (SHOT_DIR=dossier pour les captures) */
@@ -37,7 +37,7 @@ const tabs=p=>p.evaluate(()=>[...document.querySelectorAll('#tabMenu .tab')].fil
   const ix=re=>T.findIndex(t=>re.test(t));
   ok(ix(/Dashboard|Tableau de bord/)===0,'Dashboard en premier ('+tag+') : '+T.join('|'));
   ok(ix(/Bibliothèque du projet/)===1,'Bibliothèque du projet juste après le Dashboard ('+tag+')');
-  ok(ix(/Finance/)===2&&ix(/^\S*\s*Plan$/)===3&&ix(/Planification/)===4,'ordre Finance, Plan, Planification ('+tag+') : '+T.join('|'));
+  ok(ix(/Budget/)===2&&ix(/^\S*\s*Plan$/)===3&&ix(/Planification/)===4,'ordre Budget, Plan, Planification ('+tag+') : '+T.join('|'));
   ok(!T.some(t=>/Travaux/.test(t)),'onglet Travaux supprimé ('+tag+')');
   ok(await p.evaluate(()=>!document.getElementById('pjViewBtn')),'bouton flottant Vue supprimé ('+tag+')');
   ok(await p.evaluate(()=>{ const pg=document.getElementById('page-travaux'); return !pg||getComputedStyle(pg).display==='none'; }),'ancien suivi travaux jamais affiché ('+tag+')');

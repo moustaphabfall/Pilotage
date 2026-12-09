@@ -1,5 +1,5 @@
 /* Test navigateur : espace BE épuré (plus d'Études ni de Dashboard, anciens liens vers le Tableau de bord), EG inchangé,
-   Consultation fermée à l'arrivée, Projection dans Finance > Situations (plus dans Consultation).
+   Consultation fermée à l'arrivée, Projection dans Budget > Situations (plus dans Consultation).
    Lancer : node tests/be-finance.e2e.js   (playwright + chromium) */
 const {chromium}=require('playwright'); const path=require('path');
 const URL_='file://'+path.join(__dirname,'..','index.html'); let n=0, bad=0;
