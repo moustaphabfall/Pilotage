@@ -509,11 +509,70 @@ const TOOL_ACTION = {
     required: ['type_reponse', 'donnees_manquantes', 'images_lues'],
   },
 };
+/* Commandes proposées pour une « demande » (v599 : exécution des demandes). L'IA ne reçoit AUCUN accès en écriture : elle PROPOSE des commandes typées, validées ici par un schéma strict,
+   puis affichées dans Sorties ; le CLIENT les exécute après « Valider », avec les droits de l'utilisateur et ses fonctions existantes. Texte libre jamais exécuté. */
+export const COMMANDES = { max: 200, nombreMax: 50, nomMax: 120, paramsMax: 12 };
+export const TYPES_COMMANDE = ['creer_ouvrage'];
+const TOOL_COMMANDES = {
+  name: 'proposer_commandes',
+  description: TOOL_ACTION.description + " Pour une demande qui implique de créer des ouvrages dans le projet, renseigne aussi commandes : liste de commandes typées (action « creer_ouvrage » seulement). Rien n'est exécuté par toi : l'utilisateur relit puis valide. Si la demande ne demande aucune création, commandes reste vide.",
+  input_schema: {
+    type: 'object',
+    properties: Object.assign({}, TOOL_ACTION.input_schema.properties, {
+      commandes: {
+        type: 'array', maxItems: COMMANDES.max,
+        description: "Actions à exécuter après validation de l'utilisateur. Une seule action possible : creer_ouvrage. N'utilise que les niveaux, lots et types listés dans le contexte ; sinon laisse le champ vide et dis-le dans donnees_manquantes.",
+        items: {
+          type: 'object', additionalProperties: false,
+          properties: {
+            action: { type: 'string', enum: TYPES_COMMANDE },
+            nom: { type: 'string', description: "Nom de l'ouvrage (ex. « Poteau »). Si nombre > 1, le client ajoute 1, 2, 3…" },
+            type: { type: 'string', description: "Type ou famille d'ouvrage (ex. « Poteaux & structures verticales »), tel que listé dans le contexte." },
+            niveau: { type: 'string', description: 'Niveau exact du projet (ex. « L2 »).' },
+            lot: { type: 'string', description: 'Lot exact du projet (facultatif).' },
+            nombre: { type: 'integer', minimum: 1, maximum: COMMANDES.nombreMax, description: "Nombre d'ouvrages à créer (1 par défaut)." },
+            quantite: { type: 'number', description: 'Quantité mesurée (facultatif), avec unite.' },
+            unite: { type: 'string', description: 'Unité de la quantité (m, m2, m3, u…).' },
+            parametres: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] }, description: 'Paramètres éventuels (clé simple → valeur). Information seulement.' },
+          },
+          required: ['action', 'nom'],
+        },
+      },
+    }),
+    required: TOOL_ACTION.input_schema.required,
+  },
+};
+const txtC = (x: unknown, n: number) => String(x == null ? '' : x).replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+/* Nettoyage strict côté serveur : seules les commandes connues et bien formées passent ; les autres sont comptées et signalées (jamais devinées, jamais corrigées). */
+export function nettoyerCommandes(raw: unknown): { commandes: any[]; ignorees: { index: number; raison: string }[] } {
+  const out: any[] = [], ign: { index: number; raison: string }[] = [];
+  const L = Array.isArray(raw) ? raw : [];
+  L.forEach((c: any, i: number) => {
+    if (out.length >= COMMANDES.max) { if (ign.length < 50) ign.push({ index: i, raison: 'plafond de ' + COMMANDES.max + ' commandes dépassé' }); return; }
+    if (!c || typeof c !== 'object' || Array.isArray(c)) { ign.push({ index: i, raison: 'commande illisible' }); return; }
+    if (!TYPES_COMMANDE.includes(c.action)) { ign.push({ index: i, raison: 'commande inconnue : ' + txtC(c.action, 40) }); return; }
+    const nom = txtC(c.nom, COMMANDES.nomMax);
+    if (!nom) { ign.push({ index: i, raison: 'nom manquant' }); return; }
+    const o: any = { action: 'creer_ouvrage', nom };
+    const nb = c.nombre == null || c.nombre === '' ? 1 : Number(c.nombre);
+    if (!Number.isInteger(nb) || nb < 1 || nb > COMMANDES.nombreMax) { ign.push({ index: i, raison: 'nombre hors limites (1 à ' + COMMANDES.nombreMax + ')' }); return; }
+    o.nombre = nb;
+    for (const k of ['type', 'niveau', 'lot']) { const v = txtC(c[k], 80); if (v) o[k] = v; }
+    if (c.quantite != null && c.quantite !== '') { const q = Number(c.quantite); if (!isFinite(q) || q <= 0 || q > 1e9) { ign.push({ index: i, raison: 'quantité illisible' }); return; } o.quantite = q; const u = txtC(c.unite, 12); if (u) o.unite = u; }
+    if (c.parametres && typeof c.parametres === 'object' && !Array.isArray(c.parametres)) {
+      const p: Record<string, any> = {}; let n = 0;
+      for (const k of Object.keys(c.parametres)) { if (n >= COMMANDES.paramsMax) break; const v = c.parametres[k]; const kk = txtC(k, 40); if (!kk || !/^[\p{L}0-9_ .'-]+$/u.test(kk)) continue; if (typeof v === 'number' && isFinite(v)) p[kk] = v; else if (typeof v === 'boolean') p[kk] = v; else if (typeof v === 'string') p[kk] = txtC(v, 120); else continue; n++; }
+      if (n) o.parametres = p;
+    }
+    out.push(o);
+  });
+  return { commandes: out, ignorees: ign };
+}
 const SYSTEM_ACTION = `Tu es l'assistant de la Vue globale de l'application de pilotage de chantier Been11 (bâtiment, France). L'utilisateur t'envoie une action : « rapport », « suivi » ou « demande ».
 Tu reçois : la demande (type, domaines, description), le périmètre, une SYNTHÈSE des données réelles du projet lue dans la base par le serveur, éventuellement des photos et des désordres posés dans la maquette.
 Règles absolues :
 - Tu n'utilises QUE les données fournies. Tu n'inventes rien : ni chiffre, ni date, ni nom, ni norme, ni constat. Si une donnée nécessaire manque ou n'a pas pu être lue, tu le dis dans donnees_manquantes (et dans le texte) au lieu de la deviner. Si la synthèse indique que l'état du projet est illisible, incomplet ou vide, dis-le clairement.
-- Tu ne modifies jamais le projet. Pour une « demande », tu PROPOSES seulement (dans actions et sections) : rien n'est fait tant que l'utilisateur n'a pas validé ; ne dis jamais « c'est fait ».
+- Tu ne modifies jamais le projet et tu n'as accès à aucune base ni plateforme en écriture. Pour une « demande », tu PROPOSES seulement (dans actions, sections et, si l'utilisateur demande de créer des ouvrages, dans commandes) : rien n'est fait tant que l'utilisateur n'a pas validé ; ne dis jamais « c'est fait ». Les commandes sont des données structurées (action creer_ouvrage), jamais du code ni du texte à exécuter. N'utilise que les niveaux, lots et types listés dans « Contexte pour les commandes » ; si un niveau, un lot ou un type demandé n'y figure pas, ne le devine pas : ne l'invente pas, écris-le dans donnees_manquantes.
 - Choisis type_reponse : « texte » pour une question, un suivi simple ou une réponse courte ; « document » quand un rapport, une fiche ou un document est demandé (un « rapport » est en principe un document). Si l'utilisateur demande explicitement un texte ou un document, suis-le.
 - type_reponse « texte » : renseigne texte (et points si utile). type_reponse « document » : renseigne titre, resume, sections, ecarts, actions, conclusion.
 - Les écarts viennent des données (tâches en retard, lots sans devis, documents absents, désordres posés, photos) ; classe-les par gravité. Ne cite une photo (champ photo) que si tu l'as réellement regardée.
@@ -684,16 +743,25 @@ async function modeAction(req: Request, b: any, d: Deps, setG: (g: { user: strin
     (demandes.length ? `\nDemandes envoyées par lien (données) : ${JSON.stringify(demandes)}\n` : '') +
     (desordres.length ? `\nDésordres posés dans la maquette par l'utilisateur (données) : ${JSON.stringify(desordres)}\n` : '') +
     (lecture.avertissements.length ? `\nLimites de la lecture (à signaler à l'utilisateur) : ${lecture.avertissements.join(' | ')}\n` : '');
-  blocs.push({ type: 'text', text: consigne });
-  const out = await appelerIA(d, SYSTEM_ACTION, blocs, TOOL_ACTION, 8000);
+  let contexteCmd = '';
+  if (action === 'demande') {
+    const E = etat || {};
+    const niv = arr(E.niveaux).map((x: any) => lim(x, 40)).filter(Boolean).slice(0, 60), lotsC = arr(E.lotsProjet).map((l: any) => lim(l && l.nom, 60)).filter(Boolean).slice(0, 60);
+    const typesC = arr(E.typesStructure).map((t: any) => lim(t && t.nom, 60)).filter(Boolean).slice(0, 40), exist = arr(E.tasks).filter((t: any) => t && !t.deleted).slice(0, 80).map((t: any) => lim(t.quoi, 50) + (t.niveau ? ' (' + lim(t.niveau, 20) + ')' : ''));
+    contexteCmd = `\nContexte pour les commandes (données lues dans le projet) :\nNiveaux : ${niv.join(' ; ') || 'non lus'}\nLots : ${lotsC.join(' ; ') || 'non lus'}\nTypes d'ouvrage : ${typesC.join(' ; ') || 'non lus'}\nOuvrages déjà présents (ne pas recréer) : ${exist.join(' ; ') || 'aucun lu'}\n`;
+  }
+  blocs.push({ type: 'text', text: consigne + contexteCmd });
+  const out = await appelerIA(d, SYSTEM_ACTION, blocs, action === 'demande' ? TOOL_COMMANDES : TOOL_ACTION, 8000);
   if (!out.ok) return refus(out.res);
   const r: any = out.input || {};
   const manquantes = arr(r.donnees_manquantes).map((x) => clean(x, 300)).filter(Boolean).slice(0, 30);
   const lues = r.images_lues === true && nImg > 0;
+  const nc = action === 'demande' ? nettoyerCommandes(r.commandes) : { commandes: [], ignorees: [] };
+  const cmdSortie: any = action === 'demande' ? { commandes: nc.commandes, commandes_ignorees: nc.ignorees.slice(0, 50) } : {};
   if (r.type_reponse === 'texte') {
-    const texte = clean(r.texte, 6000);
+    const texte = clean(r.texte, 6000) || (nc.commandes.length ? 'Commandes proposées : relisez-les puis validez.' : '');
     if (!texte) return refus(J({ error: "Réponse de l'IA inattendue (texte vide)." }, 502));
-    return J({ data: { type_reponse: 'texte', texte, points: arr(r.points).map((x) => clean(x, 500)).filter(Boolean).slice(0, 40), donnees_manquantes: manquantes, images_lues: lues, lecture } });
+    return J({ data: Object.assign({ type_reponse: 'texte', texte, points: arr(r.points).map((x) => clean(x, 500)).filter(Boolean).slice(0, 40), donnees_manquantes: manquantes, images_lues: lues, lecture }, cmdSortie) });
   }
   const sections = arr(r.sections).slice(0, 30).filter(Boolean).map((x: any) => {
     const t = x.tableau && arr(x.tableau.entetes).length ? { entetes: arr(x.tableau.entetes).slice(0, 10).map((h) => clean(h, 60)), lignes: arr(x.tableau.lignes).slice(0, 200).map((l) => arr(l).slice(0, 10).map((c) => clean(c, 400))) } : null;
@@ -702,8 +770,8 @@ async function modeAction(req: Request, b: any, d: Deps, setG: (g: { user: strin
   if (manquantes.length) sections.push({ titre: 'Données manquantes ou non lues', texte: '', points: manquantes, tableau: null });
   const ecarts = arr(r.ecarts).filter(Boolean).slice(0, 100).map((e: any) => ({ zone: clean(e.zone, 120), constat: clean(e.constat, 500), gravite: clean(e.gravite, 40), action: clean(e.action, 400), statut: STAT_OK.includes(e.statut) ? e.statut : 'À traiter', photo: Math.max(0, Math.min(nImg, parseInt(e.photo, 10) || 0)) })).filter((e: any) => e.constat);
   const actions = arr(r.actions).filter(Boolean).slice(0, 60).map((a: any) => (typeof a === 'string' ? { action: clean(a, 400), responsable: '', echeance: '' } : { action: clean(a.action, 400), responsable: clean(a.responsable, 80), echeance: clean(a.echeance, 40) })).filter((a: any) => a.action);
-  const doc = { type_reponse: 'document', titre: clean(r.titre, 160) || (action === 'rapport' ? 'Rapport' : action === 'suivi' ? 'Suivi' : 'Demande'), resume: clean(r.resume, 4000), sections, ecarts, actions, conclusion: clean(r.conclusion, 4000), donnees_manquantes: manquantes, images_lues: lues, lecture };
-  if (!doc.resume && !sections.length && !ecarts.length && !doc.conclusion) return refus(J({ error: "Réponse de l'IA inattendue (document vide)." }, 502));
+  const doc = { type_reponse: 'document', titre: clean(r.titre, 160) || (action === 'rapport' ? 'Rapport' : action === 'suivi' ? 'Suivi' : 'Demande'), resume: clean(r.resume, 4000), sections, ecarts, actions, conclusion: clean(r.conclusion, 4000), donnees_manquantes: manquantes, images_lues: lues, lecture, ...cmdSortie };
+  if (!doc.resume && !sections.length && !ecarts.length && !doc.conclusion && !nc.commandes.length) return refus(J({ error: "Réponse de l'IA inattendue (document vide)." }, 502));
   return J({ data: doc });
 }
 /*ACTION-IA-END*/

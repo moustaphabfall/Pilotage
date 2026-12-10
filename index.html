@@ -4050,7 +4050,7 @@ function renderTaskList(selId){
   const L=tasksLvl().sort((a,b)=>numOf(a)-numOf(b)).filter(t=>t.id!==selId);
   $("rtTaskCnt").textContent=L.length+(selId?1:0)?"("+(L.length+(selId?1:0))+")":"";
   box.innerHTML=L.length?`<div class="rt-tgrid">`+L.slice(0,300).map(t=>{const et=t.etat||"afaire",m=taskMetier(t),pc=pieceOfTask(t);
-    return `<button type="button" class="rt-tcard ${et}" data-rtw="${e_(t.id)}" title="${e_(t.quoi||"")}"><span class="rt-tn">${et==="fait"?"✓ ":""}${e_(t.id)}</span><span class="rt-tq">${e_(t.quoi||"(sans libellé)")}</span><span class="rt-ti">${e_(ETAT_LABEL[et]||"")}${et==="encours"?" · "+tPct(t)+"%":""}</span><span class="rt-ti">${m?e_(metierIcon(m)+" "+m.nom):""}${pc?" · "+e_(pc.nom):(posOf(t)?" · ⚠ sans pièce":"")}</span></button>`}).join("")+`</div>`:`<p class="rt-empty">Aucun autre travail sur ce niveau.</p>`;
+    return `<button type="button" class="rt-tcard ${et}" data-rtw="${e_(t.id)}" title="${e_(t.quoi||"")}"><span class="rt-tn">${et==="fait"?"✓ ":""}${e_(t.id)}</span><span class="rt-tq">${e_(t.quoi||"(sans libellé)")}</span><span class="rt-ti">${e_(ETAT_LABEL[et]||"")}${et==="encours"?" · "+tPct(t)+"%":""}${t.iaStatut==="a_valider"?" · à valider (IA)":""}</span><span class="rt-ti">${m?e_(metierIcon(m)+" "+m.nom):""}${pc?" · "+e_(pc.nom):(posOf(t)?" · ⚠ sans pièce":"")}</span></button>`}).join("")+`</div>`:`<p class="rt-empty">Aucun autre travail sur ce niveau.</p>`;
 }
 window.pzDateSet=(id,k,v)=>{const z=zoneById(id);if(!z)return;if(v)z[k]=v;else delete z[k];if(k==="dateDebut"&&v&&z.dateFin&&z.dateFin<v)z.dateFin=v;if(k==="dateFin"&&v&&z.dateDebut&&v<z.dateDebut)z.dateFin=z.dateDebut;dtSync();persist();renderAll()};
 function renderPieceCard(){
@@ -62814,11 +62814,136 @@ input[type="date"].ccDf:focus{background-image:none!important}
 })(typeof window!=='undefined'?window:globalThis);
 /*ANALYSE-MAQUETTE-END*/
 </script>
+<script id="commandesIaJs">
+/*COMMANDES-IA-BEGIN : commandes proposées par l'IA pour une « demande » (Vue globale). Module sans réseau ni accès au DOM, testé seul (tests/commandes-ia.test.js).
+   L'IA ne reçoit aucun accès en écriture : elle propose des commandes typées (données, jamais du code). Ce module les valide avec un schéma strict, les décrit en français, puis,
+   seulement après « Valider » de l'utilisateur, les exécute avec les fonctions existantes de l'application (mêmes droits que l'utilisateur). Commande inconnue ou invalide = refusée et listée, jamais devinée.
+   Commande supportée : creer_ouvrage {nom, type, niveau, lot, nombre, quantite, unite, parametres}. Extensible : ajouter un type dans ACTIONS. */
+(function(root){
+ 'use strict';
+ var MAX=200, NB_MAX=50, NOM_MAX=120, PARAMS_MAX=12;
+ function arr(a){ return Array.isArray(a)?a:[]; }
+ function nk(s){ return String(s==null?'':s).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/œ/g,'oe').replace(/æ/g,'ae').replace(/[^a-z0-9]+/g,' ').trim(); }
+ function txt(x,n){ return String(x==null?'':x).replace(/[\u0000-\u001f<>]/g,' ').replace(/\s+/g,' ').trim().slice(0,n); }
+ function fr(n){ try{ return n.toLocaleString('fr-FR',{maximumFractionDigits:3}); }catch(_){ return String(n); } }
+ function pl(n,s,p){ return n+' '+(n>1?p:s); }
+ /* champs permis d'une commande : tout autre champ la rend invalide (schéma strict) */
+ var CHAMPS={creer_ouvrage:['action','nom','type','niveau','lot','nombre','quantite','unite','parametres']};
+ /* ---------- lecture de la réponse du serveur : tableau « commandes » de data ---------- */
+ function lire(data){
+  var L=data&&Array.isArray(data.commandes)?data.commandes:[];
+  return {commandes:L.slice(0,MAX+50),ignoreesServeur:arr(data&&data.commandes_ignorees).length};
+ }
+ /* ---------- contexte : niveaux, lots, types et ouvrages existants du projet ---------- */
+ function contexte(S,lots,types){
+  var tn={}; arr(types).forEach(function(t){ if(t&&t.id) tn[t.id]=t.nom||''; });
+  return {niveaux:arr(S&&S.niveaux).map(String),lots:arr(lots).filter(function(l){ return l&&l.nom; }),types:arr(types).filter(function(t){ return t&&t.nom; }),
+   existants:arr(S&&S.tasks).filter(function(t){ return t&&!t.deleted&&t.quoi; }).map(function(t){ return {nom:t.quoi,niveau:t.niveau||'',type:(t.typeStructureId&&tn[t.typeStructureId])||(t.iaCree&&t.iaCree.type)||''}; })};
+ }
+ function cle(nom,niveau,type){ return nk(nom)+'|'+nk(niveau)+'|'+nk(type); }
+ function trouver(L,v,get){ var k=nk(v); if(!k) return null; var i; for(i=0;i<L.length;i++) if(nk(get(L[i]))===k) return L[i];
+  for(i=0;i<L.length;i++){ var c=nk(get(L[i])); if(c.indexOf(k+' ')===0) return L[i]; } return null; }
+ /* ---------- validation d'une commande ---------- */
+ function ACTION_creer(c,ctx){
+  var nom=txt(c.nom,NOM_MAX); if(!nom) return {err:'nom manquant'};
+  var nb=c.nombre==null||c.nombre===''?1:Number(c.nombre); if(!isFinite(nb)||Math.floor(nb)!==nb||nb<1||nb>NB_MAX) return {err:'nombre hors limites (1 à '+NB_MAX+')'};
+  var niveau='', lot=null, lotId=null, type='', typeId=null, typeLibre='', avert=[];
+  if(c.niveau!=null&&txt(c.niveau,80)){ var n=trouver(ctx.niveaux,c.niveau,function(x){ return x; }); if(!n) return {err:'niveau « '+txt(c.niveau,40)+' » inconnu dans ce projet'}; niveau=n; }
+  if(c.lot!=null&&txt(c.lot,80)){ var l=trouver(ctx.lots,c.lot,function(x){ return x.nom; }); if(!l) return {err:'lot « '+txt(c.lot,40)+' » inconnu dans ce projet'}; lot=l.nom; lotId=l.id||null; }
+  if(c.type!=null&&txt(c.type,80)){ var t=trouver(ctx.types,c.type,function(x){ return x.nom; }); if(t){ type=t.nom; typeId=t.id||null; } else { type=txt(c.type,80); typeLibre=type; avert.push('type « '+type+' » non reconnu : à rattacher à la main'); } }
+  var q=null, u='';
+  if(c.quantite!=null&&c.quantite!==''){ q=Number(c.quantite); if(!isFinite(q)||q<=0||q>1e9) return {err:'quantité illisible'}; u=txt(c.unite,12); }
+  var params=null;
+  if(c.parametres!=null){ if(typeof c.parametres!=='object'||Array.isArray(c.parametres)) return {err:'paramètres illisibles'}; var ks=Object.keys(c.parametres); if(ks.length>PARAMS_MAX) return {err:'trop de paramètres (maximum '+PARAMS_MAX+')'};
+   params={}; for(var i=0;i<ks.length;i++){ var k=txt(ks[i],40), v=c.parametres[ks[i]]; if(!k) return {err:'paramètre sans nom'}; if(typeof v==='number'&&isFinite(v)) params[k]=v; else if(typeof v==='boolean') params[k]=v; else if(typeof v==='string') params[k]=txt(v,120); else return {err:'paramètre « '+k+' » illisible'}; } }
+  return {ok:{nom:nom,nombre:nb,niveau:niveau,lot:lot,lotId:lotId,type:type,typeId:typeId,typeLibre:typeLibre,quantite:q,unite:u,params:params,avert:avert}};
+ }
+ var ACTIONS={creer_ouvrage:ACTION_creer};
+ function libelle(c){
+  var s='Créer '+pl(c.nombre,'ouvrage','ouvrages')+' « '+c.nom+' »'; var P=[];
+  if(c.type) P.push('type '+c.type); if(c.niveau) P.push('niveau '+c.niveau); if(c.lot) P.push('lot '+c.lot); if(c.quantite!=null) P.push('quantité '+fr(c.quantite)+(c.unite?' '+c.unite:''));
+  if(c.params){ var ks=Object.keys(c.params); if(ks.length) P.push(ks.length+' '+(ks.length>1?'paramètres':'paramètre')); }
+  return s+(P.length?' ('+P.join(', ')+')':'');
+ }
+ function nomDe(c,i){ return c.nombre>1?c.nom+' '+(i+1):c.nom; }
+ /* Valide la liste ; renvoie une ligne par commande : {i, ok, raison, texte, items[], doublons[], avert[]} + totaux. `ctx` : voir contexte(). `retenues` (facultatif) : indices à traiter ; les autres sont ignorés (non cochés). */
+ function valider(cmds,ctx,retenues){
+  var L=arr(cmds), lignes=[], vus={}, total=0, refusees=0;
+  ctx.existants.forEach(function(e){ vus[cle(e.nom,e.niveau,e.type)]=1; });
+  L.forEach(function(c,i){
+   if(retenues&&!retenues[i]){ lignes.push({i:i,ok:false,saute:true,raison:'',texte:'',items:[],doublons:[],avert:[]}); return; }
+   var ligne={i:i,ok:false,raison:'',texte:'',items:[],doublons:[],avert:[]};
+   lignes.push(ligne);
+   if(i>=MAX){ ligne.raison='au-delà du plafond de '+MAX+' commandes'; ligne.texte=typeof (c&&c.nom)==='string'?txt(c.nom,60):''; refusees++; return; }
+   if(!c||typeof c!=='object'||Array.isArray(c)){ ligne.raison='commande illisible'; refusees++; return; }
+   var act=ACTIONS[c.action];
+   if(!Object.prototype.hasOwnProperty.call(ACTIONS,String(c.action))||typeof act!=='function'){ ligne.raison='commande inconnue : « '+txt(c.action,40)+' »'; ligne.texte=txt(c.nom,60); refusees++; return; }
+   var perm=CHAMPS[c.action], inconnus=Object.keys(c).filter(function(k){ return perm.indexOf(k)<0; });
+   if(inconnus.length){ ligne.raison='champ inconnu : « '+txt(inconnus[0],40)+' »'; ligne.texte=txt(c.nom,60); refusees++; return; }
+   var r=act(c,ctx); if(r.err){ ligne.raison=r.err; ligne.texte=txt(c.nom,60); refusees++; return; }
+   var o=r.ok; ligne.texte=libelle(o); ligne.avert=o.avert.slice();
+   for(var k=0;k<o.nombre;k++){
+    var nom=nomDe(o,k), kk=cle(nom,o.niveau,o.type);
+    if(vus[kk]){ ligne.doublons.push(nom); continue; }
+    if(total>=MAX){ ligne.plafond=(ligne.plafond||0)+1; continue; }
+    vus[kk]=1; total++;
+    ligne.items.push({nom:nom,niveau:o.niveau,lot:o.lot,lotId:o.lotId,type:o.type,typeId:o.typeId,typeLibre:o.typeLibre,quantite:o.quantite,unite:o.unite,params:o.params});
+   }
+   if(ligne.items.length){ ligne.ok=true; if(ligne.doublons.length) ligne.avert.push(pl(ligne.doublons.length,'doublon ignoré','doublons ignorés')+' : '+ligne.doublons.slice(0,5).join(', ')+(ligne.doublons.length>5?'…':'')); }
+   else { ligne.raison=ligne.plafond?'au-delà du plafond de '+MAX+' ouvrages':('doublon : '+(ligne.doublons.slice(0,3).join(', ')||o.nom)+' existe déjà (même nom, niveau et type)'); refusees++; }
+   if(ligne.ok&&ligne.plafond) ligne.avert.push(pl(ligne.plafond,'ouvrage refusé','ouvrages refusés')+' : plafond de '+MAX+' ouvrages atteint');
+  });
+  return {lignes:lignes,nItems:total,nRefusees:refusees,max:MAX};
+ }
+ /* ---------- exécution (après « Valider » seulement) ----------
+    env : {state, taskBase, nextTaskId, persist, peut, lots, types, lot (identifiant du lot de création), demande, date}
+    Utilise les fonctions existantes (taskBase, nextTaskId) ; ne touche à rien d'autre que state.tasks. Les doublons et les niveaux/lots sont revérifiés sur l'état actuel. */
+ function executer(cmds,coches,env){
+  var bilan={lot:env.lot||'',date:env.date||'',crees:[],refuses:[],doublons:[],avert:[]};
+  var sel={}; arr(cmds).forEach(function(c,i){ if(coches?coches[i]:true) sel[i]=1; });
+  var ctx=contexte(env.state,env.lots,env.types), V=valider(cmds,ctx,sel);
+  V.lignes.forEach(function(l){
+   if(l.saute) return;
+   if(!l.ok){ bilan.refuses.push({texte:l.texte,raison:l.raison}); return; }
+   l.avert.forEach(function(a){ bilan.avert.push(l.texte+' : '+a); });
+   l.doublons.forEach(function(d){ bilan.doublons.push(d); });
+   if(!env.peut){ bilan.refuses.push({texte:l.texte,raison:'droits insuffisants : votre rôle ne permet pas de créer des ouvrages'}); return; }
+   l.items.forEach(function(it){
+    var id, t;
+    try{
+     id=env.nextTaskId?env.nextTaskId():'T-'+(arr(env.state.tasks).length+1);
+     var extra={iaStatut:'a_valider',iaCree:{lot:env.lot||'',demande:env.demande||'',date:env.date||'',type:it.typeLibre||'',quantite:it.quantite,unite:it.unite||'',parametres:it.params||null}};
+     if(it.lotId) extra.lotId=it.lotId; if(it.typeId) extra.typeStructureId=it.typeId;
+     t=env.taskBase?env.taskBase(id,it.nom,it.niveau,extra):Object.assign({id:id,quoi:it.nom,niveau:it.niveau},extra);
+     var notes=[]; if(it.quantite!=null) notes.push('Quantité : '+fr(it.quantite)+(it.unite?' '+it.unite:'')); if(it.params) Object.keys(it.params).forEach(function(k){ notes.push(k+' : '+it.params[k]); });
+     if(it.typeLibre) notes.push('Type proposé : '+it.typeLibre); if(notes.length) t.notes=notes.join('\n');
+     if(Array.isArray(t.historique)) t.historique.push({date:env.date||'',champ:'Création par l’IA',ancienne:'—',nouvelle:'à valider'});
+     if(!Array.isArray(env.state.tasks)) env.state.tasks=[]; env.state.tasks.push(t);
+     bilan.crees.push({id:t.id,nom:it.nom,niveau:it.niveau});
+    }catch(e){ bilan.refuses.push({texte:l.texte,raison:'création impossible pour « '+it.nom+' »'}); }
+   });
+  });
+  if(bilan.crees.length&&env.persist){ try{ env.persist(); }catch(_){ } }
+  return bilan;
+ }
+ /* annulation d'un lot : ne retire que les ouvrages encore « à valider » (jamais ceux que l'utilisateur a validés) ; `supprimer(ids)` = fonction existante de suppression d'ouvrages */
+ function annulerLot(S,lot,supprimer){
+  var ids=arr(S&&S.tasks).filter(function(t){ return t&&t.iaCree&&t.iaCree.lot===lot&&t.iaStatut==='a_valider'; }).map(function(t){ return t.id; });
+  var tous=arr(S&&S.tasks).filter(function(t){ return t&&t.iaCree&&t.iaCree.lot===lot; }).length;
+  if(ids.length&&typeof supprimer==='function') supprimer(ids);
+  return {retires:ids.length,gardes:tous-ids.length};
+ }
+ function validerLot(S,lot,date){ var n=0; arr(S&&S.tasks).forEach(function(t){ if(t&&t.iaCree&&t.iaCree.lot===lot&&t.iaStatut==='a_valider'){ t.iaStatut='valide'; if(Array.isArray(t.historique)) t.historique.push({date:date||'',champ:'Création par l’IA',ancienne:'à valider',nouvelle:'validé'}); n++; } }); return n; }
+ root.CommandesIA={MAX:MAX,NB_MAX:NB_MAX,ACTIONS:ACTIONS,CHAMPS:CHAMPS,lire:lire,contexte:contexte,valider:valider,libelle:libelle,executer:executer,annulerLot:annulerLot,validerLot:validerLot,nk:nk};
+ /*COMMANDES-IA-END*/
+})(typeof window!=='undefined'?window:globalThis);
+</script>
 <script id="vueGlobaleJs">
 /* ===================== Vue globale (espace EG) =====================
    Page ajoutée au menu de gauche (espace Entreprise générale seulement). Trois colonnes, six cadres : Entrée / Demandes reçues, Projet / Actions, Sorties / Demandes traitées.
    Lecture seule sur les données du projet (documents, pièces, devis, situations, factures, tâches, intervenants, lots, maquette importée) : rien n'est écrit, sauf l'interrupteur Pro / Exe qui utilise la phase existante du projet.
    L'IA du serveur n'est pas déployée : Sorties montre le récapitulatif de la demande et « Réponse de l'IA : bientôt disponible ». Valider classe la demande sur cet appareil (Demandes traitées) sans modifier ni la maquette ni les documents.
+   Exception : pour une « demande », l'IA peut proposer des COMMANDES (module CommandesIA) ; elles sont listées dans Sorties et exécutées seulement après Valider (création d'ouvrages « à valider », mêmes droits que l'utilisateur).
    Tout est local : aucun réseau, aucune bibliothèque externe. Arabe : « Bientôt disponible ». */
 (function(G){
  'use strict';
@@ -63121,7 +63246,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
   box.innerHTML=R.length?R.map(function(x){ return '<button type="button" class="vgIt" data-r="'+esc(x.id)+'" aria-pressed="'+(tmpUI.sel===x.id)+'"><span><b>'+esc(x.t||x.titre||'Demande')+'</b><small>'+esc([x.de,x.role,x.j].filter(Boolean).join(' · '))+'</small></span><span>'+esc(DOMN[x.d]||'')+'</span></button>'; }).join(''):'<div class="vgEmpty">'+esc(T('Aucune demande reçue. Les demandes de vos collaborateurs arriveront ici.'))+'</div>';
   $('#vgNbRec').textContent=R.length; $('#vgTreat').disabled=tmpUI.sel==null;
   var Tt=trt(), tb=$('#vgTrt');
-  tb.innerHTML=Tt.length?Tt.map(function(x,i){ var inn='<span><b>'+esc(x.t)+'</b><small>'+esc((x.de||'Vous')+' · '+x.rep+' · '+fdc(x.date))+'</small></span><span class="vgDn">'+esc(x.rap?T('Rapport'):T('Traitée'))+'</span>'; return x.rap?'<button type="button" class="vgIt vgItS" data-tr="'+i+'" aria-label="'+esc(T('Relire le rapport')+' : '+x.t)+'">'+inn+'</button>':'<div class="vgIt vgItS">'+inn+'</div>'; }).join(''):'<div class="vgEmpty">'+esc(T('Les demandes traitées apparaissent ici une fois validées.'))+'</div>';
+  tb.innerHTML=Tt.length?Tt.map(function(x,i){ var inn='<span><b>'+esc(x.t)+'</b><small>'+esc((x.de||'Vous')+' · '+x.rep+' · '+fdc(x.date))+'</small></span><span class="vgDn">'+esc(x.bilan?anaPl(x.bilan.crees.length,T('ouvrage créé'),T('ouvrages créés')):x.rap?T('Rapport'):T('Traitée'))+'</span>'; return (x.rap||x.bilan)?'<button type="button" class="vgIt vgItS" data-tr="'+i+'" aria-label="'+esc((x.bilan?T('Relire le bilan'):T('Relire le rapport'))+' : '+x.t)+'">'+inn+'</button>':'<div class="vgIt vgItS">'+inn+'</div>'; }).join(''):'<div class="vgEmpty">'+esc(T('Les demandes traitées apparaissent ici une fois validées.'))+'</div>';
   $('#vgNbTr').textContent=Tt.length;
  }
  /* ---------- Sorties ---------- */
@@ -63163,12 +63288,12 @@ input[type="date"].ccDf:focus{background-image:none!important}
   var ac=arr(d.actions).filter(Boolean).slice(0,60).map(function(a){ return typeof a==='string'?{action:s(a,400),responsable:'',echeance:''}:{action:s(a.action,400),responsable:s(a.responsable,80),echeance:s(a.echeance,40)}; });
   return {type_reponse:'document',titre:s(d.titre||'Rapport',160),resume:s(d.resume),sections:secs,constats:ec,actions:ac,conclusion:s(d.conclusion),images_lues:d.images_lues===true};
  }
- function rapOk(d){ if(d&&d.type_reponse==='texte') return !!String(d.texte||'').trim(); return !!(d&&typeof d==='object'&&(d.resume||arr(d.sections).length||arr(d.ecarts).length||d.conclusion)); }
+ function rapOk(d){ if(d&&arr(d.commandes).length&&!(d.type_reponse==='texte'&&String(d.texte||'').trim())&&!d.resume&&!arr(d.sections).length&&!arr(d.ecarts).length&&!d.conclusion) return true; if(d&&d.type_reponse==='texte') return !!String(d.texte||'').trim(); return !!(d&&typeof d==='object'&&(d.resume||arr(d.sections).length||arr(d.ecarts).length||d.conclusion)); }
  var MSG_OFF='L’IA n’est pas encore activée pour les rapports. Rien n’est modifié.';
  var MSG_OFF_K={rapport:MSG_OFF,suivi:'L’IA n’est pas encore activée pour les suivis. Rien n’est modifié.',demande:'L’IA n’est pas encore activée pour les demandes. Rien n’est modifié.'};
  var LOAD_K={rapport:'L’IA rédige votre rapport…',suivi:'L’IA prépare votre suivi…',demande:'L’IA étudie votre demande…'};
  var OKB_K={rapport:'Rapport rédigé par l’IA',suivi:'Suivi rédigé par l’IA',demande:'Réponse de l’IA à votre demande'};
- var OKS_K={rapport:'Rien n’est modifié dans le projet : un rapport ne change jamais le projet.',suivi:'Rien n’est modifié dans le projet : un suivi ne change jamais le projet.',demande:'L’IA propose seulement : rien n’est modifié dans le projet tant que vous n’avez pas validé.'};
+ var OKS_K={rapport:'Rien n’est modifié dans le projet : un rapport ne change jamais le projet.',suivi:'Rien n’est modifié dans le projet : un suivi ne change jamais le projet.',demande:'L’IA propose seulement : rien n’est modifié dans le projet tant que vous n’avez pas validé. Valider exécute les actions cochées.'};
  var DONE_K={rapport:'Rapport rédigé. Validez-le ou modifiez votre demande.',suivi:'Suivi rédigé. Validez-le ou modifiez votre demande.',demande:'Réponse prête. Validez-la ou modifiez votre demande.'};
  var NOK_K={rapport:'Rapport non reçu',suivi:'Suivi non reçu',demande:'Réponse non reçue'};
  function isIa(P){ return !!(P&&(P.kind==='rapport'||P.kind==='suivi'||P.kind==='demande')); }
@@ -63186,7 +63311,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
   }).then(function(x){
    if(!x||!live()) return;
    var r=x.resp, j=x.j, d=j&&j.data;
-   if(r&&r.ok&&rapOk(d)){ P.rap=rapClean(d); end('ok'); return; }
+   if(r&&r.ok&&rapOk(d)){ P.rap=rapClean(d); if(P.kind==='demande'&&CI()){ var cl=CI().lire(d); P.cmds=cl.commandes; P.cmdIgn=cl.ignoreesServeur; P.cmdSel={}; P.cmdOpen={}; } else P.cmds=[]; end('ok'); return; }
    if(j&&j.polite){ end('err',j.polite,j.code||'refus'); return; }
    var st=r&&r.status, er=String(j&&j.error||'');
    if(st===404||st===405||st===501||(st===400&&/champ|fiche|mode|vide|action/i.test(er))) { end('off',T(MSG_OFF_K[kOf(P)]),'off'); return; }
@@ -63194,13 +63319,13 @@ input[type="date"].ccDf:focus{background-image:none!important}
    end('err',T('L’IA n’a pas pu répondre')+(st?' ('+st+')':'')+'. '+T('Vous pouvez réessayer.'),'erreur');
   }).catch(function(){ end('err',T('Pas de réponse de l’IA : vérifiez la connexion, puis réessayez.'),'reseau'); });
  }
- function retry(){ var P=tmpUI.pend; if(!isIa(P)||P.hist) return; P.rev=tmpUI.rev=(tmpUI.rev||0)+1; P.rap=null; tmpUI.done=T('Nouvel essai : réponse de l’IA en cours…'); iaRapport(P); acts(); sorties(); }
+ function retry(){ var P=tmpUI.pend; if(!isIa(P)||P.hist) return; P.rev=tmpUI.rev=(tmpUI.rev||0)+1; P.rap=null; P.cmds=[]; tmpUI.done=T('Nouvel essai : réponse de l’IA en cours…'); iaRapport(P); acts(); sorties(); }
  function annuler(){ var P=tmpUI.pend; if(!P) return; P.tok=0; tmpUI.pend=null; tmpUI.done=T('Envoi annulé. Votre texte est conservé : vous pouvez le corriger et renvoyer.'); acts(); sorties(); try{ $('#vgDesc').focus(); }catch(_){ } }
  function rapFold(i){ var P=tmpUI.pend; if(!P) return; P.cl=P.cl||{}; P.cl[i]=!P.cl[i]; var s=$('#vgView [data-rs="'+i+'"]'); if(!s) return; s.classList.toggle('open',!P.cl[i]); var h=$('.vgFoldH',s); if(h) h.setAttribute('aria-expanded',P.cl[i]?'false':'true'); var b=$('.vgFoldB',s); if(b) b.hidden=!!P.cl[i]; }
  function openHist(i){
-  var x=trt()[i]; if(!x||!x.rap) return;
+  var x=trt()[i]; if(!x||!(x.rap||x.bilan)) return;
   if(tmpUI.pend&&!tmpUI.pend.hist){ toast(T('Terminez d’abord le rapport en cours : Valider ou Modifier.')); return; }
-  tmpUI.pend={hist:true,kind:x.kind||'rapport',st:'ok',rap:x.rap,rev:x.rev||'',doms:x.doms||[],typ:x.typ||'',txt:x.txt||'',en:'',files:x.files||[],scope:x.scope||'',lot:x.lot||'',thumbs:[],sent:0,cl:{}}; sorties();
+  tmpUI.pend={hist:true,kind:x.kind||'rapport',st:'ok',rap:x.rap||{type_reponse:'texte',titre:'Réponse',texte:T('Réponse de l’IA non gardée sur cet appareil.'),points:[],manques:[],resume:'',sections:[],constats:[],actions:[],conclusion:''},bilan:x.bilan||null,cmdOpen:{},rev:x.rev||'',doms:x.doms||[],typ:x.typ||'',txt:x.txt||'',en:'',files:x.files||[],scope:x.scope||'',lot:x.lot||'',thumbs:[],sent:0,cl:{}}; sorties();
   try{ $('#vgResBox').scrollIntoView({block:'nearest'}); }catch(_){ }
  }
  function rapTable(t){ return '<div class="vgTw"><table class="vgDt vgRt"><thead><tr>'+t.entetes.map(function(h){ return '<th>'+esc(h)+'</th>'; }).join('')+'</tr></thead><tbody>'+t.lignes.map(function(r){ return '<tr>'+t.entetes.map(function(_,k){ return '<td>'+esc(r[k]==null?'':r[k])+'</td>'; }).join('')+'</tr>'; }).join('')+'</tbody></table></div>'; }
@@ -63353,7 +63478,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
   var P=tmpUI.pend, rb=$('#vgResBox');
   $$('#vgFmts button').forEach(function(b){ b.setAttribute('aria-pressed',b.dataset.f===U.f); });
   var rap=isIa(P), st=P&&P.st, hist=!!(P&&P.hist), sh=function(id,v){ var e=$(id); if(e) e.hidden=!v; };
-  sh('#vgValid',!!P&&!hist&&(!rap||st==='ok')); sh('#vgRej',!!P&&!hist&&(!rap||st==='ok'||st==='err'||st==='off')); sh('#vgRetry',rap&&!hist&&(st==='err'||st==='off')); sh('#vgCancel',rap&&st==='load'); sh('#vgClose',hist||anaOn(P)); var bar2=$('#vgBar'); if(bar2) bar2.classList.toggle('ana',anaOn(P)); sh('#vgExp',!rap||st==='ok');
+  sh('#vgValid',!!P&&!hist&&(!rap||st==='ok')); sh('#vgRej',!!P&&!hist&&(!rap||st==='ok'||st==='err'||st==='off')); sh('#vgRetry',rap&&!hist&&(st==='err'||st==='off')); sh('#vgCancel',rap&&st==='load'); sh('#vgClose',hist||anaOn(P)||cmdOn(P)); var bar1=$('#vgBar'); if(bar1) bar1.classList.toggle('ana',anaOn(P)||cmdOn(P)); var vb0=$('#vgValid'); if(vb0&&!cmdOn(P)) vb0.textContent=T('Valider'); sh('#vgExp',!rap||st==='ok');
   var l=$('#vgLaunch'); if(l) l.disabled=!!(rap&&st==='load');
   if(!P){ rb.innerHTML='<div class="vgEmpty">'+esc(T('Aucune demande en cours. Décrivez une action dans Actions, puis Envoyer.'))+'</div>'; $('#vgView').innerHTML='<div class="vgHint">'+esc(T('Le résultat apparaîtra ici : maquette, Word, Excel ou PDF.'))+'</div>'; return; }
   var head='<b>'+esc(T('Essai')+' '+P.rev)+' · '+esc(T(KIND[P.kind]))+' · '+esc(P.doms.map(function(d){ return T(DOMN[d]); }).join(' + '))+'</b><span>'+esc(P.typ)+'</span><span>'+esc(P.txt||'—')+'</span>'+(P.files.length?'<span>'+esc(T('Pièces jointes')+' : '+P.files.join(', '))+'</span>':'');
@@ -63371,7 +63496,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
    else if(P.rap&&P.rap.type_reponse==='texte') v='<h3>'+esc(T('Réponse'))+'</h3><div class="vgPaper">'+rapHtml(P)+'</div>';
    else if(isInsp(P)) v='<h3>'+esc(T('Fiche du rapport d’inspection'))+'</h3><div class="vgPaper">'+ficheHtml(P)+'</div><div class="vgHint">'+esc(U.f==='w'?T('Exporter : fichier Word (.doc).'):U.f==='pdf'?T('Exporter : fichier PDF.'):T('Rapport en lecture : la fiche ne modifie pas la maquette.'))+'</div>';
    else v='<h3>'+esc(U.f==='maq'?T('Rapport'):FMT[U.f][1])+'</h3><div class="vgPaper">'+rapHtml(P)+'</div>'+(U.f==='maq'?'<div class="vgHint">'+esc(T('Bientôt disponible')+' : '+T('repérage du rapport sur la maquette. Un rapport ne modifie pas la maquette.'))+'</div>':'<div class="vgHint">'+esc(U.f==='w'?T('Exporter : fichier Word (.doc).'):T('Exporter : fichier PDF.'))+'</div>');
-   $('#vgView').innerHTML=v; return;
+   $('#vgView').innerHTML=(st==='ok'?cmdHtml(P):'')+v; if(cmdOn(P)) cmdRefresh(P); return;
   }
   rb.innerHTML='<div class="vgRes"><div class="vgBanner" role="status"><b>'+esc(T('Réponse de l’IA : bientôt disponible'))+'</b><span>'+esc(T('Voici le récapitulatif de votre demande. Rien n’est modifié dans le projet.'))+'</span></div>'+head+'</div>';
   var f=U.f, h='', L=recapLines(P);
@@ -63459,6 +63584,70 @@ input[type="date"].ccDf:focus{background-image:none!important}
   if(b.lecture) m+=' '+anaPl(b.lecture,T('ouvrage en acier'),T('ouvrages en acier'))+' '+T('en lecture seule : à saisir dans le module.');
   return m+' '+T('Les données manquantes restent à compléter dans chaque module.');
  }
+ /* ---------- Commandes proposées par l'IA (type « demande ») : liste lisible dans Sorties ; rien n'est créé avant « Valider » ; exécution par les fonctions existantes (module CommandesIA) ---------- */
+ function CI(){ return G.CommandesIA||null; }
+ function cmdOn(P){ return !!(P&&P.kind==='demande'&&!P.ana&&!P.hist&&P.st==='ok'&&CI()&&arr(P.cmds).length); }
+ function cmdTypes(){ var S=ST(); try{ return typeof G.L_typesStructure==='function'?G.L_typesStructure():arr(S.typesStructure); }catch(_){ return arr(S.typesStructure); } }
+ function cmdCtx(){ return CI().contexte(ST(),lots(),cmdTypes()); }
+ function cmdPeut(){ try{ var p=G.PILOTAGE_PROJET; return !(p&&p.role==='lecteur'); }catch(_){ return true; } }
+ function cmdCnt(P,V){ var n=0,it=0; V.lignes.forEach(function(l){ if(l.ok&&P.cmdSel[l.i]!==false){ n++; it+=l.items.length; } }); return {n:n,it:it}; }
+ function cmdCntTxt(P,V){ var c=cmdCnt(P,V); return anaPl(c.n,T('action cochée'),T('actions cochées'))+' · '+anaPl(c.it,T('ouvrage'),T('ouvrages'))+(V.nRefusees?' · '+anaPl(V.nRefusees,T('refusée'),T('refusées')):''); }
+ function cmdRefresh(P){
+  var V=CI().valider(P.cmds,cmdCtx()), c=cmdCnt(P,V), e=$('#vgCmdCnt'); if(e) e.textContent=cmdCntTxt(P,V);
+  var vb=$('#vgValid'); if(vb){ vb.textContent=T('Valider')+(c.it?' ('+c.it+')':''); vb.disabled=false; }
+ }
+ function cmdFoldHtml(open,key,title,cnt,body,ko){ return '<section class="vgFold'+(open?' open':'')+'" data-cs="'+esc(key)+'"><button type="button" class="vgFoldH" data-cf="'+esc(key)+'" aria-expanded="'+(open?'true':'false')+'"><span class="vgArr'+(ko?' ko':'')+'" aria-hidden="true"></span><b>'+esc(title)+'</b><small'+(key==='cmd'?' id="vgCmdCnt"':'')+'>'+esc(cnt)+'</small></button><div class="vgFoldB"'+(open?'':' hidden')+'>'+body+'</div></section>'; }
+ function cmdTools(){ return '<div class="vgRow"><button type="button" class="vgBtn" data-cmdall="1">'+esc(T('Tout déplier'))+'</button><button type="button" class="vgBtn" data-cmdall="0">'+esc(T('Tout replier'))+'</button></div>'; }
+ function cmdHtml(P){
+  if(P.hist) return P.bilan?bilanHtml(P):'';
+  if(!cmdOn(P)) return '';
+  P.cmdSel=P.cmdSel||{}; P.cmdOpen=P.cmdOpen||{};
+  var V=CI().valider(P.cmds,cmdCtx()), rows=V.lignes.map(function(l){
+   if(l.ok) return '<label class="vgCk"><input type="checkbox" data-ck="'+l.i+'"'+(P.cmdSel[l.i]===false?'':' checked')+'><span>'+esc(l.texte)+(l.avert.length?'<small class="vgConf">'+esc(l.avert.join(' · '))+'</small>':'')+'</span></label>';
+   return '<div class="vgCk ko"><span><b>'+esc(T('Refusée'))+'</b> : '+esc(l.texte||T('commande'))+'<small class="vgMiss">'+esc(l.raison)+'</small></span></div>';
+  }).join('');
+  var nIg=+P.cmdIgn||0;
+  return '<div class="vgAna vgCmd"><h3>'+esc(T('Actions prévues dans le projet'))+'</h3><div class="vgHint">'+esc(T('Rien n’est créé avant « Valider ». Décochez ce que vous ne voulez pas : seules les actions cochées sont exécutées, avec vos droits. Les nouveaux ouvrages arrivent « à valider ».'))+'</div>'+cmdTools()+
+   cmdFoldHtml(!!P.cmdOpen.cmd,'cmd',T('Actions prévues'),cmdCntTxt(P,V),rows,V.nRefusees>0)+
+   (nIg?'<div class="vgHint vgMiss">'+esc(anaPl(nIg,T('commande ignorée par le serveur (inconnue ou illisible).'),T('commandes ignorées par le serveur (inconnues ou illisibles).')))+'</div>':'')+'</div>';
+ }
+ function bilanHtml(P){
+  var B=P.bilan; if(!B) return '';
+  P.cmdOpen=P.cmdOpen||{};
+  var S=ST(), vivants={}; arr(S.tasks).forEach(function(t){ if(t&&t.iaCree&&t.iaCree.lot===B.lot) vivants[t.id]=t.iaStatut; });
+  var crees='<div class="vgCk lst">'+(B.crees.length?B.crees.map(function(o){ var etat=vivants[o.id]; return '<div class="vgLnk"><button type="button" class="vgBtn" data-otask="'+esc(o.id)+'"'+(etat===undefined?' disabled':'')+'>'+esc(o.nom+(o.niveau?' · '+o.niveau:''))+'</button><small>'+esc(etat===undefined?T('retiré'):etat==='a_valider'?T('à valider'):T('validé'))+'</small></div>'; }).join(''):esc(T('Aucun ouvrage créé.')))+'</div>';
+  var nAv=0; Object.keys(vivants).forEach(function(k){ if(vivants[k]==='a_valider') nAv++; });
+  var btns=(B.crees.length&&!P.cmdRetire?'<div class="vgRow"><button type="button" class="vgBtn" data-lotok="1"'+(nAv?'':' disabled')+'>'+esc(T('Valider les ouvrages créés'))+'</button><button type="button" class="vgBtn" data-lotundo="1"'+(nAv?'':' disabled')+'>'+esc(T('Annuler ce lot'))+'</button></div>':'');
+  var ref=B.refuses.length?'<div class="vgCk lst">'+B.refuses.map(function(r){ return '<div><b>'+esc(T('Refusée'))+'</b> : '+esc(r.texte||T('commande'))+'<small class="vgMiss">'+esc(r.raison)+'</small></div>'; }).join('')+'</div>':'';
+  var dbl=B.doublons.length?'<div class="vgHint">'+esc(anaPl(B.doublons.length,T('doublon ignoré'),T('doublons ignorés'))+' : '+B.doublons.slice(0,8).join(', '))+'</div>':'';
+  return '<div class="vgAna vgCmd"><h3>'+esc(T('Bilan des actions'))+'</h3><p class="vgAnaCnt" role="status" id="vgBilanTxt"><b>'+esc(anaPl(B.crees.length,T('ouvrage créé'),T('ouvrages créés')))+'</b>, <span class="'+(B.refuses.length?'vgMiss':'')+'">'+esc(anaPl(B.refuses.length,T('refusée'),T('refusées')))+'</span></p>'+
+   '<div class="vgHint" id="vgBilanMsg">'+esc(P.cmdMsg||'')+'</div>'+cmdTools()+btns+
+   cmdFoldHtml(!!P.cmdOpen.cre,'cre',T('Ouvrages créés'),String(B.crees.length),crees,false)+(B.refuses.length?cmdFoldHtml(!!P.cmdOpen.ref,'ref',T('Actions refusées'),String(B.refuses.length),ref,true):'')+dbl+'</div>';
+ }
+ function cmdFoldTog(k){ var P=tmpUI.pend; if(!P) return; P.cmdOpen=P.cmdOpen||{}; P.cmdOpen[k]=!P.cmdOpen[k]; var s=$('#vgView [data-cs="'+k+'"]'); if(!s) return; s.classList.toggle('open',!!P.cmdOpen[k]); var h=$('.vgFoldH',s); if(h) h.setAttribute('aria-expanded',P.cmdOpen[k]?'true':'false'); var b=$('.vgFoldB',s); if(b) b.hidden=!P.cmdOpen[k]; }
+ function cmdFoldAll(open){ var P=tmpUI.pend; if(!P) return; P.cmdOpen=P.cmdOpen||{}; $$('#vgView [data-cs]').forEach(function(s){ P.cmdOpen[s.getAttribute('data-cs')]=open; }); sorties(); }
+ /* « Valider » : exécute les actions cochées ; renvoie {msg, bilan} ; ne lève jamais d'erreur */
+ function validerCmd(P){
+  var S=ST(), sel={}; P.cmds.forEach(function(c,i){ sel[i]=P.cmdSel&&P.cmdSel[i]===false?false:true; });
+  var lotId='IA-'+Date.now().toString(36)+'-'+Math.floor(Math.random()*1e4).toString(36), b;
+  try{
+   b=CI().executer(P.cmds,sel,{state:S,taskBase:(typeof taskBase==='function')?taskBase:null,nextTaskId:(typeof nextTaskId==='function')?nextTaskId:null,persist:G.persist||(typeof persist==='function'?persist:null),peut:cmdPeut(),lots:lots(),types:cmdTypes(),lot:lotId,demande:lim(P.txt||P.typ,120),date:today()});
+  }catch(e){ try{ console.error('commandes-valider',e); }catch(_){ } return {msg:T('L’exécution a échoué : rien n’a été créé.'),bilan:null}; }
+  try{ if(b.crees.length&&typeof G.renderAll==='function') G.renderAll(); }catch(_){ }
+  var m=T('Validée')+' : '+anaPl(b.crees.length,T('ouvrage créé'),T('ouvrages créés'))+' '+T('(à valider dans la liste des ouvrages)')+'.';
+  if(b.refuses.length) m+=' '+anaPl(b.refuses.length,T('action refusée'),T('actions refusées'))+'.';
+  if(b.doublons.length) m+=' '+anaPl(b.doublons.length,T('doublon ignoré'),T('doublons ignorés'))+'.';
+  return {msg:m,bilan:{lot:lotId,date:today(),crees:b.crees.slice(0,200),refuses:b.refuses.slice(0,200).map(function(r){ return {texte:lim(r.texte,200),raison:lim(r.raison,200)}; }),doublons:b.doublons.slice(0,200)}};
+ }
+ function lotAction(kind){
+  var P=tmpUI.pend; if(!P||!P.hist||!P.bilan) return; var S=ST(), CIm=CI(); if(!CIm) return;
+  if(kind==='ok'){ var n=CIm.validerLot(S,P.bilan.lot,today()); try{ if(typeof G.persist==='function') G.persist(); if(typeof G.renderAll==='function') G.renderAll(); }catch(_){ } P.cmdMsg=anaPl(n,T('ouvrage validé'),T('ouvrages validés'))+'.'; sorties(); return; }
+  var go=function(){ var r=CIm.annulerLot(S,P.bilan.lot,function(ids){ if(typeof G.pgSupprOuvrages==='function') G.pgSupprOuvrages(ids); else S.tasks=arr(S.tasks).filter(function(t){ return ids.indexOf(t.id)<0; }); });
+   try{ if(typeof G.persist==='function') G.persist(); if(typeof G.renderAll==='function') G.renderAll(); }catch(_){ }
+   P.cmdMsg=anaPl(r.retires,T('ouvrage retiré'),T('ouvrages retirés'))+(r.gardes?' · '+anaPl(r.gardes,T('gardé (déjà validé ou retiré)'),T('gardés (déjà validés ou retirés)')):'')+'.'; sorties(); };
+  try{ if(typeof miniConfirm==='function'){ miniConfirm(T('Retirer du projet les ouvrages de ce lot encore « à valider » ? Les ouvrages déjà validés sont gardés.'),go,T('Annuler ce lot'),T('Fermer')); return; } }catch(_){ }
+  go();
+ }
  function all(){ try{ head(); left(); center(); acts(); reqs(); sorties(); wfShow(); }catch(e){ try{ console.error('vueglobale',e); }catch(_){ } } }
 
  /* ---------- Workflow (animation des six cadres) ---------- */
@@ -63512,11 +63701,11 @@ input[type="date"].ccDf:focus{background-image:none!important}
  }
  function valider(){
   var P=tmpUI.pend; if(!P||P.hist||(isIa(P)&&P.st!=='ok')) return;
-  var anaMsg=anaOn(P)?validerAna(P):'';
+  var anaMsg=anaOn(P)?validerAna(P):'', cb=cmdOn(P)?validerCmd(P):null; if(cb) anaMsg=cb.msg;
   var short=(P.txt||P.typ||'Demande'); if(short.length>70) short=short.slice(0,67)+'…';
   var rep=T(KIND[P.kind]).replace(/^Faire (un|une) /,'')+' · '+P.doms.map(function(d){ return T(DOMN[d]).toLowerCase(); }).join(' + ');
-  var L=trt(); L.unshift({t:P.cur&&P.cur.t?P.cur.t:short,de:P.cur&&P.cur.de?P.cur.de:'',rep:rep,date:today(),kind:P.kind,doms:P.doms,typ:P.typ,txt:P.txt,files:P.files,scope:P.scope,lot:P.lot,rev:P.rev,rap:isIa(P)&&P.rap?P.rap:undefined});
-  L.forEach(function(x,i){ if(i>=30&&x.rap) delete x.rap; });
+  var L=trt(); L.unshift({t:P.cur&&P.cur.t?P.cur.t:short,de:P.cur&&P.cur.de?P.cur.de:'',rep:rep,date:today(),kind:P.kind,doms:P.doms,typ:P.typ,txt:P.txt,files:P.files,scope:P.scope,lot:P.lot,rev:P.rev,rap:isIa(P)&&P.rap?P.rap:undefined,bilan:cb&&cb.bilan?cb.bilan:undefined});
+  L.forEach(function(x,i){ if(i>=30&&x.rap&&!x.bilan) delete x.rap; });
   lsSet(KEY_TRT,L.slice(0,200));
   tmpUI.pend=null; tmpUI.rev=0; tmpUI.cur=null; tmpUI.sel=null; tmpUI.files=[]; tmpUI.fobjs=[]; $('#vgDesc').value=''; lsSet(KEY_DRAFT,''); tmpUI.done=anaMsg||T('Validée : la demande est classée dans « Demandes traitées » sur cet appareil. Le projet n’a pas été modifié.');
   acts(); reqs(); sorties();
@@ -63581,6 +63770,12 @@ input[type="date"].ccDf:focus{background-image:none!important}
   if((b=t.closest('#vgView [data-af]'))){ anaFoldTog(b.dataset.af); return; }
   if((b=t.closest('#vgView [data-aall]'))){ anaFoldAll(b.dataset.aall==='1'); return; }
   if(t.closest('#vgView [data-aia]')){ anaIA(); return; }
+  if((b=t.closest('#vgView [data-cf]'))){ cmdFoldTog(b.dataset.cf); return; }
+  if((b=t.closest('#vgView [data-cmdall]'))){ cmdFoldAll(b.dataset.cmdall==='1'); return; }
+  if((b=t.closest('#vgView input[data-ck]'))){ var PP=tmpUI.pend; if(cmdOn(PP)){ PP.cmdSel=PP.cmdSel||{}; PP.cmdSel[+b.dataset.ck]=b.checked; cmdRefresh(PP); } return; }
+  if(t.closest('#vgView [data-lotok]')){ lotAction('ok'); return; }
+  if(t.closest('#vgView [data-lotundo]')){ lotAction('undo'); return; }
+  if((b=t.closest('#vgView [data-otask]'))){ try{ if(typeof G.openTaskDetail==='function') G.openTaskDetail(b.dataset.otask); else toast(T('Bientôt disponible')); }catch(_){ toast(T('Bientôt disponible')); } return; }
   if(t.closest('#vgValid')){ valider(); return; }
   if(t.closest('#vgRej')){ modifier(); return; }
   if((b=t.closest('#vgFmts button'))){ U.f=b.dataset.f; saveUI(); sorties(); return; }
@@ -63711,6 +63906,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
  +'.vgMini{position:relative;border:1px solid var(--vg-line);border-radius:10px;background:var(--vg-sky);overflow:hidden;margin-bottom:8px;min-height:120px}.vgMini svg{width:100%;height:auto;display:block;pointer-events:none}.vgMiniE{padding:36px 12px;text-align:center;color:var(--vg-mut);font-size:13px}.vgPinD{position:absolute;transform:translate(-50%,-50%);box-shadow:0 0 0 2px var(--vg-bg)}'
  +'.vgBar2{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;flex:0 0 auto;padding-top:6px}.vgBar2 .vgGo{flex:1 1 90px;max-width:150px}'
  +'.vgBar2.ana{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));justify-content:stretch}.vgBar2.ana .vgGo{max-width:none;flex:none;min-width:0;padding:0 6px}.vgBar2.ana #vgValid{order:1}.vgBar2.ana #vgRej{order:2}.vgBar2.ana #vgClose{order:3}.vgBar2.ana #vgExp{order:4;grid-column:3}'
+ +'.vgCk{display:flex;align-items:flex-start;gap:10px;min-height:44px;padding:8px 4px;border-bottom:1px solid var(--vg-line);cursor:pointer}.vgCk input{width:24px;height:24px;flex:0 0 24px;margin:2px 0 0}.vgCk span{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}.vgCk small{color:var(--vg-mut);font-weight:400}.vgCk.ko,.vgCk.lst{cursor:default}.vgCk.lst{display:grid;gap:6px}.vgLnk{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.vgLnk .vgBtn{min-height:44px}'
  +'.vgAna{display:grid;gap:8px}.vgAna h3{margin:0}.vgAnaCnt{margin:0;font-size:15px}.vgMiss{color:var(--vg-red);font-weight:700}.vgNa{color:var(--vg-mut)}.vgAnaT th small,.vgAnaT td small{color:var(--vg-mut);font-weight:400}.vgAnaT .vgConf{color:var(--vg-acc);font-weight:600}.vgDt.vgAnaT td{white-space:nowrap;max-width:none;height:auto;min-height:44px;padding:10px 8px;vertical-align:middle}.vgDt.vgAnaT th{white-space:nowrap}.vgAnaT tbody tr{cursor:default}.vgAnaT tbody tr:hover{background:transparent}'
  +'.vgRq{display:grid;gap:6px;overflow:auto;min-height:0}.vg .vgIt{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;border:1px solid var(--vg-line);border-radius:10px;padding:6px 10px;width:100%;min-height:52px}.vg .vgIt[aria-pressed=true]{border-color:var(--vg-acc);background:var(--vg-soft)}.vgIt small{display:block;color:var(--vg-mut);font-size:12.5px;font-weight:400}.vgItS{cursor:default}.vgDn{color:var(--vg-ok);font-size:13px;font-weight:600}'
  +'.vgPop{position:fixed;z-index:100002;min-width:210px;max-width:320px;max-height:70vh;overflow:auto;background:var(--vg-bg);border:1px solid var(--vg-line);border-radius:12px;box-shadow:var(--vg-pop);padding:6px;display:grid;gap:2px;color:var(--vg-ink)}'
