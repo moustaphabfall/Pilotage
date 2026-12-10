@@ -150,7 +150,7 @@ const SEED=()=>{
  /* 4. sans maquette : message clair + bouton existant */
  ({p,errs}=await neuf(1100,860,'',false));
  await p.evaluate(()=>{ state.ifcImports=[]; state.ged=[]; if(window.vueGlobale) showPage('vueglobale'); document.querySelector('#vgFam [data-e="mai"]').click(); }); await p.waitForTimeout(200);
- ok(await p.evaluate(()=>/Aucune maquette/.test(document.querySelector('#vgBody').textContent)&&!!document.querySelector('#vgBody [data-act="lire-maq"]')),'sans maquette : message « Aucune maquette » + « Lire une maquette »');
+ ok(await p.evaluate(()=>/Aucune maquette/.test(document.querySelector('#vgBody').textContent)&&!document.querySelector('#vgBody [data-act="lire-maq"]')&&/Déposer/.test(document.querySelector('#vgBody').textContent)),'sans maquette : message « Aucune maquette » + renvoi vers « Déposer » (pas de dépôt depuis le centre)');
  ok(await p.evaluate(()=>/Aucun intervenant|Aucune demande reçue/.test(document.body.innerText)),'états vides clairs');
  await shot(p,'sans-maquette');
  ok(errs.length===0,'0 erreur (sans maquette) '+errs.join('|')); await p.close();
@@ -191,9 +191,9 @@ const SEED=()=>{
  await choisir(p,fich('organigramme-chantier.pdf','application/pdf')); await dx(p,'next'); await dx(p,'ent','org'); await dx(p,'typ','Organigramme'); await dx(p,'lot',''); await dx(p,'ok'); await p.waitForFunction(()=>document.querySelector('#vgDlg .vgDlgOk'),null,{timeout:20000});
  ok(await p.evaluate(()=>state.ged.some(g=>g.type==='Organigramme')&&/1 pièce/.test(document.querySelector('#vgFam [data-e="org"]').textContent)),'organigramme : pièce « Organigramme » enregistrée et comptée'); await dx(p,'close');
  await choisir(p,fich('plan.pdf','application/pdf')); await dx(p,'next'); await dx(p,'ent','mai'); ok(/2 sur 5/.test(await etape(p))&&await p.evaluate(()=>/fichier IFC/.test(document.querySelector('#vgDlg [role=alert]').textContent)),'maquette avec un PDF : refusé (IFC seulement)'); await dx(p,'close');
- await p.evaluate(()=>{ window.__ifc=[]; window.ifcOuvrir=function(f){ window.__ifc.push(f&&f.name); }; });
- await choisir(p,fich('batiment.ifc','application/octet-stream',Buffer.from('ISO-10303-21;\nEND-ISO-10303-21;\n'))); await dx(p,'next'); await dx(p,'ent','org'); ok(await p.evaluate(()=>/maquette/i.test(document.querySelector('#vgDlg [role=alert]').textContent)),'fichier IFC hors « Maquette » : refusé'); await dx(p,'ent','mai'); await dx(p,'typ','Maquette IFC'); await dx(p,'lot',''); await dx(p,'ok'); await p.waitForFunction(()=>document.querySelector('#vgDlg .vgDlgOk'),null,{timeout:20000}); await p.waitForTimeout(400);
- ok(await p.evaluate(()=>window.__ifc.includes('batiment.ifc')&&state.ged.some(g=>g.nom==='batiment'&&g.type==='Maquette IFC')),'maquette IFC : chemin existant de lecture ouvert'); await dx(p,'close');
+ /* dépôt réel d'une maquette : ici page ouverte en file:// (pas de lecture en arrière-plan possible) et fichier non lisible : refus clair, rien d'enregistré. La lecture réelle est testée dans tests/vg-ifc.e2e.js */
+ await choisir(p,fich('batiment.ifc','application/octet-stream',Buffer.from('ISO-10303-21;\nEND-ISO-10303-21;\n'))); await dx(p,'next'); await dx(p,'ent','org'); ok(await p.evaluate(()=>/maquette/i.test(document.querySelector('#vgDlg [role=alert]').textContent)),'fichier IFC hors « Maquette » : refusé'); await dx(p,'ent','mai'); await dx(p,'typ','Maquette IFC'); await dx(p,'lot',''); await dx(p,'ok'); await dx(p,'mq-oui'); await p.waitForFunction(()=>document.querySelector('#vgDlg [role=alert], #vgDlg .vgDlgOk'),null,{timeout:30000}); await p.waitForTimeout(400);
+ ok(await p.evaluate(()=>!!document.querySelector('#vgDlg [role=alert]')&&(state.ifcImports||[]).length===1&&!state.ged.some(g=>g.nom==='batiment')),'maquette illisible : refusée avec un message, rien d’enregistré'); await dx(p,'close');
  /* annulation de l'explorateur : rien */
  await p.evaluate(()=>{ const o=HTMLInputElement.prototype.click; HTMLInputElement.prototype.click=function(){ if(this.type==='file'){ const i=this; setTimeout(()=>i.dispatchEvent(new Event('cancel')),20); return; } return o.apply(this,arguments); }; }); await p.click('#vgDep'); await p.waitForTimeout(150); ok(await p.evaluate(()=>!document.getElementById('vgDlg')),'explorateur annulé : aucune fenêtre');
  ok(errs.length===0,'dépôt : 0 erreur de page '+errs.slice(0,2).join('|')); await p.close();
