@@ -62776,7 +62776,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
   var cur=U.ent2; $('#vgEnt2').innerHTML=opts; if(cur&&$$('#vgEnt2 option').some(function(o){ return o.value===cur||o.textContent===cur; })) $('#vgEnt2').value=cur; else U.ent2='';
   $('#vgFiles').innerHTML=tmpUI.files.map(function(f,i){ return '<span>'+esc(f)+'<button type="button" data-fx="'+i+'" aria-label="'+esc(T('Retirer')+' '+f)+'">✕</button></span>'; }).join('');
   $('#vgDone').textContent=tmpUI.done||'';
-  phUp(); var tg=$('#vgTg'); if(tg){ tg.hidden=!(U.kind==='rapport'&&U.typ==='Rapport d’inspection'); $('#vgTgD').setAttribute('aria-pressed',!!U.des); $('#vgTgC').setAttribute('aria-pressed',!!U.cotes); }
+  syncActif(); phUp(); var tg=$('#vgTg'); if(tg){ tg.hidden=!(U.kind==='rapport'&&U.typ==='Rapport d’inspection'); $('#vgTgD').setAttribute('aria-pressed',!!U.des); $('#vgTgC').setAttribute('aria-pressed',!!U.cotes); }
   var ln=$('#vgLaunch'); if(ln) ln.disabled=!!(tmpUI.pend&&tmpUI.pend.kind==='rapport'&&tmpUI.pend.st==='load');
  }
  /* ---------- Demandes reçues / traitées ---------- */
@@ -62940,13 +62940,16 @@ input[type="date"].ccDf:focus{background-image:none!important}
  /* ---------- Désordres posés dans Projet (observations) : stockés sur cet appareil ; liste publiée pour l’agent Projet : window.binaDesordres, événements 'bina:desordres' (liste modifiée) et 'bina:observation-pose' {x,y,vue} (reçu) ---------- */
  var KEY_DES='vg_des_'+projId();
  function des(){ return arr(lsGet(KEY_DES,[])); }
- function pubDes(){ var L=des(); G.binaDesordres=L; G.binaDesordresActif=!!U.des; try{ G.dispatchEvent(new CustomEvent('bina:desordres',{detail:L})); }catch(_){ } }
+ var DESACT=null;
+ function desActif(){ return !!(U.des&&U.kind==='rapport'&&U.typ==='Rapport d’inspection'); }
+ function syncActif(){ var a=desActif(); if(a===DESACT) return; DESACT=a; G.binaDesordresActif=a; try{ G.dispatchEvent(new CustomEvent('bina:desordres-actif',{detail:{actif:a}})); }catch(_){ } }
+ function pubDes(){ var L=des(); G.binaDesordres=L; syncActif(); try{ G.dispatchEvent(new CustomEvent('bina:desordres',{detail:L})); }catch(_){ } }
  function desSave(L){ lsSet(KEY_DES,L.slice(0,300)); pubDes(); }
  function obsClose(){ var d=$('#vgObs'); if(d&&d.parentNode) d.parentNode.removeChild(d); if(OBS&&OBS.rec){ try{ OBS.rec.stop(); }catch(_){ } } OBS=null; }
  var OBS=null;
  function obsOpen(pose){
-  if(!U.des){ toast(T('Activez « Désordres » dans Actions pour ajouter une observation.')); return; }
-  obsClose(); pose=pose||{}; OBS={pose:{x:+pose.x||0,y:+pose.y||0,vue:String(pose.vue||'')},file:null};
+  if(!desActif()){ toast(T('Activez « Désordres » dans Actions pour ajouter une observation.')); return; }
+  obsClose(); pose=pose||{}; OBS={pose:{x:+pose.x||0,y:+pose.y||0,vue:String(pose.vue||''),point:pose.point==null?null:pose.point,niveau:String(pose.niveau||''),bat:String(pose.bat||pose.batiment||''),lot:String(pose.lot||'')},file:null};
   var d=document.createElement('div'); d.id='vgObs'; d.className='vg'; d.setAttribute('role','dialog'); d.setAttribute('aria-modal','true'); d.setAttribute('aria-label',T('Ajouter une observation'));
   d.style.cssText='position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.6);display:grid;place-items:center;padding:12px';
   d.innerHTML='<div class="vgAdd" style="background:var(--vg-bg);color:var(--vg-ink);border:1px solid var(--vg-line);border-radius:12px;padding:14px;width:min(96vw,460px);max-height:94vh;overflow:auto"><b>'+esc(T('Ajouter une observation'))+'</b><span class="vgHint">'+esc(T('Désordre n°')+' '+(des().reduce(function(m,x){ return Math.max(m,x.n||0); },0)+1)+(OBS.pose.vue?' · '+OBS.pose.vue:''))+'</span>'
@@ -62962,12 +62965,12 @@ input[type="date"].ccDf:focus{background-image:none!important}
    if(a==='mic'){ var SR=G.SpeechRecognition||G.webkitSpeechRecognition; if(OBS.rec){ try{ OBS.rec.stop(); }catch(_){ } OBS.rec=null; b.setAttribute('aria-pressed','false'); return; } if(!SR){ toast(T('Dictée non disponible sur ce navigateur. Utilisez la dictée du clavier.')); return; }
     try{ var r=new SR(); r.lang='fr-FR'; r.interimResults=false; r.continuous=true; r.onresult=function(ev){ var t=''; for(var i=ev.resultIndex;i<ev.results.length;i++) if(ev.results[i].isFinal) t+=ev.results[i][0].transcript; if(t){ var ta=$('#vgObT',d); ta.value=(ta.value?ta.value+' ':'')+t.trim(); } }; r.onend=function(){ b.setAttribute('aria-pressed','false'); if(OBS) OBS.rec=null; }; r.onerror=r.onend; OBS.rec=r; r.start(); b.setAttribute('aria-pressed','true'); }catch(_){ toast(T('Dictée non disponible sur ce navigateur. Utilisez la dictée du clavier.')); } return; }
    if(a==='ok'){ var txt=($('#vgObT',d).value||'').trim(); if(!txt&&!OBS.file){ $('#vgObE',d).textContent=T('Ajoutez une photo, une vidéo ou une description.'); return; }
-    var fin=function(pj){ var L=des(), n=L.reduce(function(m,x){ return Math.max(m,x.n||0); },0)+1; L.push({n:n,vue:OBS.pose.vue,x:OBS.pose.x,y:OBS.pose.y,texte:lim(txt,600),cote:$('#vgObC',d)?lim($('#vgObC',d).value.trim(),60):'',pj:pj,statut:'À traiter',date:today()}); desSave(L); obsClose(); toast(T('Observation ajoutée')+' : n° '+n); try{ if(tmpUI.pend&&tmpUI.pend.rap) sorties(); }catch(_){ } };
+    var fin=function(pj){ var L=des(), n=L.reduce(function(m,x){ return Math.max(m,x.n||0); },0)+1; L.push({n:n,vue:OBS.pose.vue,x:OBS.pose.x,y:OBS.pose.y,point:OBS.pose.point,niveau:OBS.pose.niveau,bat:OBS.pose.bat,lot:OBS.pose.lot,texte:lim(txt,600),cote:$('#vgObC',d)?lim($('#vgObC',d).value.trim(),60):'',pj:pj,statut:'À traiter',date:today()}); desSave(L); obsClose(); toast(T('Observation ajoutée')+' : n° '+n); try{ if(tmpUI.pend&&tmpUI.pend.rap) sorties(); }catch(_){ } };
     var f=OBS.file; if(f&&(/^image\//i.test(f.type||'')||/\.(jpe?g|png|webp)$/i.test(f.name||''))) imgPrep(f).then(function(i){ fin(i?{nom:f.name,type:'image',thumb:i.thumb}:{nom:f.name,type:'image'}); }); else fin(f?{nom:f.name,type:/^video\//i.test(f.type||'')?'video':'fichier'}:null); }
   });
   try{ $('#vgObT',d).focus(); }catch(_){ }
  }
- function pct(v){ v=+v||0; if(v>1) v=v/100; return Math.max(0,Math.min(1,v)); }
+ function pct(v){ v=(+v||0)/100; return Math.max(0,Math.min(1,v)); }
  function posTxt(x){ return T('Position')+' '+Math.round(pct(x.x)*100)+' % · '+Math.round(pct(x.y)*100)+' %'; }
  function miniHtml(){
   var L=des(); if(!L.length) return ''; var sv='', m=maqInfo().has; if(m){ var g=stageSvg(), a=g.indexOf('<svg'), b=g.lastIndexOf('</svg>'); if(a>=0&&b>a) sv=g.slice(a,b+6); }
@@ -62977,7 +62980,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
   var L=des(); if(!L.length) return '';
   return '<ol class="vgCsL">'+L.map(function(x,i){ var st=STAT.indexOf(x.statut)<0?'À traiter':x.statut, k=STAT.indexOf(st);
    var sel=ro?'<span class="vgSt s'+k+'">'+esc(T(st))+'</span>':'<label class="vgStL">'+esc(T('Statut'))+'<select data-ds="'+i+'" aria-label="'+esc(T('Statut du désordre')+' '+x.n)+'">'+STAT.map(function(o){ return '<option'+(o===st?' selected':'')+'>'+esc(T(o))+'</option>'; }).join('')+'</select></label>';
-   return '<li class="vgCs s'+k+'"><span class="vgNum" aria-hidden="true">'+x.n+'</span><div class="vgCsT"><b>'+esc(x.texte||T('Observation sans texte'))+'</b><small>'+esc([x.vue,posTxt(x),x.pj?x.pj.nom:'',(U.cotes&&x.cote)?T('Cote')+' : '+x.cote:'',x.date].filter(Boolean).join(' · '))+'</small>'+(x.pj&&x.pj.thumb?'<img src="'+esc(x.pj.thumb)+'" alt="" style="width:72px;height:72px;object-fit:cover;border-radius:6px">':'')+'</div>'+sel+'</li>'; }).join('')+'</ol>';
+   return '<li class="vgCs s'+k+'"><span class="vgNum" aria-hidden="true">'+x.n+'</span><div class="vgCsT"><b>'+esc(x.texte||T('Observation sans texte'))+'</b><small>'+esc([x.vue,x.niveau,posTxt(x),x.pj?x.pj.nom:'',(U.cotes&&x.cote)?T('Cote')+' : '+x.cote:'',x.date].filter(Boolean).join(' · '))+'</small>'+(x.pj&&x.pj.thumb?'<img src="'+esc(x.pj.thumb)+'" alt="" style="width:72px;height:72px;object-fit:cover;border-radius:6px">':'')+'</div>'+sel+'</li>'; }).join('')+'</ol>';
  }
  var VV=['Fiche','3D','Dessus','Nord','Ouest','Intérieur'];
  function foldBlk(P,i,titre,body){ var open=!(P.cl&&P.cl[i]); return '<section class="vgFold'+(open?' open':'')+'" data-rs="'+i+'"><button type="button" class="vgFoldH" data-rf="'+i+'" aria-expanded="'+open+'"><span class="vgArr" aria-hidden="true"></span><b>'+esc(T(titre))+'</b></button><div class="vgFoldB"'+(open?'':' hidden')+'>'+body+'</div></section>'; }
