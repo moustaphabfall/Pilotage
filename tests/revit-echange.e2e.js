@@ -44,9 +44,9 @@ async function mesure(p,w,nom){ const m=await p.evaluate(MESURE); ok(m.scrollX<=
   await p.goto(URL_); await p.waitForTimeout(1800);
   await p.evaluate(SETUP); await p.waitForTimeout(250);
   /* 1. la mission de dimensionnement propose le bouton, nom de l'hôte variable */
-  let ui=await p.evaluate(()=>({imp:(document.querySelector('[data-hote-import]')||{}).textContent,ret:!!document.querySelector('[data-hote-retour]'),ancien:!!document.querySelector('[data-act="revit"]'),scroll:document.documentElement.scrollWidth-document.documentElement.clientWidth}));
-  ok(ui.imp==='Importer depuis Revit',tag+' : bouton « Importer depuis Revit » dans la liste des ouvrages de la mission : '+ui.imp); ok(!ui.ret,tag+' : pas de renvoi avant import'); ok(ui.scroll<=0,tag+' : liste de la mission sans défilement horizontal');
-  await p.evaluate(()=>document.querySelector('[data-hote-import]').click()); await p.waitForTimeout(300);
+  let ui=await p.evaluate(()=>({imp:(document.querySelector('[data-ifc-mission]')||{}).textContent,h:(document.querySelector('[data-ifc-mission]')||{getBoundingClientRect:()=>({height:0})}).getBoundingClientRect().height,rev:!!document.querySelector('[data-hote-import]'),ret:!!document.querySelector('[data-hote-retour]'),ancien:!!document.querySelector('[data-act="revit"]'),scroll:document.documentElement.scrollWidth-document.documentElement.clientWidth}));
+  ok(ui.imp==='Importer un IFC'&&!ui.rev&&ui.h>=44,tag+' : bouton « Importer un IFC » (plus de bouton Revit, >= 44 px) : '+ui.imp+' '+ui.h); ok(!ui.ret,tag+' : pas de renvoi avant import'); ok(ui.scroll<=0,tag+' : liste de la mission sans défilement horizontal');
+  await p.evaluate(()=>window.hoteImportOuvrir(document.querySelector('[data-ifc-mission]').getAttribute('data-ifc-mission'))); await p.waitForTimeout(300);
   /* 2. étape 1 : vues */
   if(avecPont){
    await p.waitForFunction(()=>document.querySelectorAll('[data-rv-v]').length>0,null,{timeout:8000}).catch(async e=>{ console.error('DBG',tag,await p.evaluate(()=>document.querySelector('.rvRoot')&&document.querySelector('.rvRoot').textContent.slice(0,300)),errs.join('|')); throw e; });
@@ -110,7 +110,7 @@ async function mesure(p,w,nom){ const m=await p.evaluate(MESURE); ok(m.scrollX<=
   /* 6. réimport : aucun doublon, mise à jour avec avant/après */
   const modif=JSON.parse(JSON.stringify(DOC)); modif.elements[0].parametres.find(x=>x.nom==='b').valeur=0.35;
   if(variante==='pont') await p.evaluate(()=>{ window.__recus.length=0; });
-  await p.evaluate(()=>document.querySelector('[data-hote-import]').click()); await p.waitForTimeout(400);
+  await p.evaluate(()=>window.hoteImportOuvrir(document.querySelector('[data-ifc-mission]').getAttribute('data-ifc-mission'))); await p.waitForTimeout(400);
   if(avecPont){
    await clic(p,'rv_vers2'); await p.waitForTimeout(500);
   } else {
@@ -166,8 +166,8 @@ async function mesure(p,w,nom){ const m=await p.evaluate(MESURE); ok(m.scrollX<=
   await p.route('**/*',r=>r.request().url().startsWith('file:')?r.continue():r.abort());
   await p.addInitScript(()=>{ window.binaHote={id:'revit',nom:'Revit'}; window.binaHotes=[{id:'revit',nom:'Revit'},{id:'autocad',nom:'AutoCAD'}]; window.chrome={webview:{addEventListener(){},postMessage(){}}}; });
   await p.goto(URL_); await p.waitForTimeout(1800); await p.evaluate(SETUP); await p.waitForTimeout(200);
-  ok(await p.evaluate(()=>/Importer depuis un logiciel/.test(document.querySelector('[data-hote-import]').textContent)),'plusieurs hôtes : le bouton ne nomme pas un seul logiciel');
-  await p.evaluate(()=>document.querySelector('[data-hote-import]').click()); await p.waitForTimeout(200);
+  ok(await p.evaluate(()=>/Importer un IFC/.test(document.querySelector('[data-ifc-mission]').textContent)),'plusieurs hôtes : le bouton ne nomme pas un seul logiciel');
+  await p.evaluate(()=>window.hoteImportOuvrir(document.querySelector('[data-ifc-mission]').getAttribute('data-ifc-mission'))); await p.waitForTimeout(200);
   ok(await p.evaluate(()=>{ const L=Array.from(document.querySelectorAll('[data-dc="rv_hote"]')); return L.length===2&&/Choisir le logiciel/.test(document.querySelector('.rvRoot').textContent); }),'plusieurs hôtes : la liste des logiciels ouverts est proposée');
   ok(errs.length===0,'plusieurs hôtes : aucune erreur de page '+errs.join('|')); await p.close(); }
  await b.close(); console.log(n+' verifications, '+bad+' echec(s)'); process.exit(bad?1:0);

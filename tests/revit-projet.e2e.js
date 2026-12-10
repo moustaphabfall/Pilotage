@@ -14,7 +14,7 @@ const SETUP=(projetMission)=>{
 };
 const clic=(p,a)=>p.evaluate(a=>document.querySelector('[data-dc="'+a+'"]').click(),a);
 async function parcours(p,fichier){
- await p.evaluate(()=>document.querySelector('[data-hote-import]').click()); await p.waitForTimeout(2500);
+ await p.evaluate(()=>window.hoteImportOuvrir(document.querySelector('[data-ifc-mission]').getAttribute('data-ifc-mission'))); await p.waitForTimeout(2500);
  await p.setInputFiles('[data-rv-file="elements"]',fichier); await p.waitForTimeout(300);
  await clic(p,'rv_vers2'); await p.waitForTimeout(150);
  await p.evaluate(()=>{ const R=window.hoteEchange.state; R.cles=new Set(['identite|Identité|Catégorie','identite|Identité|Niveau','type|Cotes|b']); window.hoteEchange.rendre(); });
