@@ -56809,6 +56809,17 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
  function metierPour(S,lot){ S.metiers=S.metiers||[]; var nom=lotNom(lot), m=S.metiers.filter(function(x){ return PL.key(x.nom)===PL.key(nom); })[0]; if(!m){ m={id:uid('met'),nom:nom,couleur:lotCoul(lot)}; S.metiers.push(m); } return m; }
  function planDe(cle){ var d=D(); return Object.keys(d.plans).map(function(k){ return d.plans[k]; }).filter(function(p){ return cle&&cle.indexOf(p.key+':')===0; })[0]||null; }
  var BIMK=['guid','classe','materiau','classe_resistance','porteur','exterieur','resistance_feu','proprietes'];
+ /* correspondance entre le type d'élément lu sur le plan (lot Structure) et le type d'ouvrage de
+    dimensionnement existant (state.typesStructure, piloté par typeStructureId — voir beTypeStructureDev).
+    On ne crée aucune nouvelle propriété de type : on réutilise typeStructureId, déjà utilisé partout
+    ailleurs (fiche d'ouvrage, module Dimensionnement Structure, ouverture en espace BE). */
+ var TS_MAP={poteau:'Poteaux & structures verticales',voile:'Voiles & murs en béton armé',mur:'Voiles & murs en béton armé',dalle:'Dalles, planchers & poinçonnement',poutre:'Poutres & éléments horizontaux',semelle:'Semelles & fondations superficielles',pieu:'Pieux & fondations profondes',escalier:'Escaliers & éléments spéciaux'};
+ function typeStructurePourPastille(e){
+  if(e.lot!=='structure'||!TS_MAP[e.type]) return null;
+  var L=(typeof window.L_typesStructure==='function')?window.L_typesStructure():[], nom=TS_MAP[e.type];
+  var ts=L.find(function(x){ return x.nom===nom; });
+  return ts?ts.id:null;
+ }
  function creerEnBibliotheque(silencieux){
   var S=appState(); if(!S||typeof taskBase!=='function'||typeof nextTaskId!=='function'){ if(!silencieux){ DS.msg=T('Création impossible ici : l’application n’est pas prête.'); DS.msgKo=true; rendre(); } return null; }
   var d=D(); PL.completerBim(d); var p=PL.planCreation(d,ctxApp());
@@ -56828,7 +56839,7 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
   });
   d.pastilles.forEach(function(e,i){
    var it=p.pastilles[i]; if(!it.creer) return; var n=niv(e.niveau), met=metierPour(S,e.lot);
-   var t=taskBase(nextTaskId(),e.nom,n,{etat:'afaire',pct:0,quand:(typeof todayISO==='function'?todayISO():''),dureeEstimee:1,metierId:met.id,batId:S.nivBat[n]||null,mbf:{projet:nom}});
+   var t=taskBase(nextTaskId(),e.nom,n,{etat:'afaire',pct:0,quand:(typeof todayISO==='function'?todayISO():''),dureeEstimee:1,metierId:met.id,batId:S.nivBat[n]||null,typeStructureId:typeStructurePourPastille(e),mbf:{projet:nom}});
    t.pastille={version:'1.1',cle:e.cle||e.id_externe||'',type:e.type,lot:e.lot,forme:e.forme,dimensions_cm:e.dimensions_cm,position_cm:e.position_cm,rotation_deg:e.rotation_deg||0,piece:e.piece||'',parametres:e.parametres||null,confiance:e.confiance||'faible',source:e.source||null,niveau_cote_cm:PL.coteZ(d.niveaux,n),statut:e.statut,batiment:d.batiment||'',ia:!!e.ia};
    if(e.legende) t.pastille.legende=e.legende;
    BIMK.forEach(function(k){ if(e[k]!==undefined) t.pastille[k]=JSON.parse(JSON.stringify(e[k])); });
@@ -56847,7 +56858,8 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
  function majBibli(d,S){
   var par={}; d.pieces.concat(d.pastilles).forEach(function(e){ par[e.cle||e.id_externe||'']=e; });
   (S.zonesChantier||[]).forEach(function(z){ var e=z.plp&&par[z.plp.cle]; if(!e) return; z.plp.statut=e.statut; if(!z.plp.polygone_cm&&e.polygone_cm) z.plp.polygone_cm=e.polygone_cm; if(z.plp.polygone_cm&&e.hauteur_cm&&!z.plp.hauteur_cm) z.plp.hauteur_cm=e.hauteur_cm; if(z.nom!==e.nom&&e.statut==='modifie') z.nom=e.nom; });
-  (S.tasks||[]).forEach(function(t){ var e=t.pastille&&par[t.pastille.cle]; if(!e) return; t.pastille.statut=e.statut; BIMK.forEach(function(k){ if(e[k]!==undefined) t.pastille[k]=JSON.parse(JSON.stringify(e[k])); }); if(e.statut==='modifie'){ t.pastille.position_cm=e.position_cm; t.pastille.dimensions_cm=e.dimensions_cm; t.pastille.rotation_deg=e.rotation_deg||0; } });
+  (S.tasks||[]).forEach(function(t){ var e=t.pastille&&par[t.pastille.cle]; if(!e) return; t.pastille.statut=e.statut; BIMK.forEach(function(k){ if(e[k]!==undefined) t.pastille[k]=JSON.parse(JSON.stringify(e[k])); }); if(e.statut==='modifie'){ t.pastille.position_cm=e.position_cm; t.pastille.dimensions_cm=e.dimensions_cm; t.pastille.rotation_deg=e.rotation_deg||0; }
+   if(!t.typeStructureId){ var tsId=typeStructurePourPastille(e); if(tsId) t.typeStructureId=tsId; } });
  }
  function exporter(){
   var r=PL.versEchange(D(),{outil:'Agent IA'}); if(!r.ok){ DS.msg=r.erreurs.join(' '); DS.msgKo=true; return; }
