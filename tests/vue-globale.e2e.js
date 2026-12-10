@@ -32,6 +32,8 @@ const SEED=()=>{
  async function neuf(w,h,theme,seed){
   const p=await b.newPage({viewport:{width:w,height:h}}); const errs=[]; p.on('pageerror',e=>{ if(!/lotNames/.test(e.message)) errs.push(e.message); }); /* erreur déjà présente dans la consultation (hors Vue globale) : ignorée ici */
   await p.addInitScript(()=>{ window.PILOTAGE_PROJET={id:'TEST',nom:'TEST',type:'entreprise_generale',mrole:'admin',global:true,projets:[{id:'TEST',nom:'TEST'}]}; });
+  /* appel IA SIMULÉ (mode « action » de fiche-ia) : aucun vrai appel */
+  await p.route('**/functions/v1/fiche-ia',async r=>{ const H={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'POST,OPTIONS'}; if(r.request().method()==='OPTIONS'){ await r.fulfill({status:204,headers:H}); return; } await r.fulfill({status:200,headers:Object.assign({'content-type':'application/json'},H),body:JSON.stringify({data:{type_reponse:'texte',texte:'Proposition : ajouter le poteau P-204 au niveau R+1. Rien n’est appliqué avant Valider.',points:[],donnees_manquantes:[],images_lues:false}})}); });
   await p.goto(URL_); await p.waitForTimeout(1800);
   if(seed!==false) await p.evaluate(SEED);
   if(theme) await p.evaluate(t=>document.documentElement.setAttribute('data-theme',t),theme);
@@ -99,11 +101,11 @@ const SEED=()=>{
  /* actions → sorties → traitées */
  await p.click('#vgActBtn'); await p.click('.vgPop button[data-i="2"]'); await p.click('#vgDom [data-d="B"]');
  ok(await p.evaluate(()=>document.querySelectorAll('#vgDom [aria-pressed=true]').length===2),'plusieurs domaines possibles');
- await p.fill('#vgDesc','Ajouter un ouvrage : poteau P-204'); await p.keyboard.press('Enter'); await p.waitForTimeout(150);
- ok(await p.evaluate(()=>/bientôt disponible/i.test(document.querySelector('#vgResBox').textContent)&&document.querySelector('#vgResBox').textContent.includes('poteau P-204')),'Sorties : récapitulatif + « Réponse de l’IA : bientôt disponible »');
+ await p.fill('#vgDesc','Ajouter un ouvrage : poteau P-204'); await p.keyboard.press('Enter'); await p.waitForSelector('#vgValid:not([hidden])',{timeout:8000});
+ ok(await p.evaluate(()=>/Réponse de l’IA à votre demande/.test(document.querySelector('#vgResBox').textContent)&&document.querySelector('#vgResBox').textContent.includes('poteau P-204')&&/Proposition : ajouter le poteau/.test(document.querySelector('#vgView').textContent)),'Sorties : réponse de l’IA (simulée) + demande rappelée');
  ok(await p.evaluate(()=>!document.querySelector('#vgValid').hidden),'Valider / Modifier visibles');
  await p.click('#vgRej'); ok(await p.evaluate(()=>document.querySelector('#vgDesc').value.includes('poteau P-204')),'Modifier : le texte est conservé');
- await p.click('#vgLaunch'); await p.waitForTimeout(100);
+ await p.click('#vgLaunch'); await p.waitForSelector('#vgValid:not([hidden])',{timeout:8000});
  const avant=await p.evaluate(()=>JSON.stringify([state.documents.length,state.finDocs.length,state.tasks.length,state.ifcImports.length]));
  await p.click('#vgValid'); await p.waitForTimeout(150);
  ok(await p.evaluate(()=>document.querySelector('#vgNbTr').textContent==='1'&&document.querySelectorAll('#vgTrt .vgIt').length===1),'Valider : la demande passe dans Demandes traitées');
