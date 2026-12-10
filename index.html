@@ -62492,6 +62492,328 @@ input[type="date"].ccDf:focus{background-image:none!important}
  document.addEventListener('focusout',function(e){ if(e.target&&e.target.type==='date') peindre(e.target); },true);
  setInterval(balayer,500); window.ccDatesBalayer=balayer; balayer();
 }catch(e){ console.error(e); } })();</script>
+<script id="analyseMaquetteJs">
+/*ANALYSE-MAQUETTE-BEGIN*/
+/* Analyse de la maquette (Vue globale) : liste des ouvrages de la maquette, module de dimensionnement concerné et valeur de chaque paramètre lu dans la maquette.
+   Tout est déterministe et local : propriétés, quantités et géométrie du fichier IFC déjà enregistrés dans le projet (éléments liés à la maquette) et, si la maquette est ouverte, ses propriétés détaillées.
+   Un paramètre qui ne se lit pas est « Donnée manquante » : jamais de valeur par défaut, jamais de valeur inventée. L'IA ne sert qu'à ranger dans une famille les éléments dont le nom est ambigu ; elle ne fournit jamais une valeur.
+   Rien n'est écrit dans le projet par l'analyse : seule appliquer() écrit, après Valider, par les accès aux données des modules (DIM_DATA). */
+(function(root){
+ 'use strict';
+ var MANQ='Donnée manquante', NA='Sans objet';
+ var BETON=['C20/25','C25/30','C30/37','C35/45','C40/50'];
+ function arr(a){ return Array.isArray(a)?a:[]; }
+ function nk(s){ return String(s==null?'':s).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(); }
+ function rd(v,n){ var k=Math.pow(10,n); return Math.round(v*k)/k; }
+ function num(v){ return typeof v==='number'&&isFinite(v); }
+ function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+ function fr(v,n){ if(!num(v)) return String(v); var s=String(rd(v,n==null?3:n)); return s.replace('.',','); }
+
+ /* ---------- modules de dimensionnement concernés (clé des données du module, type d'ouvrage) ---------- */
+ var MODS={
+  PT:{cle:'dimPT',nom:'Poteau',ts:'Poteaux & structures verticales'},
+  PC:{cle:'dimPC',nom:'Poutre',ts:'Poutres & éléments horizontaux'},
+  DL:{cle:'dimDL',nom:'Dalle',ts:'Dalles, planchers & poinçonnement'},
+  DG:{cle:'dimDG',nom:'Dallage',ts:'Dallages industriels'},
+  SM:{cle:'dimSM',nom:'Semelle',ts:'Semelles & fondations superficielles'},
+  PU:{cle:'dimPU',nom:'Tête de pieux',ts:'Pieux & fondations profondes'},
+  PP:{cle:'dimPP',nom:'Portance du pieu',ts:'Pieux & fondations profondes',pieuObjet:'portance'},
+  VL:{cle:'dimVL',nom:'Voile',ts:'Voiles & murs en béton armé'},
+  MU:{cle:'dimMU',nom:'Mur de soutènement',ts:'Mur de soutènement'},
+  STL:{cle:'dimSTL',nom:'Structure métallique',ts:'Structures métalliques',lecture:true}
+ };
+ /* famille -> module */
+ var FAM={poteau:['PT','Poteau'],poutre:['PC','Poutre'],dalle:['DL','Dalle'],dallage:['DG','Dallage'],semelle:['SM','Semelle'],tete_pieux:['PU','Tête de pieux'],pieu:['PP','Pieu'],voile:['VL','Voile'],mur_soutenement:['MU','Mur de soutènement'],poteau_acier:['STL','Poteau acier'],poutre_acier:['STL','Poutre acier']};
+ var FAM_IA=['poteau','poutre','dalle','dallage','semelle','tete_pieux','pieu','voile','mur_soutenement','aucune'];
+ var CAT_LIB={mur:'Murs non porteurs',dalle:'Dalles',toit:'Toitures',porte:'Portes',fenetre:'Fenêtres',poteau:'Poteaux',poutre:'Poutres',escalier:'Escaliers',rampe:'Rampes',revetement:'Revêtements',fondation:'Fondations',equipement:'Équipements','garde-corps':'Garde-corps',proxy:'Objets génériques',assemblage:'Assemblages',autre:'Autres éléments'};
+ var KEYS_AMBIG=/poteau|poutre|dalle|semelle|voile|pieu|fondation|longrine|plancher|radier|mur|column|beam|slab|footing|wall|pile|structure|porteur|beton/i;
+
+ /* ---------- géométrie ---------- */
+ function aire(p){ var s=0,i,j; for(i=0;i<p.length;i++){ j=(i+1)%p.length; s+=p[i][0]*p[j][1]-p[j][0]*p[i][1]; } return Math.abs(s)/2; }
+ function rectOr(p){
+  var n=p.length,best=null,i,k;
+  if(n>400){ var x0=1e18,x1=-1e18,y0=1e18,y1=-1e18; p.forEach(function(q){ if(q[0]<x0)x0=q[0]; if(q[0]>x1)x1=q[0]; if(q[1]<y0)y0=q[1]; if(q[1]>y1)y1=q[1]; }); return {L:Math.max(x1-x0,y1-y0),W:Math.min(x1-x0,y1-y0),A:(x1-x0)*(y1-y0)}; }
+  for(i=0;i<n;i++){
+   var a=p[i], b=p[(i+1)%n], dx=b[0]-a[0], dy=b[1]-a[1], l=Math.sqrt(dx*dx+dy*dy); if(l<1e-9) continue;
+   var ux=dx/l, uy=dy/l, mn=1e18,mx=-1e18,mn2=1e18,mx2=-1e18;
+   for(k=0;k<n;k++){ var px=p[k][0]-a[0], py=p[k][1]-a[1], s=px*ux+py*uy, t=-px*uy+py*ux; if(s<mn)mn=s; if(s>mx)mx=s; if(t<mn2)mn2=t; if(t>mx2)mx2=t; }
+   var L=mx-mn, W=mx2-mn2, A=L*W; if(!best||A<best.A) best={L:Math.max(L,W),W:Math.min(L,W),A:A};
+  }
+  return best;
+ }
+ /* section d'un contour : rectangle, cercle ou autre forme */
+ function section(p){
+  if(!Array.isArray(p)||p.length<3) return null; var R=rectOr(p); if(!R||!(R.L>0)||!(R.W>0)) return null;
+  var A=aire(p), fill=A/(R.L*R.W), o={L:R.L,W:R.W,aire:A,fill:fill};
+  if(fill>=0.93) o.forme='rect'; else if(R.W/R.L>0.97&&fill>=0.7&&fill<=0.83&&p.length>=8){ o.forme='circ'; var dm=0; for(var i=0;i<p.length;i++) for(var j=i+1;j<p.length;j++){ var d=Math.hypot(p[i][0]-p[j][0],p[i][1]-p[j][1]); if(d>dm) dm=d; } if(dm>0){ dm=Math.round(dm/0.005)*0.005; o.L=dm; o.W=dm; } } else o.forme='autre';
+  return o;
+ }
+ function dansPoly(pt,p){ var c=false,i,j; for(i=0,j=p.length-1;i<p.length;j=i++){ var xi=p[i][0],yi=p[i][1],xj=p[j][0],yj=p[j][1]; if(((yi>pt[1])!==(yj>pt[1]))&&(pt[0]<(xj-xi)*(pt[1]-yi)/(yj-yi)+xi)) c=!c; } return c; }
+ function centreDe(r){ var v=r.vec||{}; if(Array.isArray(v.c)&&v.c.length>=2) return v.c; var p=v.pts; if(Array.isArray(p)&&p.length){ var x=0,y=0; p.forEach(function(q){ x+=q[0]; y+=q[1]; }); return [x/p.length,y/p.length]; } if(Array.isArray(v.a)&&Array.isArray(v.b)) return [(v.a[0]+v.b[0])/2,(v.a[1]+v.b[1])/2]; return null; }
+
+ /* ---------- lecture des éléments : projet (éléments liés à la maquette) + propriétés détaillées de la maquette ouverte ---------- */
+ function propsDe(M,e){
+  var out={}; if(!M||!M.defs||!e) return out;
+  arr(e.defs).forEach(function(i){ var d=M.defs[i]; if(!d||d.vide||!d.v) return; Object.keys(d.v).forEach(function(k){ var x=d.v[k]; if(x&&x.v!=null&&x.v!==''&&typeof x.v!=='object') out[k]={v:x.v,u:x.u||'',set:d.n||''}; }); });
+  return out;
+ }
+ function elementsDe(S,M){
+  var par={}; if(M) arr(M.elements).forEach(function(e){ if(e&&e.guid) par[e.guid]=e; });
+  var cotes=S.niveauCotes||{};
+  return arr(S.tasks).filter(function(t){ return t&&t.ifcGuid&&!(t.ifc&&t.ifc.retire); }).map(function(t){
+   var i=t.ifc||{}, q=(t.qteMaquette&&t.qteMaquette.valeurs)||{}, qs=(t.qteMaquette&&t.qteMaquette.sources)||{}, e=par[t.ifcGuid], v=t.vec||i.vec||{}, c=cotes[t.niveau]||{};
+   return {id:t.id,guid:t.ifcGuid,nom:i.nomImport||t.quoi||t.id,ouvrage:t.quoi||t.id,niveau:t.niveau||'',cat:i.cat||'',classe:i.classe||'',pred:String(i.pred||(e&&e.pred)||'').toUpperCase(),type:i.type||(e&&e.typeNom)||'',objType:(e&&e.objType)||'',
+    materiau:i.materiau||(e&&e.materiau)||null,porteur:i.porteur,exterieur:i.exterieur,q:q,qs:qs,vec:v,props:propsDe(M,e),lu:!!e,cote:num(c.cote)?c.cote:null};
+  });
+ }
+ function textes(r){
+  var o=[], m=r.materiau; if(m){ if(m.nom) o.push([m.nom,'matériau « '+m.nom+' »']); arr(m.couches).forEach(function(c){ if(c&&c.nom) o.push([c.nom,'matériau « '+c.nom+' »']); }); }
+  if(r.type) o.push([r.type,'type « '+r.type+' »']); if(r.objType) o.push([r.objType,'type d’objet « '+r.objType+' »']); if(r.nom) o.push([r.nom,'nom « '+r.nom+' »']);
+  return o;
+ }
+ function valeursProps(r,filtre){ var o=[]; Object.keys(r.props).forEach(function(k){ if(!filtre||filtre.test(k)) o.push([String(r.props[k].v),'propriété « '+k+' »']); }); return o; }
+ var RXB=/(?:^|[^A-Za-z0-9])C\s?(\d{2})\s?[\/-]\s?(\d{2,3})(?![0-9])/;
+ var RXA=/(?:^|[^A-Za-z0-9])(?:B\s?500\s?[ABC]?|HA\s?500|Fe\s?E\s?500|S\s?500)(?![0-9])/i, RXA_AUTRE=/(?:^|[^A-Za-z0-9])(B\s?4\d\d|Fe\s?E\s?400|HA\s?400)(?![0-9])/i;
+ var RXSTEEL=/(?:^|[^A-Za-z0-9])(acier|steel|S\s?(?:235|275|355|420|460)|IPE|IPN|HE[ABM]|HD\s?\d|UPN|UPE|HSS)/i, RXCONC=/b[eé]ton|concrete|(?:^|[^A-Za-z0-9])C\d{2}\/\d{2}/i;
+ function matiere(r){
+  var t=textes(r).map(function(x){ return x[0]; }).concat(valeursProps(r,/mat|concrete|b[eé]ton|acier|steel/i).map(function(x){ return x[0]; })).join(' | ');
+  var st=RXSTEEL.test(t), co=RXCONC.test(t); return st&&!co?'acier':(co?'beton':(/bois|timber|wood|lamell/i.test(t)?'bois':''));
+ }
+ function chercherClasseBeton(r){
+  var lst=valeursProps(r,/concrete|b[eé]ton|resist|strength|grade|classe|fck|class/i).concat(textes(r),valeursProps(r,null)), i;
+  for(i=0;i<lst.length;i++){ var m=RXB.exec(lst[i][0]); if(m) return {v:'C'+m[1]+'/'+m[2],n:lst[i][1]}; }
+  return null;
+ }
+ function chercherClasseAcier(r){
+  var lst=valeursProps(r,/acier|steel|reinf|armature|rebar|grade|classe/i).concat(textes(r)), i;
+  for(i=0;i<lst.length;i++){ if(RXA.test(lst[i][0])) return {v:'B500',n:lst[i][1]}; }
+  for(i=0;i<lst.length;i++){ var m=RXA_AUTRE.exec(lst[i][0]); if(m) return {v:m[1].replace(/\s/g,'').toUpperCase(),n:lst[i][1],autre:true}; }
+  return null;
+ }
+ function chercherEnrobage(r){
+  var ks=Object.keys(r.props), i; for(i=0;i<ks.length;i++){ var x=r.props[ks[i]]; if(/enrobage|cover/i.test(ks[i])&&num(x.v)){ var u=String(x.u||'').toLowerCase(); var f=u==='mm'?0.1:u==='cm'?1:u==='m'?100:0; if(f) return {v:rd(x.v*f,1),n:'propriété « '+ks[i]+' »'}; } }
+  return null;
+ }
+ var RXPROF=/(?:^|[^A-Za-z0-9])(IPE|IPN|HE\s?[ABM]|HD|UPN|UPE)\s?(\d{2,4})(?![0-9])/i;
+ function chercherProfil(r){ var lst=textes(r).concat(valeursProps(r,null)), i; for(i=0;i<lst.length;i++){ var m=RXPROF.exec(lst[i][0]); if(m) return {v:m[1].replace(/\s/g,'').toUpperCase()+' '+m[2],n:lst[i][1]}; } return null; }
+ function chercherNuance(r){ var lst=textes(r).concat(valeursProps(r,null)), i; for(i=0;i<lst.length;i++){ var m=/(?:^|[^A-Za-z0-9])S\s?(235|275|355|420|460)(?![0-9])/i.exec(lst[i][0]); if(m) return {v:'S'+m[1],n:lst[i][1]}; } return null; }
+
+ /* ---------- construction d'un paramètre ---------- */
+ function P(k,lib,u,val,o,n,x){
+  x=x||{}; var r={k:k,lib:lib,u:u||''};
+  if(x.na){ r.etat='na'; return r; }
+  if(val==null||val===''||(typeof val==='number'&&!isFinite(val))){ r.etat='manquant'; r.v=null; r.n=n||''; return r; }
+  r.v=val; r.o=o||'fichier'; r.n=n||''; r.etat=x.confirmer?'confirmer':'ok'; if(x.aff) r.aff=x.aff; if(x.ecrire===false) r.ecrire=false; if(x.wk) r.wk=x.wk; return r;
+ }
+ function qv(r,k){ var v=r.q[k]; if(!num(v)) return null; return {v:v,o:r.qs[k]==='fichier'?'fichier':'calcul'}; }
+ var DESC='à fournir par la descente de charge';
+ function blocBeton(r,enr){
+  var cb=chercherClasseBeton(r), ca=chercherClasseAcier(r), en=chercherEnrobage(r), out=[], dedans=cb&&BETON.indexOf(cb.v)>=0;
+  out.push(cb?P('classeGlobale','Classe de béton','',cb.v,'fichier',cb.n+(dedans?'':' : classe non proposée par le module'),{confirmer:!dedans,ecrire:dedans}):P('classeGlobale','Classe de béton','',null,'','non indiquée dans la maquette'));
+  out.push(ca?P('classeAcier','Classe d’acier','',ca.v,'fichier',ca.n+(ca.autre?' : classe non proposée par le module':''),{confirmer:!!ca.autre,ecrire:!ca.autre}):P('classeAcier','Classe d’acier','',null,'','non indiquée dans la maquette'));
+  if(enr!==false) out.push(en?P('enrobage_cm','Enrobage','cm',en.v,'fichier',en.n):P('enrobage_cm','Enrobage','cm',null,'','non indiqué dans la maquette'));
+  return out;
+ }
+ function cm(v){ return num(v)?rd(v*100,1):null; }
+
+ /* ---------- recherche d'éléments liés (poteau sous une semelle, pieux sous une tête) ---------- */
+ function dansContour(rec,r){ var pts=rec.vec&&rec.vec.pts; if(!Array.isArray(pts)||pts.length<3) return null; var c=centreDe(r); return c?dansPoly(c,pts):false; }
+ function colonneSous(rec,tous){
+  var pts=rec.vec&&rec.vec.pts; if(!Array.isArray(pts)||pts.length<3) return {err:'contour de la semelle non lu'};
+  var c=[]; tous.forEach(function(r){ if(r===rec||r.cat!=='poteau') return; var ce=centreDe(r); if(ce&&dansPoly(ce,pts)){ var z=(r.cote==null?0:r.cote)+((r.vec&&num(r.vec.z0))?r.vec.z0:0); c.push({r:r,z:z}); } });
+  if(!c.length) return {err:'aucun poteau au-dessus'};
+  var zmin=Math.min.apply(null,c.map(function(x){ return x.z; })), bas=c.filter(function(x){ return x.z<=zmin+0.05; });
+  if(bas.length>1) return {err:bas.length+' poteaux au-dessus : lequel est supporté n’est pas déduit'};
+  var s=section(bas[0].r.vec&&bas[0].r.vec.pts); if(!s||s.forme==='autre') return {err:'section du poteau « '+bas[0].r.nom+' » non rectangulaire ni circulaire'};
+  return {r:bas[0].r,s:s};
+ }
+ function pieuxSous(rec,tous){
+  var pts=rec.vec&&rec.vec.pts; if(!Array.isArray(pts)||pts.length<3) return null; var L=[];
+  tous.forEach(function(r){ if(r===rec||r.classe.toUpperCase()!=='IFCPILE') return; var ce=centreDe(r); if(ce&&dansPoly(ce,pts)){ var s=section(r.vec&&r.vec.pts); L.push({r:r,s:s}); } });
+  return L;
+ }
+
+ /* ---------- famille d'un élément ---------- */
+ function famille(r,ia){
+  var cat=r.cat, m=matiere(r), nm=nk(r.nom+' '+r.type+' '+r.objType);
+  if(ia&&ia[r.guid]){ if(ia[r.guid]==='aucune') return {fam:null,raison:'famille non décidée par l’IA : à classer à la main'}; return {fam:ia[r.guid],ia:true}; }
+  if(cat==='poteau') return {fam:m==='acier'?'poteau_acier':(m==='bois'?null:'poteau'),raison:m==='bois'?'poteau en bois : pas de module':''};
+  if(cat==='poutre') return {fam:m==='acier'?'poutre_acier':(m==='bois'?null:'poutre'),raison:m==='bois'?'poutre en bois : pas de module':''};
+  if(cat==='dalle') return {fam:r.pred==='BASESLAB'?'dallage':'dalle'};
+  if(cat==='fondation'){
+   if(r.classe.toUpperCase()==='IFCPILE') return {fam:'pieu'};
+   if(r.pred==='PILE_CAP') return {fam:'tete_pieux'};
+   if(r.pred==='FOOTING_BEAM') return {fam:'poutre'};
+   return {fam:'semelle'};
+  }
+  if(cat==='mur'){
+   if(/soutenement|retaining/i.test(nm+' '+r.pred)) return {fam:'mur_soutenement'};
+   if(r.porteur===true||/voile/.test(nm)||(m==='beton'&&r.porteur!==false)) return {fam:'voile'};
+   if(r.porteur===false) return {fam:null,raison:'mur non porteur',cat:'mur'};
+   return {fam:null,ambigu:true,raison:'mur dont le caractère porteur n’est pas indiqué'};
+  }
+  if(cat==='proxy'||cat==='autre'||cat==='assemblage'){ if(KEYS_AMBIG.test(r.nom+' '+r.type+' '+r.objType)) return {fam:null,ambigu:true,raison:'nom à interpréter'}; return {fam:null,raison:'objet sans module'}; }
+  if(cat==='escalier'||cat==='rampe') return {fam:null,raison:'module « Escaliers » non rempli automatiquement'};
+  return {fam:null,raison:'aucun module de dimensionnement'};
+ }
+
+ /* ---------- paramètres par famille ---------- */
+ function paramsPoteauLike(r,s){
+  var circ=s&&s.forme==='circ', rect=s&&s.forme==='rect', pas=s?(s.forme==='autre'?'section ni rectangulaire ni circulaire':''):'contour de l’élément non lu', out=[];
+  out.push(P('forme','Forme de la section','',rect?'rect':(circ?'circ':null),'calcul',pas,{aff:rect?'Rectangulaire':'Circulaire'}));
+  out.push(rect?P('b_cm','Largeur b','cm',cm(s.W),'calcul','petit côté du contour'):(circ?P('b_cm','Largeur b','cm',null,'','',{na:true}):P('b_cm','Largeur b','cm',null,'',pas)));
+  out.push(rect?P('h_cm','Hauteur h','cm',cm(s.L),'calcul','grand côté du contour'):(circ?P('h_cm','Hauteur h','cm',null,'','',{na:true}):P('h_cm','Hauteur h','cm',null,'',pas)));
+  out.push(circ?P('D_cm','Diamètre D','cm',cm(s.L),'calcul','contour circulaire'):(rect?P('D_cm','Diamètre D','cm',null,'','',{na:true}):P('D_cm','Diamètre D','cm',null,'',pas)));
+  return out;
+ }
+ function construire(fam,r,tous){
+  var out=[], s=r.vec&&r.vec.pts?section(r.vec.pts):null, h, q;
+  if(fam==='poteau'){
+   out=paramsPoteauLike(r,s); h=qv(r,'hauteur'); out.push(P('L_m','Hauteur libre L','m',h?rd(h.v,3):null,h?h.o:'',h?'':'hauteur non lue'));
+   out=out.concat(blocBeton(r)); out.push(P('N_kN','Effort normal N','kN',null,'',DESC)); return out;
+  }
+  if(fam==='poutre'){
+   var lg=qv(r,'longueur'), ep=qv(r,'epaisseur'), ha=qv(r,'hauteur');
+   out.push(P('portee_m','Portée','m',lg?rd(lg.v,3):null,lg?lg.o:'',lg?'':'longueur non lue',{wk:'portee_m'}));
+   out.push(P('b_cm','Largeur b','cm',ep?cm(ep.v):null,ep?ep.o:'',ep?'':'largeur non lue'));
+   out.push(P('h_cm','Hauteur h','cm',ha?cm(ha.v):null,ha?ha.o:'',ha?'':'hauteur non lue'));
+   out=out.concat(blocBeton(r)); out.push(P('charges','Charges G et Q','kN/m',null,'',DESC)); return out;
+  }
+  if(fam==='dalle'||fam==='dallage'){
+   var ee=qv(r,'epaisseur'), ok=!!s, lx=ok?rd(s.W,2):null, ly=ok?rd(s.L,2):null, approx=ok&&s.fill<0.85;
+   if(fam==='dalle'){
+    var deux=ok?(s.L/s.W<=2):null;
+    out.push(P('sens','Sens de portée','',ok?(deux?'deux':'un'):null,'calcul','déduit des côtés du contour',{aff:deux?'Deux sens':'Un sens',confirmer:true}));
+    out.push(P('lx_m','Portée lx','m',lx,'calcul',ok?(approx?'contour non rectangulaire : portée approchée':'côté le plus court du contour de la dalle entière'):'contour non lu',{confirmer:ok}));
+    out.push(deux===false?P('ly_m','Portée ly','m',null,'','',{na:true}):P('ly_m','Portée ly','m',ly,'calcul',ok?'côté le plus long du contour de la dalle entière':'contour non lu',{confirmer:ok}));
+    out.push(P('h_cm','Épaisseur h','cm',ee?cm(ee.v):null,ee?ee.o:'',ee?'':'épaisseur non lue'));
+    out=out.concat(blocBeton(r)); out.push(P('G_kNm2','Charge permanente G','kN/m²',null,'','à saisir (finitions, cloisons)')); out.push(P('Q_kNm2','Charge d’exploitation Q','kN/m²',null,'','à saisir (usage des locaux)')); return out;
+   }
+   out.push(P('L_m','Longueur L','m',ly,'calcul',ok?'':'contour non lu',{confirmer:ok})); out.push(P('B_m','Largeur B','m',lx,'calcul',ok?'':'contour non lu',{confirmer:ok}));
+   out.push(P('h_cm','Épaisseur h','cm',ee?cm(ee.v):null,ee?ee.o:'',ee?'':'épaisseur non lue'));
+   out=out.concat(blocBeton(r)); out.push(P('ks_MPam','Module de réaction du sol ks','MN/m³',null,'','étude géotechnique')); out.push(P('qsol_kPa','Contrainte admissible du sol','kPa',null,'','étude géotechnique')); return out;
+  }
+  if(fam==='semelle'){
+   var fil=r.pred==='STRIP_FOOTING'?true:(r.pred==='PAD_FOOTING'?false:(s?s.L/s.W>=4:null)), conf=r.pred!=='STRIP_FOOTING'&&r.pred!=='PAD_FOOTING';
+   out.push(P('sens','Type de semelle','',fil==null?null:(fil?'filante':'isolee'),'fichier',fil==null?'contour non lu':(conf?'déduit de la forme du contour':'type du fichier'),{aff:fil?'Filante':'Isolée',confirmer:conf&&fil!=null}));
+   if(fil===true){ out.push(P('a_cm','Côté a du poteau','cm',null,'','',{na:true})); out.push(P('b_cm','Largeur du mur b','cm',null,'','largeur du mur supporté non déduite')); }
+   else { var co=colonneSous(r,tous), cs=co.s;
+    out.push(P('a_cm','Côté a du poteau','cm',cs?cm(cs.L):null,'calcul',cs?'poteau « '+co.r.nom+' » au-dessus de la semelle':co.err,{confirmer:!!cs}));
+    out.push(P('b_cm','Côté b du poteau','cm',cs?cm(cs.forme==='circ'?cs.L:cs.W):null,'calcul',cs?'poteau « '+co.r.nom+' » au-dessus de la semelle':co.err,{confirmer:!!cs})); }
+   out=out.concat(blocBeton(r,false)); out.push(P('qsol_MPa','Contrainte admissible du sol','MPa',null,'','étude géotechnique')); out.push(P('G_kN','Charge permanente G','kN',null,'',DESC)); out.push(P('Q_kN','Charge d’exploitation Q','kN',null,'',DESC)); return out;
+  }
+  if(fam==='tete_pieux'){
+   var pl=pieuxSous(r,tous), n=pl?pl.length:0, cfg={1:'simple',2:'double',3:'triple',4:'quadruple'}[n]||null, lib={simple:'1 pieu',double:'2 pieux',triple:'3 pieux',quadruple:'4 pieux'};
+   out.push(P('config','Nombre de pieux','',cfg,'calcul',cfg?n+' pieu(x) sous la semelle de tête':(pl?(n?n+' pieux : le module traite 1 à 4':'aucun pieu sous la semelle de tête'):'contour non lu'),{aff:cfg?lib[cfg]:'',confirmer:!!cfg}));
+   var co2=colonneSous(r,tous), c2=co2.s;
+   out.push(P('a_cm','Côté a du poteau','cm',c2?cm(c2.L):null,'calcul',c2?'poteau « '+co2.r.nom+' »':co2.err,{confirmer:!!c2}));
+   out.push(P('b_cm','Côté b du poteau','cm',c2?cm(c2.forme==='circ'?c2.L:c2.W):null,'calcul',c2?'poteau « '+co2.r.nom+' »':co2.err,{confirmer:!!c2}));
+   var dj=null; if(pl&&pl.length&&pl.every(function(x){ return x.s&&x.s.forme==='circ'; })){ var d0=cm(pl[0].s.L); if(pl.every(function(x){ return Math.abs(cm(x.s.L)-d0)<=1; })) dj=d0; }
+   out.push(P('F_cm','Diamètre des pieux F','cm',dj,'calcul',dj==null?'pieux non lus ou de diamètres différents':'diamètre lu sur les pieux',{confirmer:dj!=null}));
+   out=out.concat(blocBeton(r,false)); out.push(P('G_kN','Charge permanente G','kN',null,'',DESC)); out.push(P('Q_kN','Charge d’exploitation Q','kN',null,'',DESC)); return out;
+  }
+  if(fam==='pieu'){
+   var circ2=s&&s.forme==='circ', lp=qv(r,'hauteur');
+   out.push(P('B','Diamètre B','m',circ2?rd(s.L,3):null,'calcul',circ2?'contour circulaire':(s?'section non circulaire : non prise en charge':'contour non lu')));
+   out.push(P('L','Longueur L','m',lp?rd(lp.v,3):null,lp?lp.o:'',lp?'':'longueur non lue'));
+   out.push(P('typePieu','Type de pieu','',null,'','mode d’exécution non indiqué')); out.push(P('couches','Couches de sol','',null,'','étude géotechnique')); out.push(P('charges','Charges','kN',null,'',DESC)); return out;
+  }
+  if(fam==='voile'){
+   var ev=qv(r,'epaisseur'), lv=qv(r,'longueur'), hv=qv(r,'hauteur');
+   out.push(P('e_cm','Épaisseur e','cm',ev?cm(ev.v):null,ev?ev.o:'',ev?'':'épaisseur non lue')); out.push(P('Lv_m','Longueur Lv','m',lv?rd(lv.v,3):null,lv?lv.o:'',lv?'':'longueur non lue')); out.push(P('Hv_m','Hauteur Hv','m',hv?rd(hv.v,3):null,hv?hv.o:'',hv?'':'hauteur non lue'));
+   out=out.concat(blocBeton(r)); out.push(P('Nml_kN','Effort normal N','kN',null,'',DESC)); return out;
+  }
+  if(fam==='mur_soutenement'){
+   var em=qv(r,'epaisseur'), hm=qv(r,'hauteur');
+   out.push(P('H_m','Hauteur H','m',hm?rd(hm.v,3):null,hm?hm.o:'',hm?'':'hauteur non lue')); out.push(P('ep_cm','Épaisseur du voile','cm',em?cm(em.v):null,em?em.o:'',em?'':'épaisseur non lue'));
+   out.push(P('hs_cm','Épaisseur de la semelle','cm',null,'','semelle non lue dans la maquette')); out.push(P('aPatin_cm','Largeur du patin','cm',null,'','semelle non lue dans la maquette')); out.push(P('eTalon_cm','Largeur du talon','cm',null,'','semelle non lue dans la maquette'));
+   out.push(P('gamma1_kNm3','Poids volumique du remblai','kN/m³',null,'','étude géotechnique')); out.push(P('phi1_deg','Angle de frottement du remblai','°',null,'','étude géotechnique')); out.push(P('qELS_kPa','Contrainte admissible du sol','kPa',null,'','étude géotechnique'));
+   return out.concat(blocBeton(r));
+  }
+  if(fam==='poteau_acier'||fam==='poutre_acier'){
+   var pf=chercherProfil(r), nu=chercherNuance(r), col=fam==='poteau_acier', lo=qv(r,col?'hauteur':'longueur');
+   out.push(P('profil','Profil','',pf?pf.v:null,'fichier',pf?pf.n:'profil non indiqué',{ecrire:false})); out.push(P('nuance','Nuance d’acier','',nu?nu.v:null,'fichier',nu?nu.n:'nuance non indiquée',{ecrire:false}));
+   out.push(P('L_m',col?'Hauteur L':'Portée L','m',lo?rd(lo.v,3):null,lo?lo.o:'',lo?'':'longueur non lue',{ecrire:false})); out.push(P('charges','Charges','kN',null,'',DESC)); return out;
+  }
+  return out;
+ }
+
+ /* ---------- analyse ---------- */
+ /* opts : niveaux (liste des niveaux du périmètre, facultatif), ia ({guid: famille}) */
+ function analyser(S,M,opts){
+  opts=opts||{}; S=S||{}; var tous=elementsDe(S,M), keepN=opts.niveaux?opts.niveaux.reduce(function(a,n){ a[n]=1; return a; },{}):null;
+  var rows=[], sans={}, ambigus=[], nivs=arr(S.niveaux);
+  tous.forEach(function(r){
+   if(keepN&&r.niveau&&!keepN[r.niveau]) return;
+   var f=famille(r,opts.ia);
+   if(!f.fam){
+    if(f.ambigu) ambigus.push(r);
+    var cle=f.ambigu?'À interpréter':(r.cat==='mur'?'Murs non porteurs':(CAT_LIB[r.cat]||'Autres éléments')); var g=sans[cle]||(sans[cle]={lib:cle,n:0,raison:f.raison||'aucun module de dimensionnement',ambigu:!!f.ambigu}); g.n++; return;
+   }
+   var fm=FAM[f.fam]; if(!fm) return; var mod=MODS[fm[0]], params=construire(f.fam,r,tous), manq=params.filter(function(p){ return p.etat==='manquant'; }).length;
+   rows.push({id:r.id,guid:r.guid,nom:r.ouvrage,niveau:r.niveau,fam:f.fam,famLib:fm[1],mod:fm[0],modNom:mod.nom,ia:!!f.ia,lecture:!!mod.lecture,params:params,nManq:manq});
+  });
+  rows.sort(function(a,b){ if(a.mod!==b.mod) return a.mod<b.mod?-1:1; var ia=nivs.indexOf(a.niveau), ib=nivs.indexOf(b.niveau); if(ia!==ib) return ia-ib; return a.nom<b.nom?-1:(a.nom>b.nom?1:0); });
+  var nM=rows.reduce(function(s,x){ return s+x.nManq; },0);
+  return {ouvrages:rows,sans:Object.keys(sans).map(function(k){ return sans[k]; }),nOuvrages:rows.length,nManquantes:nM,propsLues:!!M,ambigus:ambigus.map(function(r){ return {guid:r.guid,nom:r.nom,classe:r.classe,type:r.type,materiau:(r.materiau&&r.materiau.nom)||'',niveau:r.niveau}; }),nElements:tous.length};
+ }
+
+ /* ---------- IA : interprétation des éléments ambigus (la réponse ne peut contenir qu'une famille) ---------- */
+ function demandeIA(res){
+  var L=res.ambigus.slice(0,40), refs={}; var txt='Classe chaque élément de maquette ci-dessous dans UNE famille. Réponds par UNE ligne par élément, au format « référence | famille », sans autre texte. Familles permises : '+FAM_IA.join(', ')+'. Réponds « aucune » si le nom, le type et le matériau ne permettent pas de décider. N’invente aucune dimension ni aucune valeur.\n';
+  L.forEach(function(e,i){ var ref='E'+(i+1); refs[ref]=e.guid; txt+=ref+' | nom : '+String(e.nom).slice(0,60)+' | classe : '+e.classe+(e.type?' | type : '+String(e.type).slice(0,40):'')+(e.materiau?' | matériau : '+String(e.materiau).slice(0,40):'')+'\n'; });
+  return {texte:txt.slice(0,3900),refs:refs,n:L.length};
+ }
+ function lireReponseIA(refs,data){
+  var lignes=[]; if(data){ arr(data.points).forEach(function(p){ lignes.push(String(p)); }); String(data.texte||'').split(/\n+/).forEach(function(p){ lignes.push(p); }); }
+  var map={}, n=0; lignes.forEach(function(l){ var m=/^\s*[-*]?\s*(E\d{1,3})\s*[|:;]\s*([A-Za-zéèêÉ_ ]+?)\s*[.]?\s*$/.exec(l); if(!m||!refs[m[1]]) return; var f=nk(m[2]).replace(/ /g,'_'); if(f==='tete_de_pieux') f='tete_pieux'; if(f==='mur_de_soutenement') f='mur_soutenement'; if(FAM_IA.indexOf(f)<0) return; map[refs[m[1]]]=f; n++; });
+  return {map:map,n:n};
+ }
+
+ /* ---------- affichage et export ---------- */
+ function cellule(p){
+  if(p.etat==='manquant') return MANQ; if(p.etat==='na') return NA;
+  var v=p.aff||(num(p.v)?fr(p.v,3):p.v); return v+(p.u?' '+p.u:'')+(p.etat==='confirmer'?' (à confirmer)':'');
+ }
+ function csv(res){
+  var q=function(v){ return '"'+String(v==null?'':v).replace(/"/g,'""')+'"'; }, cols=[], idx={};
+  res.ouvrages.forEach(function(o){ o.params.forEach(function(p){ var k=o.mod+'|'+p.k; if(idx[k]==null){ idx[k]=cols.length; cols.push({mod:o.mod,k:p.k,lib:MODS[o.mod].nom+' : '+p.lib+(p.u?' ('+p.u+')':'')}); } }); });
+  var L=[['Ouvrage','Niveau','Module de dimensionnement'].concat(cols.map(function(c){ return c.lib; }))];
+  res.ouvrages.forEach(function(o){ var row=[o.nom,o.niveau,o.modNom+(o.ia?' (famille proposée par l’IA)':'')]; cols.forEach(function(c){ var p=o.mod===c.mod?o.params.filter(function(x){ return x.k===c.k; })[0]:null; row.push(p?cellule(p):''); }); L.push(row); });
+  L.push([]); L.push([res.nOuvrages+' ouvrages, '+res.nManquantes+' données manquantes']);
+  return '﻿'+L.map(function(r){ return r.map(q).join(';'); }).join('\r\n');
+ }
+
+ /* ---------- enregistrement après Valider : accès aux données des modules déjà en place (DIM_DATA), rien d'autre ---------- */
+ /* H : {DIM_DATA, tasks, typesStructure, persist} ; renvoie un bilan */
+ function appliquer(res,H){
+  var bilan={maj:0,params:0,ignores:[],lecture:0,types:0}, tasks=arr(H.tasks), ts=arr(H.typesStructure);
+  res.ouvrages.forEach(function(o){
+   var t=tasks.filter(function(x){ return x&&x.id===o.id; })[0]; if(!t) return;
+   var mod=MODS[o.mod]; if(mod.lecture){ bilan.lecture++; return; }
+   var acc=H.DIM_DATA&&H.DIM_DATA[mod.cle]; if(typeof acc!=='function') { bilan.ignores.push({nom:o.nom,raison:'module indisponible'}); return; }
+   var ecrire=o.params.filter(function(p){ return (p.etat==='ok'||p.etat==='confirmer')&&p.ecrire!==false; }); if(!ecrire.length){ bilan.ignores.push({nom:o.nom,raison:'rien à écrire'}); return; }
+   if(t[mod.cle]&&t[mod.cle].resultats){ bilan.ignores.push({nom:o.nom,raison:'déjà calculé : non modifié'}); return; }
+   var dp=acc(t); if(!dp){ bilan.ignores.push({nom:o.nom,raison:'module indisponible'}); return; }
+   var n=0;
+   ecrire.forEach(function(p){
+    if(p.wk==='portee_m'){ if(!Array.isArray(dp.travees)||dp.travees.length>1) return; dp.travees[0]=Object.assign({},dp.travees[0],{portee_m:p.v}); n++; return; }
+    if(p.k==='charges'||p.k==='couches') return;
+    dp[p.k]=p.v; n++;
+   });
+   if(mod.pieuObjet) t.pieuObjet=mod.pieuObjet;
+   var tsr=ts.filter(function(x){ return x&&x.nom===mod.ts; })[0]; if(tsr&&!t.typeStructureId){ t.typeStructureId=tsr.id; bilan.types++; }
+   bilan.maj++; bilan.params+=n;
+  });
+  try{ if(typeof H.persist==='function') H.persist(); }catch(e){ }
+  return bilan;
+ }
+
+ root.AnalyseMaquette={analyser:analyser,csv:csv,cellule:cellule,appliquer:appliquer,demandeIA:demandeIA,lireReponseIA:lireReponseIA,section:section,MODS:MODS,MANQ:MANQ,NA:NA,esc:esc,fr:fr,FAM_IA:FAM_IA};
+ if(typeof module!=='undefined'&&module.exports) module.exports=root.AnalyseMaquette;
+})(typeof window!=='undefined'?window:globalThis);
+/*ANALYSE-MAQUETTE-END*/
+</script>
 <script id="vueGlobaleJs">
 /* ===================== Vue globale (espace EG) =====================
    Page ajoutée au menu de gauche (espace Entreprise générale seulement). Trois colonnes, six cadres : Entrée / Demandes reçues, Projet / Actions, Sorties / Demandes traitées.
@@ -62775,7 +63097,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
  /* ---------- Actions ---------- */
  var KIND={rapport:'Faire un rapport',suivi:'Faire un suivi',demande:'Faire une demande'};
  var DOMN={S:'Sécurité',P:'Planning',B:'Budget',T:'Technique'}, DOMDOT={S:'s',P:'p',B:'b',T:'t'};
- var TYPES={rapport:['Rapport d’avancement','Rapport de sécurité','Rapport d’inspection','Export Word / Excel / PDF'],suivi:['Suivi d’avancement','Suivi des écarts','Suivi budgétaire'],demande:['Ajouter un ouvrage','Ajouter ou modifier un document','Modifier le planning','Autre demande']};
+ var TYPES={rapport:['Rapport d’avancement','Rapport de sécurité','Rapport d’inspection','Export Word / Excel / PDF'],suivi:['Suivi d’avancement','Suivi des écarts','Suivi budgétaire'],demande:['Ajouter un ouvrage','Ajouter ou modifier un document','Modifier le planning','Analyser la maquette (IFC)','Autre demande']};
  function recs(){ return arr(ST().demandesRecues).filter(function(r){ return r&&r.id; }); }
  function trt(){ return arr(lsGet(KEY_TRT,[])); }
  function phUp(){ var ph=$('#vgDesc'); if(ph) ph.placeholder=(U.kind==='rapport'&&U.typ==='Rapport d’inspection')?T('Inspection : constats par zone ou élément, gravité, actions à mener. Joignez les photos. Entrée pour envoyer.'):T('Entrée pour envoyer, Maj+Entrée pour un saut de ligne.'); }
@@ -62784,7 +63106,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
   $$('#vgDom .vgOpt').forEach(function(b){ b.setAttribute('aria-pressed',U.doms.indexOf(b.dataset.d)>=0); });
   $('#vgActLbl').textContent=T(KIND[U.kind]);
   var c=tmpUI.cur; $('#vgCur').innerHTML=c?'<div class="vgCurB"><span><b>'+esc(T('Demande en cours de traitement'))+'</b> · '+esc(c.t||'')+(c.de?' · '+esc(c.de):'')+'</span><button type="button" class="vgBtn" data-act="cancel-cur">'+esc(T('Fermer'))+'</button></div>':'';
-  $('#vgLaunch').textContent=c?T('Envoyer la réponse')+' ↵':T('Envoyer')+' ↵';
+  $('#vgLaunch').textContent=c?T('Envoyer la réponse')+' ↵':((U.kind==='demande'&&$('#vgTyp').value===ANA_TYP)?T('Analyser')+' ↵':T('Envoyer')+' ↵');
   var EO={S:'sec',P:'pla',T:'tec',B:'bud'}, opts='<option value="">'+esc(T('Choisir une entrée…'))+'</option>'+(maqInfo().has?'<option value="Maquette">'+esc(T('Maquette'))+'</option>':'');
   U.doms.forEach(function(d){ famRows(EO[d]).slice(0,25).forEach(function(r){ opts+='<option>'+esc(r.nom)+'</option>'; }); });
   var cur=U.ent2; $('#vgEnt2').innerHTML=opts; if(cur&&$$('#vgEnt2 option').some(function(o){ return o.value===cur||o.textContent===cur; })) $('#vgEnt2').value=cur; else U.ent2='';
@@ -62930,6 +63252,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
  }
  function exporter(){
   var P=tmpUI.pend;
+  if(anaOn(P)){ if(U.f==='x'){ dlBlob(new Blob([G.AnalyseMaquette.csv(P.ana)],{type:'text/csv;charset=utf-8'}),'analyse-maquette-'+today()+'.csv'); toast(T('Excel')+' : '+T('tableau enregistré (ouvre dans Excel)')); } else toast(T('Bientôt disponible')+' : '+T('choisissez Excel pour exporter ce tableau.')); return; }
   if(!isIa(P)||P.st!=='ok'||!P.rap){ toast(T('Bientôt disponible')+' : '+T('l’export arrive avec l’IA.')); return; }
   var f=U.f;
   if(f==='w'){ dlBlob(new Blob([rapWord(P)],{type:'application/msword'}),rapFileName(P,'doc')); toast(T('Word')+' : '+T('rapport enregistré')); return; }
@@ -63030,10 +63353,11 @@ input[type="date"].ccDf:focus{background-image:none!important}
   var P=tmpUI.pend, rb=$('#vgResBox');
   $$('#vgFmts button').forEach(function(b){ b.setAttribute('aria-pressed',b.dataset.f===U.f); });
   var rap=isIa(P), st=P&&P.st, hist=!!(P&&P.hist), sh=function(id,v){ var e=$(id); if(e) e.hidden=!v; };
-  sh('#vgValid',!!P&&!hist&&(!rap||st==='ok')); sh('#vgRej',!!P&&!hist&&(!rap||st==='ok'||st==='err'||st==='off')); sh('#vgRetry',rap&&!hist&&(st==='err'||st==='off')); sh('#vgCancel',rap&&st==='load'); sh('#vgClose',hist); sh('#vgExp',!rap||st==='ok');
+  sh('#vgValid',!!P&&!hist&&(!rap||st==='ok')); sh('#vgRej',!!P&&!hist&&(!rap||st==='ok'||st==='err'||st==='off')); sh('#vgRetry',rap&&!hist&&(st==='err'||st==='off')); sh('#vgCancel',rap&&st==='load'); sh('#vgClose',hist||anaOn(P)); var bar2=$('#vgBar'); if(bar2) bar2.classList.toggle('ana',anaOn(P)); sh('#vgExp',!rap||st==='ok');
   var l=$('#vgLaunch'); if(l) l.disabled=!!(rap&&st==='load');
   if(!P){ rb.innerHTML='<div class="vgEmpty">'+esc(T('Aucune demande en cours. Décrivez une action dans Actions, puis Envoyer.'))+'</div>'; $('#vgView').innerHTML='<div class="vgHint">'+esc(T('Le résultat apparaîtra ici : maquette, Word, Excel ou PDF.'))+'</div>'; return; }
   var head='<b>'+esc(T('Essai')+' '+P.rev)+' · '+esc(T(KIND[P.kind]))+' · '+esc(P.doms.map(function(d){ return T(DOMN[d]); }).join(' + '))+'</b><span>'+esc(P.typ)+'</span><span>'+esc(P.txt||'—')+'</span>'+(P.files.length?'<span>'+esc(T('Pièces jointes')+' : '+P.files.join(', '))+'</span>':'');
+  if(anaOn(P)){ anaSorties(P,rb,head); return; }
   if(rap){
    var ban='';
    if(st==='load') ban='<div class="vgBanner" role="status" aria-live="polite"><b><i class="vgSpin" aria-hidden="true"></i>'+esc(T(LOAD_K[kOf(P)]))+'</b><span>'+esc(T('Cela peut prendre une minute. Vous pouvez annuler.'))+'</span></div>';
@@ -63055,6 +63379,85 @@ input[type="date"].ccDf:focus{background-image:none!important}
   else if(f==='maq') h='<h3>'+esc(T('Maquette'))+'</h3><div class="vgHint">'+esc(P.scope)+'</div><div class="vgHint">'+esc(T('Aucune modification de la maquette tant que l’IA n’est pas disponible.'))+'</div>';
   else h='<h3>'+esc(FMT[f][1])+'</h3><div class="vgPaper"><h4>'+esc(P.typ)+'</h4><div class="vgHint">'+esc(P.scope)+'</div>'+L.map(function(r){ return '<div><b>'+esc(T(r[0]))+'</b> : '+esc(r[1])+'</div>'; }).join('')+'</div>';
   $('#vgView').innerHTML=h+'<div class="vgHint">'+esc(T('Aperçu du récapitulatif. L’export sera disponible avec l’IA.'))+'</div>';
+ }
+ /* ---------- Analyse de la maquette (type « Analyser la maquette » d'une demande) : tableau des ouvrages dans Sorties ; l'analyse est locale et ne modifie rien ; Valider écrit dans les modules par leurs accès existants ---------- */
+ var ANA_TYP='Analyser la maquette (IFC)';
+ function anaOn(P){ return !!(P&&P.ana); }
+ /* lecture de l'analyse en cours (tests) */
+ G.vgAnaEnCours=function(){ return tmpUI.pend&&tmpUI.pend.ana?tmpUI.pend:null; };
+ function anaPl(n,s,p){ return n+' '+(n>1?p:s); }
+ function anaLancer(txt){
+  var AM=G.AnalyseMaquette, S=ST();
+  if(!maqInfo().has){ tmpUI.done=T('Aucune maquette dans le projet : déposez d’abord un fichier IFC (Entrée, Déposer).'); $('#vgDone').textContent=tmpUI.done; return; }
+  if(!AM){ tmpUI.done=T('L’analyse de la maquette n’est pas disponible.'); $('#vgDone').textContent=tmpUI.done; return; }
+  tmpUI.rev=(tmpUI.rev||0)+1; var niv=U.niv?[U.niv]:(U.bat?nivList():null), res;
+  try{ res=AM.analyser(S,MQ.M||null,{niveaux:niv}); }catch(e){ try{ console.error('analyse',e); }catch(_){ } tmpUI.done=T('L’analyse a échoué : rien n’est modifié.'); $('#vgDone').textContent=tmpUI.done; return; }
+  U.f='x'; saveUI();
+  tmpUI.pend={kind:'demande',doms:['T'],typ:ANA_TYP,txt:txt||'',en:'Maquette',files:[],fobjs:[],scope:scopeName(),lot:U.lot||T('Tous les lots'),rev:tmpUI.rev,cur:tmpUI.cur,curId:tmpUI.cur&&tmpUI.cur.id,st:'ok',ana:res,anaOpen:{},anaNiv:niv,iaMap:{}};
+  tmpUI.done=T('Analyse prête. Validez-la ou modifiez votre demande.'); acts(); sorties();
+  try{ $('#vgResBox').scrollIntoView({block:'nearest'}); }catch(_){ }
+ }
+ function anaCell(p){
+  var tt=p.n?' title="'+esc(p.n)+'"':'';
+  if(p.etat==='manquant') return '<span class="vgMiss"'+tt+'>'+esc(T('Donnée manquante'))+'</span>';
+  if(p.etat==='na') return '<span class="vgNa">'+esc(T('Sans objet'))+'</span>';
+  var v=p.aff||(typeof p.v==='number'?G.AnalyseMaquette.fr(p.v,3):p.v);
+  return '<span'+tt+'>'+esc(v)+(p.u?' <small>'+esc(p.u)+'</small>':'')+(p.etat==='confirmer'?' <small class="vgConf">'+esc(T('à confirmer'))+'</small>':'')+'</span>';
+ }
+ function anaTable(L){
+  var cols=[], seen={}; L.forEach(function(o){ o.params.forEach(function(p){ if(!seen[p.k]){ seen[p.k]=1; cols.push({k:p.k,lib:p.lib,u:p.u}); } }); });
+  var th='<th>'+esc(T('Ouvrage'))+'</th><th>'+esc(T('Niveau'))+'</th><th>'+esc(T('Module'))+'</th>'+cols.map(function(c){ return '<th>'+esc(c.lib)+(c.u?' <small>('+esc(c.u)+')</small>':'')+'</th>'; }).join('');
+  var rows=L.map(function(o){ var by={}; o.params.forEach(function(p){ by[p.k]=p; });
+   return '<tr><td>'+esc(o.nom)+'</td><td>'+esc(o.niveau||'—')+'</td><td>'+esc(T(o.modNom))+(o.ia?' <small class="vgConf">IA</small>':'')+'</td>'+cols.map(function(c){ return '<td>'+(by[c.k]?anaCell(by[c.k]):'')+'</td>'; }).join('')+'</tr>'; }).join('');
+  return '<div class="vgTw"><table class="vgDt vgRt vgAnaT"><thead><tr>'+th+'</tr></thead><tbody>'+rows+'</tbody></table></div>';
+ }
+ function anaFold(P,key,title,n,ko,body){ var open=!!(P.anaOpen&&P.anaOpen[key]); return '<section class="vgFold'+(open?' open':'')+'" data-as="'+esc(key)+'"><button type="button" class="vgFoldH" data-af="'+esc(key)+'" aria-expanded="'+(open?'true':'false')+'"><span class="vgArr'+(ko?' ko':'')+'" aria-hidden="true"></span><b>'+esc(title)+'</b><small>'+esc(n)+'</small></button><div class="vgFoldB"'+(open?'':' hidden')+'>'+body+'</div></section>'; }
+ function anaKeys(P){ var ks=[], seen={}; P.ana.ouvrages.forEach(function(o){ if(!seen[o.mod]){ seen[o.mod]=1; ks.push('m:'+o.mod); } }); if(P.ana.sans.length) ks.push('sans'); return ks; }
+ function anaHtml(P){
+  var R=P.ana, ks=anaKeys(P), mods=[], by={}; R.ouvrages.forEach(function(o){ if(!by[o.mod]){ by[o.mod]=[]; mods.push(o.mod); } by[o.mod].push(o); });
+  var h='<div class="vgAna"><h3>'+esc(T('Ouvrages de la maquette'))+'</h3><p class="vgAnaCnt" role="status"><b>'+esc(anaPl(R.nOuvrages,T('ouvrage'),T('ouvrages')))+'</b>, <span class="'+(R.nManquantes?'vgMiss':'')+'">'+esc(anaPl(R.nManquantes,T('donnée manquante'),T('données manquantes')))+'</span></p>';
+  h+='<div class="vgRow"><button type="button" class="vgBtn" data-aall="1">'+esc(T('Tout déplier'))+'</button><button type="button" class="vgBtn" data-aall="0">'+esc(T('Tout replier'))+'</button>'+((R.ambigus.length&&P.iaSt!=='load')?'<button type="button" class="vgBtn" data-aia="1">'+esc(T('Faire interpréter par l’IA'))+' ('+R.ambigus.length+')</button>':'')+'</div>';
+  if(P.iaSt==='load') h+='<div class="vgBanner" role="status" aria-live="polite"><b><i class="vgSpin" aria-hidden="true"></i>'+esc(T('L’IA classe les éléments ambigus…'))+'</b></div>';
+  if(P.iaMsg) h+='<div class="vgHint" role="status">'+esc(P.iaMsg)+'</div>';
+  if(!R.propsLues) h+='<div class="vgHint">'+esc(T('Propriétés détaillées de la maquette (classes de béton et d’acier, enrobage) : lues seulement quand la maquette est ouverte dans Projet. Sinon elles restent « Donnée manquante ».'))+'</div>';
+  if(R.ambigus.length) h+='<div class="vgHint">'+esc(anaPl(R.ambigus.length,T('élément n’est pas classé : son nom ou son caractère porteur est ambigu.'),T('éléments ne sont pas classés : leur nom ou leur caractère porteur est ambigu.')))+'</div>';
+  if(!R.nOuvrages) h+='<div class="vgEmpty">'+esc(T('Aucun ouvrage dimensionnable dans ce périmètre de la maquette.'))+'</div>';
+  mods.forEach(function(m){ var L=by[m], nm=L.reduce(function(s,o){ return s+o.nManq; },0), M=G.AnalyseMaquette.MODS[m]; h+=anaFold(P,'m:'+m,T(M.nom)+(M.lecture?' ('+T('lecture seule')+')':''),anaPl(L.length,T('ouvrage'),T('ouvrages'))+' · '+anaPl(nm,T('donnée manquante'),T('données manquantes')),nm>0,anaTable(L)); });
+  if(R.sans.length){ var tot=R.sans.reduce(function(s,x){ return s+x.n; },0);
+   h+=anaFold(P,'sans',T('Éléments sans module de dimensionnement'),anaPl(tot,T('élément'),T('éléments')),false,'<div class="vgTw"><table class="vgDt vgRt vgAnaT"><thead><tr><th>'+esc(T('Famille'))+'</th><th>'+esc(T('Nombre'))+'</th><th>'+esc(T('Pourquoi'))+'</th></tr></thead><tbody>'+R.sans.map(function(x){ return '<tr><td>'+esc(T(x.lib))+'</td><td>'+x.n+'</td><td>'+esc(T(x.raison))+'</td></tr>'; }).join('')+'</tbody></table></div>'); }
+  h+='<div class="vgHint">'+esc(T('Rien n’est modifié avant « Valider ». Valider écrit les valeurs lues dans les fiches des modules ; une donnée manquante n’est pas écrite : le module garde sa valeur de départ, à compléter avant tout calcul.'))+'</div></div>';
+  return h;
+ }
+ function anaSorties(P,rb,head){
+  rb.innerHTML='<div class="vgRes"><div class="vgBanner" role="status"><b>'+esc(T('Analyse de la maquette'))+'</b><span>'+esc(T('Lue dans le fichier : rien n’est inventé. Le projet n’est modifié qu’à la validation.'))+'</span></div>'+head+'</div>';
+  $('#vgView').innerHTML=anaHtml(P);
+ }
+ function anaFoldTog(k){ var P=tmpUI.pend; if(!anaOn(P)) return; P.anaOpen=P.anaOpen||{}; P.anaOpen[k]=!P.anaOpen[k]; var s=$('#vgView [data-as="'+k+'"]'); if(!s) return; s.classList.toggle('open',!!P.anaOpen[k]); var h=$('.vgFoldH',s); if(h) h.setAttribute('aria-expanded',P.anaOpen[k]?'true':'false'); var b=$('.vgFoldB',s); if(b) b.hidden=!P.anaOpen[k]; }
+ function anaFoldAll(open){ var P=tmpUI.pend; if(!anaOn(P)) return; P.anaOpen=P.anaOpen||{}; anaKeys(P).forEach(function(k){ P.anaOpen[k]=open; }); sorties(); }
+ /* l'IA ne range que les éléments ambigus dans une famille ; les valeurs sont ensuite lues dans la maquette comme pour les autres */
+ function anaIA(){
+  var P=tmpUI.pend, AM=G.AnalyseMaquette; if(!anaOn(P)||P.iaSt==='load') return; var d=AM.demandeIA(P.ana); if(!d.n) return;
+  if(typeof G.dimIaCall!=='function'||typeof SUPABASE_URL==='undefined'){ P.iaMsg=T('L’IA n’est pas disponible pour l’instant. Les valeurs lues restent valables : seuls les éléments ambigus ne sont pas classés.'); sorties(); return; }
+  var tok=++SEQ; P.iaTok=tok; P.iaSt='load'; P.iaMsg=''; sorties();
+  var live=function(){ return tmpUI.pend===P&&P.iaTok===tok; }, tmr=null;
+  var fin=function(m){ if(!live()) return; clearTimeout(tmr); P.iaTok=0; P.iaSt=''; P.iaMsg=m||''; sorties(); };
+  tmr=setTimeout(function(){ fin(T('Le délai est dépassé : l’IA n’a pas répondu. Vous pouvez réessayer.')); },iaDelai());
+  var body={mode:'action',action:'rapport',message:'Classer des éléments de maquette',type:'Interprétation des éléments de la maquette',domaines:['Technique'],perimetre:{batiment:U.bat||batNames()[0]||'',niveau:U.niv||'Tous les niveaux',lot:U.lot||'Tous les lots'},description:d.texte,entree:'Maquette',pieces:[],demande_recue:null,photos:[]};
+  Promise.resolve().then(function(){ return G.dimIaCall(body); }).then(function(x){
+   if(!live()) return; var r=x&&x.resp, j=x&&x.j;
+   if(r&&r.ok&&j&&j.data){ var lu=AM.lireReponseIA(d.refs,j.data); if(lu.n){ P.iaMap=Object.assign(P.iaMap||{},lu.map); var op=P.anaOpen; P.ana=AM.analyser(ST(),MQ.M||null,{niveaux:P.anaNiv,ia:P.iaMap}); P.anaOpen=op; fin(T('L’IA a classé')+' '+lu.n+' '+(lu.n>1?T('éléments'):T('élément'))+'. '+T('Les valeurs restent lues dans la maquette ; la famille proposée par l’IA est marquée « IA ».')); } else fin(T('L’IA n’a classé aucun élément : ils restent sans module.')); return; }
+   if(j&&j.polite){ fin(j.polite); return; }
+   fin(T('L’IA n’a pas pu répondre')+(r&&r.status?' ('+r.status+')':'')+'. '+T('Vous pouvez réessayer.'));
+  }).catch(function(){ fin(T('Pas de réponse de l’IA : vérifiez la connexion, puis réessayez.')); });
+ }
+ function validerAna(P){
+  var S=ST(), b;
+  try{ b=G.AnalyseMaquette.appliquer(P.ana,{DIM_DATA:G.DIM_DATA,tasks:S.tasks,typesStructure:(typeof G.L_typesStructure==='function'?G.L_typesStructure():S.typesStructure),persist:G.persist}); }catch(e){ try{ console.error('analyse-valider',e); }catch(_){ } return T('L’enregistrement a échoué : rien n’a été modifié.'); }
+  try{ if(typeof G.renderAll==='function') G.renderAll(); }catch(_){ }
+  var m=T('Validée')+' : '+anaPl(b.maj,T('ouvrage enregistré'),T('ouvrages enregistrés'))+' '+T('dans leurs modules')+' ('+anaPl(b.params,T('valeur'),T('valeurs'))+').';
+  if(b.ignores.length) m+=' '+anaPl(b.ignores.length,T('ouvrage non modifié'),T('ouvrages non modifiés'))+'.';
+  if(b.lecture) m+=' '+anaPl(b.lecture,T('ouvrage en acier'),T('ouvrages en acier'))+' '+T('en lecture seule : à saisir dans le module.');
+  return m+' '+T('Les données manquantes restent à compléter dans chaque module.');
  }
  function all(){ try{ head(); left(); center(); acts(); reqs(); sorties(); wfShow(); }catch(e){ try{ console.error('vueglobale',e); }catch(_){ } } }
 
@@ -63099,6 +63502,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
  function launch(){
   var txt=$('#vgDesc').value.trim(), en=$('#vgEnt2').value;
   if(tmpUI.pend&&tmpUI.pend.st==='load') return;
+  if(U.kind==='demande'&&$('#vgTyp').value===ANA_TYP){ anaLancer(txt); return; }
   if(!txt&&!tmpUI.files.length&&!en){ tmpUI.done=T('Décrivez l’action, joignez un fichier ou choisissez une entrée.'); $('#vgDone').textContent=tmpUI.done; return; }
   tmpUI.rev=(tmpUI.rev||0)+1;
   var P=tmpUI.pend={kind:U.kind,doms:U.doms.slice(),typ:$('#vgTyp').value,txt:txt,en:en,files:tmpUI.files.slice(),fobjs:tmpUI.fobjs.slice(),scope:scopeName(),lot:U.lot||T('Tous les lots'),rev:tmpUI.rev,cur:tmpUI.cur,curId:tmpUI.cur&&tmpUI.cur.id};
@@ -63108,12 +63512,13 @@ input[type="date"].ccDf:focus{background-image:none!important}
  }
  function valider(){
   var P=tmpUI.pend; if(!P||P.hist||(isIa(P)&&P.st!=='ok')) return;
+  var anaMsg=anaOn(P)?validerAna(P):'';
   var short=(P.txt||P.typ||'Demande'); if(short.length>70) short=short.slice(0,67)+'…';
   var rep=T(KIND[P.kind]).replace(/^Faire (un|une) /,'')+' · '+P.doms.map(function(d){ return T(DOMN[d]).toLowerCase(); }).join(' + ');
   var L=trt(); L.unshift({t:P.cur&&P.cur.t?P.cur.t:short,de:P.cur&&P.cur.de?P.cur.de:'',rep:rep,date:today(),kind:P.kind,doms:P.doms,typ:P.typ,txt:P.txt,files:P.files,scope:P.scope,lot:P.lot,rev:P.rev,rap:isIa(P)&&P.rap?P.rap:undefined});
   L.forEach(function(x,i){ if(i>=30&&x.rap) delete x.rap; });
   lsSet(KEY_TRT,L.slice(0,200));
-  tmpUI.pend=null; tmpUI.rev=0; tmpUI.cur=null; tmpUI.sel=null; tmpUI.files=[]; tmpUI.fobjs=[]; $('#vgDesc').value=''; lsSet(KEY_DRAFT,''); tmpUI.done=T('Validée : la demande est classée dans « Demandes traitées » sur cet appareil. Le projet n’a pas été modifié.');
+  tmpUI.pend=null; tmpUI.rev=0; tmpUI.cur=null; tmpUI.sel=null; tmpUI.files=[]; tmpUI.fobjs=[]; $('#vgDesc').value=''; lsSet(KEY_DRAFT,''); tmpUI.done=anaMsg||T('Validée : la demande est classée dans « Demandes traitées » sur cet appareil. Le projet n’a pas été modifié.');
   acts(); reqs(); sorties();
  }
  function modifier(){
@@ -63173,6 +63578,9 @@ input[type="date"].ccDf:focus{background-image:none!important}
   if(t.closest('#vgClip')){ $('#vgFile').click(); return; }
   if((b=t.closest('#vgFiles button'))){ tmpUI.files.splice(+b.dataset.fx,1); tmpUI.fobjs.splice(+b.dataset.fx,1); acts(); return; }
   if(t.closest('#vgLaunch')){ launch(); return; }
+  if((b=t.closest('#vgView [data-af]'))){ anaFoldTog(b.dataset.af); return; }
+  if((b=t.closest('#vgView [data-aall]'))){ anaFoldAll(b.dataset.aall==='1'); return; }
+  if(t.closest('#vgView [data-aia]')){ anaIA(); return; }
   if(t.closest('#vgValid')){ valider(); return; }
   if(t.closest('#vgRej')){ modifier(); return; }
   if((b=t.closest('#vgFmts button'))){ U.f=b.dataset.f; saveUI(); sorties(); return; }
@@ -63302,6 +63710,8 @@ input[type="date"].ccDf:focus{background-image:none!important}
  +'.vgPins{position:absolute;left:8px;right:8px;bottom:8px;display:flex;gap:6px;flex-wrap:wrap;max-height:45%;overflow:auto}.vgPin{display:flex;gap:6px;align-items:center;background:var(--vg-bg);border:1px solid var(--vg-line);border-radius:10px;padding:4px 8px;font-size:13px}.vgPin small{display:block;color:var(--vg-mut)}'
  +'.vgMini{position:relative;border:1px solid var(--vg-line);border-radius:10px;background:var(--vg-sky);overflow:hidden;margin-bottom:8px;min-height:120px}.vgMini svg{width:100%;height:auto;display:block;pointer-events:none}.vgMiniE{padding:36px 12px;text-align:center;color:var(--vg-mut);font-size:13px}.vgPinD{position:absolute;transform:translate(-50%,-50%);box-shadow:0 0 0 2px var(--vg-bg)}'
  +'.vgBar2{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;flex:0 0 auto;padding-top:6px}.vgBar2 .vgGo{flex:1 1 90px;max-width:150px}'
+ +'.vgBar2.ana{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));justify-content:stretch}.vgBar2.ana .vgGo{max-width:none;flex:none;min-width:0;padding:0 6px}.vgBar2.ana #vgValid{order:1}.vgBar2.ana #vgRej{order:2}.vgBar2.ana #vgClose{order:3}.vgBar2.ana #vgExp{order:4;grid-column:3}'
+ +'.vgAna{display:grid;gap:8px}.vgAna h3{margin:0}.vgAnaCnt{margin:0;font-size:15px}.vgMiss{color:var(--vg-red);font-weight:700}.vgNa{color:var(--vg-mut)}.vgAnaT th small,.vgAnaT td small{color:var(--vg-mut);font-weight:400}.vgAnaT .vgConf{color:var(--vg-acc);font-weight:600}.vgDt.vgAnaT td{white-space:nowrap;max-width:none;height:auto;min-height:44px;padding:10px 8px;vertical-align:middle}.vgDt.vgAnaT th{white-space:nowrap}.vgAnaT tbody tr{cursor:default}.vgAnaT tbody tr:hover{background:transparent}'
  +'.vgRq{display:grid;gap:6px;overflow:auto;min-height:0}.vg .vgIt{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;border:1px solid var(--vg-line);border-radius:10px;padding:6px 10px;width:100%;min-height:52px}.vg .vgIt[aria-pressed=true]{border-color:var(--vg-acc);background:var(--vg-soft)}.vgIt small{display:block;color:var(--vg-mut);font-size:12.5px;font-weight:400}.vgItS{cursor:default}.vgDn{color:var(--vg-ok);font-size:13px;font-weight:600}'
  +'.vgPop{position:fixed;z-index:100002;min-width:210px;max-width:320px;max-height:70vh;overflow:auto;background:var(--vg-bg);border:1px solid var(--vg-line);border-radius:12px;box-shadow:var(--vg-pop);padding:6px;display:grid;gap:2px;color:var(--vg-ink)}'
  +'.vgPop button{width:100%}.vgPop button[aria-checked=true]{background:var(--vg-soft);font-weight:600}.vgPopT{padding:6px 12px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--vg-mut);font-weight:600}.vgPop .vgPopX{color:var(--vg-mut);border-top:1px solid var(--vg-line);border-radius:0 0 8px 8px;text-align:center}'
