@@ -67,7 +67,7 @@ const MIME = { '.js': 'application/javascript', '.wasm': 'application/wasm', '.h
   ok(await p.evaluate(() => [...document.querySelectorAll('.ifcDlg .ifcBtns')].every(r => r.children.length <= 3)), 'au plus 3 boutons par ligne');
   await p.click('.ifcDlg [data-d="methode"]'); await p.fill('#ifcMeth', 'les dalles vont dans plafonds'); await p.click('.ifcDlg [data-d="interpreter"]'); ok(/choix compris/.test(await p.textContent('.ifcDlg')), 'méthode décrite : transformée en choix');
   await p.click('.ifcDlg [data-d="modifie"]'); ok(await p.evaluate(() => document.querySelector('.ifcDlg select[data-r="dalle"]').value) === 'ft-base-plafonds', 'choix repris dans « Je modifie »');
-  await p.selectOption('.ifcDlg select[data-r="dalle"]', 'ft-base-sols'); await p.click('.ifcDlg [data-d="accepte"]');
+  await p.selectOption('.ifcDlg select[data-r="dalle"]', 'ft-base-sols');
   await p.click('.ifcDlg [data-d="fl"]'); ok(/Tolérance/.test(await p.textContent('.ifcDlg')), 'Paramètres avancés dépliables');
   await p.click('.ifcDlg [data-d="importer"]'); await p.waitForSelector('text=Import terminé', { timeout: 20000 });
   let e = await etat(p); ok(e.t === 18 && e.z === 4 + 2 - 2 + 0 || e.z >= 4, 'ouvrages et pièces importés ' + JSON.stringify(e)); ok(e.tv === 0, 'rien n’est validé automatiquement'); ok(await p.evaluate(() => state.ged.find(g => g.type === 'Maquette IFC').corps) === 'Maquette numérique' && e.pl === 0 && await p.evaluate(() => state.plans.filter(x => x.ifcImport).length) === 0 && e.ged === 1 && e.imp === 1, 'aucun plan créé dans l’espace Plan ; ligne GED et import enregistrés');
