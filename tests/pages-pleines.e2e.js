@@ -10,7 +10,7 @@ const PREP=()=>{ const GO=(state.metiers||[]).find(m=>/gros/i.test(m.nom))||{id:
  state.documents=[{id:'D-1',nom:'Note',docType:'Note de calcul',niveau:'R+0',etat:'emis',indice:'0'}]; try{ persist(); renderAll(); }catch(e){} };
 const INFO=()=>{ const de=document.documentElement; const vis=[...document.querySelectorAll('.wrap>.page')].filter(e=>getComputedStyle(e).display!=='none'&&e.getBoundingClientRect().height>0).map(e=>e.id);
  const t=document.querySelector('nav.tab-menu button.tab.active'); const el=document.elementFromPoint(innerWidth/2,innerHeight/2+40);
- return {docH:de.scrollHeight,vh:innerHeight,vis,menu:t&&t.dataset.page,inPj:!!(el&&el.closest('#pjDb')),inPlan:!!(el&&el.closest('#page-plans')),inFd:!!(el&&el.closest('#fdPage')),inDash:!!(el&&el.closest('#page-dashboard')),sy:window.scrollY,ovl:getComputedStyle(document.body).overflow}; };
+ return {docH:de.scrollHeight,vh:innerHeight,vis,menu:t&&t.dataset.page,inPj:!!(el&&el.closest('#pjDb')),inPlan:!!(el&&el.closest('#page-plans')),inFd:!!(el&&el.closest('#fdPage')),inDash:!!(el&&el.closest('#page-vueglobale')),sy:window.scrollY,ovl:getComputedStyle(document.body).overflow}; };
 (async()=>{
  const b=await chromium.launch({args:['--no-sandbox','--allow-file-access-from-files']});
  for(const W of [390,820,1180]){
@@ -21,8 +21,8 @@ const INFO=()=>{ const de=document.documentElement; const vis=[...document.query
   const shot=async nom=>{ if(SHOT) await p.screenshot({path:path.join(SHOT,nom+'-'+W+'.png')}); };
   const pleine=async(nom,sel)=>{ const i=await info(); ok(i.docH<=i.vh+1,W+' '+nom+' : hauteur du document = hauteur de la page ('+i.docH+' / '+i.vh+')'); ok(!i.vis.some(x=>x!=='page-plans'),W+' '+nom+' : plus aucune page d\'origine visible : '+i.vis); ok(i[sel],W+' '+nom+' : le centre de l\'écran appartient à la page ouverte'); ok(!i.inDash,W+' '+nom+' : le Dashboard n\'est pas sous le doigt'); ok(i.menu===(sel==='inPlan'?'plans':'bibliotheque'),W+' '+nom+' : menu surligné sur '+(sel==='inPlan'?'Plan':'Bibliothèque du projet')+' ('+i.menu+')'); ok(await wheel()===0,W+' '+nom+' : la molette ne fait pas défiler le fond'); };
   /* Dashboard de départ : long, défilable */
-  await p.evaluate(()=>showPage('dashboard')); await sleep(300); let i0=await info(); ok(i0.docH>i0.vh+100,W+' : le Dashboard est bien long ('+i0.docH+')'); ok(i0.menu==='dashboard',W+' : Dashboard surligné');
-  await p.evaluate(()=>scrollTo(0,300)); await sleep(100);
+  await p.evaluate(()=>showPage('dashboard')); await sleep(300); let i0=await info(); ok(i0.docH>i0.vh+100,W+' : le Dashboard est bien long ('+i0.docH+')'); ok(i0.menu==='vueglobale',W+' : Vue globale surlignée');
+  await p.evaluate(()=>scrollTo(0,300)); await sleep(100); const sy0=await p.evaluate(()=>scrollY);
   /* Ouvrages */
   await p.evaluate(()=>{ window.pjOpenOuvragesStructure('Gros œuvre / Structure','Alpha'); }); await sleep(600); await shot('ouvrages');
   ok(await p.evaluate(()=>(document.querySelector('#pjDb h1')||{}).textContent)==='Ouvrages du projet',W+' : page Ouvrages du projet'); await pleine('Ouvrages','inPj');
@@ -42,11 +42,11 @@ const INFO=()=>{ const de=document.documentElement; const vis=[...document.query
   { const i=await info(); ok(i.docH<=i.vh+1,W+' Plan : hauteur = page'); ok(i.inPlan&&!i.inPj,W+' Plan : le centre appartient au Plan'); ok(i.menu==='plans',W+' Plan : menu Plan'); ok(await wheel()===0,W+' Plan : fond immobile'); }
   await p.evaluate(()=>planEspaceFermer()); await sleep(500); await pleine('retour du Plan vers Ouvrages','inPj');
   /* retour au Dashboard par le menu : retrouve le Dashboard, menu Dashboard */
-  await p.evaluate(()=>showPage('dashboard')); await sleep(400); { const i=await info(); ok(i.menu==='dashboard'&&i.vis.includes('page-dashboard')&&i.inDash,W+' retour Dashboard par le menu'); ok(await p.evaluate(()=>!document.getElementById('pjDb').classList.contains('on')),W+' : Ouvrages refermé'); }
+  await p.evaluate(()=>showPage('dashboard')); await sleep(400); { const i=await info(); ok(i.menu==='vueglobale'&&i.vis.includes('page-vueglobale')&&i.inDash,W+' retour Dashboard par le menu'); ok(await p.evaluate(()=>!document.getElementById('pjDb').classList.contains('on')),W+' : Ouvrages refermé'); }
   /* Plan depuis le Dashboard : retour exact (même position de défilement) */
   await p.evaluate(()=>scrollTo(0,300)); await sleep(100); await p.evaluate(()=>planEspaceOuvrir()); await sleep(900);
   { const i=await info(); ok(i.docH<=i.vh+1&&!i.inDash&&i.inPlan&&i.menu==='plans',W+' Plan depuis le Dashboard : page pleine ('+JSON.stringify(i)+')'); }
-  await p.evaluate(()=>planEspaceFermer()); await sleep(500); { const i=await info(); ok(i.menu==='dashboard'&&i.vis.includes('page-dashboard')&&Math.abs(i.sy-300)<=2,W+' retour du Plan : Dashboard au même endroit ('+i.sy+', menu '+i.menu+')'); }
+  await p.evaluate(()=>planEspaceFermer()); await sleep(500); { const i=await info(); ok(i.menu==='vueglobale'&&i.vis.includes('page-vueglobale')&&Math.abs(i.sy-sy0)<=2,W+' retour du Plan : Vue globale au même endroit ('+i.sy+', menu '+i.menu+')'); }
   /* fenêtre (modale) ouverte sur le Dashboard : fond verrouillé */
   await p.evaluate(()=>openModal('<p style="height:30px">x</p>')); await sleep(200); { const i=await info(); ok(i.ovl==='hidden',W+' fenêtre ouverte : fond verrouillé'); ok(await wheel()===0,W+' fenêtre ouverte : la molette ne fait pas défiler le fond'); } await p.evaluate(()=>closeModal()); await sleep(200); ok((await info()).ovl!=='hidden',W+' fenêtre fermée : défilement rendu');
   /* fiche de document plein écran */
