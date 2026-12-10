@@ -72,6 +72,14 @@ const WIDTHS=[[360,800],[390,844],[600,900],[820,1000],[1024,800],[1180,820],[84
  await sel3(p,'vue',1); ok(await p.evaluate(()=>document.getElementById('vgPtBtn').hidden),'Point de vue caché en Plan'); await sel3(p,'vue',2); ok(await p.evaluate(()=>document.getElementById('vgPtBtn').hidden),'Point de vue caché en Coupe'); await sel3(p,'vue',0);
  ok(await p.evaluate(()=>/Façade nord/.test(document.getElementById('vgLbPt').textContent)&&Math.abs(ifcUi._t3().rot[1]-Math.PI)<0.01),'point de vue conservé en revenant en 3D');
  await sel3(p,'pt',0);
+ /* observation (Désordres activé seulement) */
+ ok(await p.evaluate(()=>document.getElementById('vgObsBtn').hidden),'« + Ajouter une observation » masqué sans Désordres');
+ await p.evaluate(()=>{ window.__obs=[]; window.addEventListener('bina:observation-pose',e=>window.__obs.push(e.detail)); window.dispatchEvent(new CustomEvent('bina:desordres-actif',{detail:{actif:true}})); });
+ ok(await p.evaluate(()=>{ const b=document.getElementById('vgObsBtn'); return !b.hidden&&b.getBoundingClientRect().height>=44; }),'bouton visible quand Désordres est activé (≥ 44 px)');
+ await p.evaluate(()=>document.getElementById('vgObsBtn').click()); ok(await p.evaluate(()=>document.getElementById('vgMq').classList.contains('ifcPose')),'mode pose actif');
+ { const bb2=await p.evaluate(()=>{ const r=document.querySelector('#vgMq canvas:not(#ifcC2)').getBoundingClientRect(); return [r.left,r.top,r.width,r.height]; }); let got=false; for(const [fx,fy] of [[.5,.5],[.4,.55],[.6,.6],[.5,.7],[.45,.45]]){ await p.mouse.click(bb2[0]+bb2[2]*fx,bb2[1]+bb2[3]*fy); if(await p.evaluate(()=>window.__obs.length)){ got=true; break; } } ok(got&&await p.evaluate(()=>window.__obs[0].vue==='3d'&&Array.isArray(window.__obs[0].point)&&window.__obs[0].x>=0),'toucher la maquette 3D : événement bina:observation-pose'); }
+ ok(await p.evaluate(()=>!document.getElementById('vgMq').classList.contains('ifcPose')),'le mode pose s’arrête après la pose');
+ await p.evaluate(()=>window.dispatchEvent(new CustomEvent('bina:desordres-actif',{detail:{actif:false}}))); ok(await p.evaluate(()=>document.getElementById('vgObsBtn').hidden),'bouton masqué quand Désordres est désactivé');
  /* plan */
  await sel3(p,'vue',1); await p.waitForTimeout(500);
  ok(await nonVide2d(p)>200,'Vue = Plan : plan 2D réel dessiné ('+await nonVide2d(p)+' pixels)'); ok(await cadre(p)===c3,'cadre identique en Plan');
