@@ -19,7 +19,7 @@ const vis=p=>p.evaluate(()=>[...document.querySelectorAll('#tabMenu .tab')].filt
    for(const pg of ['plans','chantiers','travaux']){ await p.evaluate(x=>showPage(x),pg); await p.waitForTimeout(300);
     ok(await p.evaluate(()=>document.querySelector('.page.active').id==='page-dashboard'),tg+' : ancien lien '+pg+' mène au Tableau de bord'); }
   } else {
-   ok(menu.includes('plans')&&menu.includes('chantiers'),tg+' : le Plan remplace Travaux et reste en EG '+menu);
+   ok(menu.includes('plans')&&menu.includes('vueglobale')&&!menu.includes('chantiers')&&!menu.includes('dashboard'),tg+' : le Plan remplace Travaux ; en EG la Vue globale remplace le Tableau de bord '+menu);
    await p.evaluate(()=>showPage('plans')); await p.waitForTimeout(300);
    ok(await p.evaluate(()=>document.body.classList.contains('plan-esp-on')),tg+' : ancien lien Études ouvre l’Espace Plan en EG'); await p.evaluate(()=>planEspaceFermer());
    await p.evaluate(()=>{ state.lotsProjet=[{id:'l1',nom:'Plâtrerie',famille:'',etape:''}]; state.consultations=[{id:'CS1',titre:'Cloisons',lot:'Plâtrerie',statut:'attribuee',creeLe:'2026-11-01'}];

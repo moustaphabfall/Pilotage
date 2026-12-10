@@ -21,7 +21,8 @@ const jeu=JSON.parse(fs.readFileSync(path.join(__dirname,'..','demo','jeu-demons
   await p.evaluate(()=>{ window.chMonter&&0; });
   return {p,errs};
  }
- const aller=async p=>{ await p.evaluate(()=>showPage('chantiers')); await p.waitForTimeout(500); };
+ /* en EG la page des chantiers n'est plus au menu (la Vue globale est l'accueil) : on l'ouvre par le chemin « détail » qui contourne l'alias */
+ const aller=async p=>{ await p.evaluate(()=>{ window.__chDetail=true; showPage('chantiers'); window.__chDetail=false; }); await p.waitForTimeout(500); };
  let {p,errs}=await neuf(1100); await aller(p);
  ok(await p.evaluate(()=>{ const t=document.querySelector('.tab[data-page="chantiers"]'), d=document.querySelector('.tab[data-page="dashboard"]'); return !!t&&/Dashboard/.test(t.textContent)&&!/Tous les chantiers/.test(document.getElementById('tabMenu').innerText)&&getComputedStyle(d).display==='none'; }),'menu EG : « Dashboard » seul, plus de « Tableau de bord » ni de « Tous les chantiers »');
  const cartes=await p.evaluate(()=>[...document.querySelectorAll('.chxCard')].map(c=>c.innerText));
