@@ -62616,6 +62616,34 @@ input[type="date"].ccDf:focus{background-image:none!important}
  }
  function cm(v){ return num(v)?rd(v*100,1):null; }
 
+ /* ---------- fiche complète : tous les champs de la fiche du module, lus dans la maquette quand c'est possible ---------- */
+ var UFR={'kN.m':'kN·m','kN/m2':'kN/m²','kN/m3':'kN/m³','MN/m3':'MN/m³','deg':'°'};
+ var ALIAS={PC:{portee_m:'travees'}};
+ /* fiches(DimProps) : {PT:[{k,lib,u,type,opts}], ...} d'après le registre des fiches (champs visibles) */
+ function fiches(DP){
+  var out={}; if(!DP||typeof DP.registre!=='function') return out; var R; try{ R=DP.registre(); }catch(e){ return out; }
+  Object.keys(MODS).forEach(function(m){ var L=(R.byMod&&R.byMod[MODS[m].cle])||[]; out[m]=L.filter(function(x){ return !x.hidden; }).map(function(x){ var u=UFR[x.unit]||x.unit||''; var lib=String(x.lbl||x.k); if(u) lib=lib.replace(/\s*\([^)]*\)\s*$/,''); return {k:x.path,lib:lib,u:u,type:x.type,opts:x.opts?x.opts.map(function(a){ return a[0]; }):null}; }); });
+  return out;
+ }
+ var RXEXPO=/(?:^|[^A-Za-z0-9])(X0|X[CDS][1-4])(?![0-9])/;
+ function chercherExposition(r){ var ks=Object.keys(r.props), i; for(i=0;i<ks.length;i++){ if(!/expos/i.test(ks[i])) continue; var m=RXEXPO.exec(String(r.props[ks[i]].v)); if(m) return {v:m[1],n:'propriété « '+ks[i]+' »'}; } return null; }
+ function aEtat(params,k){ for(var i=0;i<params.length;i++) if(params[i].k===k) return params[i]; return null; }
+ function completer(modCle,params,r,tous,fiche){
+  if(!fiche||!fiche.length) return params; var out=params.slice(), s=section(r.vec&&r.vec.pts), al=ALIAS[modCle]||{};
+  function ajoute(p){ if(!aEtat(out,p.k)) out.push(p); }
+  /* lectures supplémentaires, seulement quand la maquette les porte vraiment */
+  var hasF=function(k){ return fiche.some(function(x){ return x.k===k; }); };
+  if(hasF('classeExposition')){ var ex=chercherExposition(r); if(ex) ajoute(P('classeExposition','Classe d’exposition','',ex.v,'fichier',ex.n)); }
+  if(modCle==='PU'&&hasF('aPrime_cm')){ var pl=pieuxSous(r,tous); if(pl&&pl.length===2){ var c1=centreDe(pl[0].r), c2=centreDe(pl[1].r); if(c1&&c2) ajoute(P('aPrime_cm','Entraxe des pieux','cm',cm(Math.hypot(c1[0]-c2[0],c1[1]-c2[1])),'calcul','distance entre les axes des 2 pieux',{confirmer:true})); } }
+  if(modCle==='PP'){ if(s&&s.forme==='circ'){ ajoute(P('section','Section','','circ','calcul','contour circulaire',{aff:'Circulaire'})); ajoute(P('A','Aire A','m²',null,'','',{na:true})); ajoute(P('P','Périmètre P','m',null,'','',{na:true})); } }
+  /* tout le reste de la fiche : ligne présente, « Donnée manquante » */
+  fiche.forEach(function(x){ if(aEtat(out,x.k)) return; for(var a in al){ if(al[a]===x.k&&aEtat(out,a)) return; }
+   ajoute(P(x.k,x.lib,x.u,null,'',x.opts?'à choisir dans la fiche : non indiqué dans la maquette':'non indiqué dans la maquette')); });
+  /* ordre de la fiche, puis les lignes propres à l'analyse */
+  var ordre={}; fiche.forEach(function(x,i){ ordre[x.k]=i; }); function rang(p){ if(ordre[p.k]!=null) return ordre[p.k]; if(al[p.k]&&ordre[al[p.k]]!=null) return ordre[al[p.k]]; return 999; }
+  return out.filter(function(p){ return !(p.etat==='manquant'&&rang(p)===999); }).map(function(p,i){ return {p:p,i:i}; }).sort(function(a,b){ return (rang(a.p)-rang(b.p))||(a.i-b.i); }).map(function(x){ return x.p; });
+ }
+
  /* ---------- recherche d'éléments liés (poteau sous une semelle, pieux sous une tête) ---------- */
  function dansContour(rec,r){ var pts=rec.vec&&rec.vec.pts; if(!Array.isArray(pts)||pts.length<3) return null; var c=centreDe(r); return c?dansPoly(c,pts):false; }
  function colonneSous(rec,tous){
@@ -62750,7 +62778,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
     if(f.ambigu) ambigus.push(r);
     var cle=f.ambigu?'À interpréter':(r.cat==='mur'?'Murs non porteurs':(CAT_LIB[r.cat]||'Autres éléments')); var g=sans[cle]||(sans[cle]={lib:cle,n:0,raison:f.raison||'aucun module de dimensionnement',ambigu:!!f.ambigu}); g.n++; return;
    }
-   var fm=FAM[f.fam]; if(!fm) return; var mod=MODS[fm[0]], params=construire(f.fam,r,tous), manq=params.filter(function(p){ return p.etat==='manquant'; }).length;
+   var fm=FAM[f.fam]; if(!fm) return; var mod=MODS[fm[0]], params=completer(fm[0],construire(f.fam,r,tous),r,tous,opts.fiches&&opts.fiches[fm[0]]), manq=params.filter(function(p){ return p.etat==='manquant'; }).length;
    rows.push({id:r.id,guid:r.guid,nom:r.ouvrage,niveau:r.niveau,fam:f.fam,famLib:fm[1],mod:fm[0],modNom:mod.nom,ia:!!f.ia,lecture:!!mod.lecture,params:params,nManq:manq});
   });
   rows.sort(function(a,b){ if(a.mod!==b.mod) return a.mod<b.mod?-1:1; var ia=nivs.indexOf(a.niveau), ib=nivs.indexOf(b.niveau); if(ia!==ib) return ia-ib; return a.nom<b.nom?-1:(a.nom>b.nom?1:0); });
@@ -62809,7 +62837,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
   return bilan;
  }
 
- root.AnalyseMaquette={analyser:analyser,csv:csv,cellule:cellule,appliquer:appliquer,demandeIA:demandeIA,lireReponseIA:lireReponseIA,section:section,MODS:MODS,MANQ:MANQ,NA:NA,esc:esc,fr:fr,FAM_IA:FAM_IA};
+ root.AnalyseMaquette={fiches:fiches,analyser:analyser,csv:csv,cellule:cellule,appliquer:appliquer,demandeIA:demandeIA,lireReponseIA:lireReponseIA,section:section,MODS:MODS,MANQ:MANQ,NA:NA,esc:esc,fr:fr,FAM_IA:FAM_IA};
  if(typeof module!=='undefined'&&module.exports) module.exports=root.AnalyseMaquette;
 })(typeof window!=='undefined'?window:globalThis);
 /*ANALYSE-MAQUETTE-END*/
@@ -63391,7 +63419,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
   if(!maqInfo().has){ tmpUI.done=T('Aucune maquette dans le projet : déposez d’abord un fichier IFC (Entrée, Déposer).'); $('#vgDone').textContent=tmpUI.done; return; }
   if(!AM){ tmpUI.done=T('L’analyse de la maquette n’est pas disponible.'); $('#vgDone').textContent=tmpUI.done; return; }
   tmpUI.rev=(tmpUI.rev||0)+1; var niv=U.niv?[U.niv]:(U.bat?nivList():null), res;
-  try{ res=AM.analyser(S,MQ.M||null,{niveaux:niv}); }catch(e){ try{ console.error('analyse',e); }catch(_){ } tmpUI.done=T('L’analyse a échoué : rien n’est modifié.'); $('#vgDone').textContent=tmpUI.done; return; }
+  try{ res=AM.analyser(S,MQ.M||null,{niveaux:niv,fiches:AM.fiches(G.DimProps||window.DimProps)}); }catch(e){ try{ console.error('analyse',e); }catch(_){ } tmpUI.done=T('L’analyse a échoué : rien n’est modifié.'); $('#vgDone').textContent=tmpUI.done; return; }
   U.f='x'; saveUI();
   tmpUI.pend={kind:'demande',doms:['T'],typ:ANA_TYP,txt:txt||'',en:'Maquette',files:[],fobjs:[],scope:scopeName(),lot:U.lot||T('Tous les lots'),rev:tmpUI.rev,cur:tmpUI.cur,curId:tmpUI.cur&&tmpUI.cur.id,st:'ok',ana:res,anaOpen:{},anaNiv:niv,iaMap:{}};
   tmpUI.done=T('Analyse prête. Validez-la ou modifiez votre demande.'); acts(); sorties();
@@ -63445,7 +63473,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
   var body={mode:'action',action:'rapport',message:'Classer des éléments de maquette',type:'Interprétation des éléments de la maquette',domaines:['Technique'],perimetre:{batiment:U.bat||batNames()[0]||'',niveau:U.niv||'Tous les niveaux',lot:U.lot||'Tous les lots'},description:d.texte,entree:'Maquette',pieces:[],demande_recue:null,photos:[]};
   Promise.resolve().then(function(){ return G.dimIaCall(body); }).then(function(x){
    if(!live()) return; var r=x&&x.resp, j=x&&x.j;
-   if(r&&r.ok&&j&&j.data){ var lu=AM.lireReponseIA(d.refs,j.data); if(lu.n){ P.iaMap=Object.assign(P.iaMap||{},lu.map); var op=P.anaOpen; P.ana=AM.analyser(ST(),MQ.M||null,{niveaux:P.anaNiv,ia:P.iaMap}); P.anaOpen=op; fin(T('L’IA a classé')+' '+lu.n+' '+(lu.n>1?T('éléments'):T('élément'))+'. '+T('Les valeurs restent lues dans la maquette ; la famille proposée par l’IA est marquée « IA ».')); } else fin(T('L’IA n’a classé aucun élément : ils restent sans module.')); return; }
+   if(r&&r.ok&&j&&j.data){ var lu=AM.lireReponseIA(d.refs,j.data); if(lu.n){ P.iaMap=Object.assign(P.iaMap||{},lu.map); var op=P.anaOpen; P.ana=AM.analyser(ST(),MQ.M||null,{niveaux:P.anaNiv,ia:P.iaMap,fiches:AM.fiches(G.DimProps||window.DimProps)}); P.anaOpen=op; fin(T('L’IA a classé')+' '+lu.n+' '+(lu.n>1?T('éléments'):T('élément'))+'. '+T('Les valeurs restent lues dans la maquette ; la famille proposée par l’IA est marquée « IA ».')); } else fin(T('L’IA n’a classé aucun élément : ils restent sans module.')); return; }
    if(j&&j.polite){ fin(j.polite); return; }
    fin(T('L’IA n’a pas pu répondre')+(r&&r.status?' ('+r.status+')':'')+'. '+T('Vous pouvez réessayer.'));
   }).catch(function(){ fin(T('Pas de réponse de l’IA : vérifiez la connexion, puis réessayez.')); });
