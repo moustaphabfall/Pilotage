@@ -28,7 +28,7 @@ const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
     await p.evaluate(()=>document.querySelector('.chxCard[data-chid="P1"] .chxTitle')&&document.querySelector('.chxCard[data-chid="P1"] .chxTitle').click()); await p.waitForTimeout(500);
     ok(await p.evaluate(()=>document.querySelector('.page.active').id==='page-dashboard'),tag+' : le titre de la carte ouvre la vue détaillée du chantier');
    } else {
-    ok(menu.some(t=>/Tableau de bord/.test(t)),tag+' : autre espace : Tableau de bord gardé');
+    ok(menu.filter(t=>/Vue globale/.test(t)).length===1&&!menu.some(t=>/Dashboard|Tableau de bord/.test(t)),tag+' : espace BE : « Vue globale » seule, plus de Tableau de bord');
    }
    await p.evaluate(()=>{ const m=document.getElementById('tabMenu'); if(!m.classList.contains('open')) toggleTabMenu&&toggleTabMenu({stopPropagation(){},preventDefault(){}}); }); await p.waitForTimeout(500);
    ok(await p.evaluate(()=>!!document.querySelector('#pjBar .pj-it[data-pj="P2"]')),tag+' : liste WORKSPACE accessible dans le menu latéral');
