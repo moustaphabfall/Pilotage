@@ -18,10 +18,12 @@ const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
    ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),tag+' : pas de défilement horizontal');
    const menu=await p.evaluate(()=>[...document.querySelectorAll('#tabMenu .tab')].filter(t=>getComputedStyle(t).display!=='none'&&!t.hidden).map(t=>t.textContent.trim()));
    if(eg){
-    ok(menu.filter(t=>/Dashboard/.test(t)).length===1&&!menu.some(t=>/Tableau de bord|Tous les chantiers/.test(t)),tag+' : menu EG avec « Dashboard » seul : '+menu.join(' / '));
-    ok(await p.evaluate(()=>document.querySelector('.page.active').id==='page-chantiers'),tag+' : le Dashboard est la page d’accueil');
+    ok(menu.filter(t=>/Vue globale/.test(t)).length===1&&!menu.some(t=>/Dashboard|Tableau de bord|Tous les chantiers/.test(t)),tag+' : menu EG avec « Vue globale » seule : '+menu.join(' / '));
+    ok(await p.evaluate(()=>document.querySelector('.page.active').id==='page-vueglobale'),tag+' : la Vue globale est la page d’accueil');
     await p.evaluate(()=>showPage('dashboard')); await p.waitForTimeout(500);
-    ok(await p.evaluate(()=>document.querySelector('.page.active').id==='page-chantiers'),tag+' : ancien lien tableau de bord redirigé vers Dashboard');
+    ok(await p.evaluate(()=>document.querySelector('.page.active').id==='page-vueglobale'),tag+' : ancien lien tableau de bord redirigé vers la Vue globale');
+    /* la page des chantiers reste dans le code : ouverte par le chemin « détail » pour contrôler son en-tête */
+    await p.evaluate(()=>{ window.__chDetail=true; showPage('chantiers'); window.__chDetail=false; }); await p.waitForTimeout(500);
     ok(await p.evaluate(()=>/Dashboard/.test(document.querySelector('#chxWrap h2').innerText)&&!document.querySelector('[data-chx="calc_tous"]')),tag+' : titre Dashboard, pas de « Recalculer tous »');
     await p.evaluate(()=>document.querySelector('.chxCard[data-chid="P1"] .chxTitle')&&document.querySelector('.chxCard[data-chid="P1"] .chxTitle').click()); await p.waitForTimeout(500);
     ok(await p.evaluate(()=>document.querySelector('.page.active').id==='page-dashboard'),tag+' : le titre de la carte ouvre la vue détaillée du chantier');

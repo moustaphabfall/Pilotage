@@ -35,7 +35,7 @@ const tabs=p=>p.evaluate(()=>[...document.querySelectorAll('#tabMenu .tab')].fil
   /* --- barre latérale : ordre et suppressions --- */
   const T=await tabs(p);
   const ix=re=>T.findIndex(t=>re.test(t));
-  ok(ix(/Dashboard|Tableau de bord/)===0,'Dashboard en premier ('+tag+') : '+T.join('|'));
+  ok(ix(/Vue globale|Dashboard|Tableau de bord/)===0,'Vue globale (EG) en premier ('+tag+') : '+T.join('|'));
   ok(ix(/Bibliothèque du projet/)===1,'Bibliothèque du projet juste après le Dashboard ('+tag+')');
   ok(ix(/Finance/)===2&&ix(/^\S*\s*Plan$/)===3&&ix(/Planification/)===4,'ordre Finance, Plan, Planification ('+tag+') : '+T.join('|'));
   ok(!T.some(t=>/Travaux/.test(t)),'onglet Travaux supprimé ('+tag+')');
