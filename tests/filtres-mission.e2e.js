@@ -24,7 +24,7 @@ const PREP=()=>{
   const info=()=>p.evaluate(()=>{ const d=document.getElementById('pjDb'); const r=d.querySelector('.pjd-mrib'); return {h1:(d.querySelector('h1')||{}).textContent,rib:!!r,open:r&&r.open,sum:r?r.querySelector('summary').innerText.replace(/\s+/g,' '):'',sh:r?Math.round(r.querySelector('summary').getBoundingClientRect().height):0,hf:[...d.querySelectorAll('.pjd-hf')].map(x=>x.innerText.replace(/\s+/g,' ')),btns:[...d.querySelectorAll('.pjd-hfb')].map(x=>x.textContent),bh:[...d.querySelectorAll('.pjd-hfb')].map(x=>Math.round(x.getBoundingClientRect().height)),rows:d.querySelectorAll('tbody tr[data-id],tbody tr[data-did]').length,scroll:document.documentElement.scrollWidth-innerWidth,oeil:/👁/.test(d.innerHTML),min:window.matchMedia('(pointer:fine) and (min-width:900px)').matches?22:44,rat:[...d.querySelectorAll('[data-act="hfRat"]')].map(x=>x.textContent+'|'+x.title),filtres:d.querySelectorAll('.pjd-chip,[data-act="filt"]').length,lignesExt:d.querySelectorAll('[data-act="hfClear"],[data-act="hfMode"]').length}; });
   /* 1. ouvrages : mission Alpha, ouvrages d'un autre nom de projet */
   await go('Alpha'); await mode('exe'); let r=await info();
-  ok(r.h1==='Ouvrages du projet'&&r.rib&&r.open===false,w+' : ruban « Mission » présent, replié par défaut'); ok(/Mission/.test(r.sum)&&/Diawartoullah — Alpha/.test(r.sum),w+' : valeur visible « client — projet » : '+r.sum); ok(r.sh>=r.min,w+' : ruban de taille minimale ('+r.sh+' px, minimum '+r.min+')');
+  ok(r.h1==='Ouvrages de la mission'&&r.rib&&r.open===false,w+' : ruban « Mission » présent, replié par défaut'); ok(/Mission/.test(r.sum)&&/Diawartoullah — Alpha/.test(r.sum),w+' : valeur visible « client — projet » : '+r.sum); ok(r.sh>=r.min,w+' : ruban de taille minimale ('+r.sh+' px, minimum '+r.min+')');
   ok(r.hf.length===0&&r.lignesExt===0,w+' : plus de bandeau d’avertissement en dimensionnement : '+r.hf.join('|')); ok(r.filtres===0,w+' : filtres cachés en dimensionnement ('+r.filtres+')'); ok(r.rat.length===0,w+' : plus aucun bouton « Rattacher… » dans le ruban : '+r.rat.join('|'));
   ok(r.scroll<=0&&!r.oeil,w+' : pas de défilement horizontal, pas d’œil');
   /* 2. onglet Étude : documents déposés avant visibles, métier non appliqué */
@@ -43,23 +43,23 @@ const PREP=()=>{
   /* 5. ruban : liste de toutes les missions, changement, recalage, mémorisation */
   await p.evaluate(()=>{ const r=document.querySelector('#pjDb .pjd-mrib'); r.open=true; }); await p.waitForTimeout(200);
   r=await p.evaluate(()=>({items:[...document.querySelectorAll('#pjDb .pjd-mit[data-mrib-pick]')].map(x=>x.innerText.replace(/\s+/g,' ')),h:[...document.querySelectorAll('#pjDb .pjd-mit')].map(x=>Math.round(x.getBoundingClientRect().height)),cur:document.querySelector('#pjDb .pjd-mit[aria-current]').innerText,mem:localStorage.getItem('pj_mрib_open')}));
-  ok(r.items.length===3&&/Toutes les missions/.test(r.items[0])&&/Diawartoullah — Alpha/.test(r.items[1])&&/Client B — Beta/.test(r.items[2]),w+' : Toutes les missions + chaque mission : '+r.items.join(' || ').slice(0,120)); ok(/3 ouvrage/.test(r.items[1])&&/05\/01\/2026/.test(r.items[1]),w+' : nombre d’ouvrages et dates'); ok(r.h.every(x=>x>=(w>=900?22:44)),w+' : lignes de taille minimale (bureau compact 22 px, tactile 44 px)'); ok(/Alpha/.test(r.cur),w+' : mission active marquée');
+  ok(r.items.length===2&&/Diawartoullah — Alpha/.test(r.items[0])&&/Client B — Beta/.test(r.items[1]),w+' : chaque mission (BE : plus de « Toutes les missions ») : '+r.items.join(' || ').slice(0,120)); ok(/3 ouvrage/.test(r.items[0])&&/05\/01\/2026/.test(r.items[0]),w+' : nombre d’ouvrages et dates'); ok(r.h.every(x=>x>=(w>=900?22:44)),w+' : lignes de taille minimale (bureau compact 22 px, tactile 44 px)'); ok(/Alpha/.test(r.cur),w+' : mission active marquée');
   await p.evaluate(()=>{ document.querySelector('#pjDb [data-mrib-pick="MI-b"]').click(); }); await p.waitForTimeout(400);
   r=await p.evaluate(()=>({lock:window.pjProjLock(),mem:localStorage.getItem('pj_mission_actif'),sum:document.querySelector('#pjDb .pjd-mrib summary').innerText.replace(/\s+/g,' '),rows:[...document.querySelectorAll('#pjDb tbody tr[data-id]')].map(t=>t.dataset.id).join(),open:document.querySelector('#pjDb .pjd-mrib').open,chip:document.querySelector('#pjDb').innerText.indexOf('Projet : Beta')>=0}));
   ok(r.lock==='Beta'&&r.mem==='"MI-b"'&&/Client B — Beta/.test(r.sum),w+' : changement de mission : filtres recalés et choix mémorisé ('+r.lock+', '+r.mem+')'); ok(r.rows==='T-B1',w+' : la liste suit la mission ('+r.rows+')');
-  await p.evaluate(()=>{ document.querySelector('#pjDb [data-mrib-pick="*"]').click(); }); await p.waitForTimeout(400);
-  r=await p.evaluate(()=>({lock:window.pjProjLock(),dim:!!window.pjDimLock(),mem:localStorage.getItem('pj_mission_actif'),sum:document.querySelector('#pjDb .pjd-mrib summary').innerText.replace(/\s+/g,' '),rows:document.querySelectorAll('#pjDb tbody tr[data-id]').length}));
-  ok(r.lock===''&&!r.dim&&r.mem==='"*"'&&/Toutes les missions/.test(r.sum)&&r.rows===4,w+' : « Toutes les missions » sans verrou ('+r.rows+' ouvrages)');
-  /* 6. « Toutes les missions » : tout s'affiche, sans bandeau */
+  /* BE : plus de « Toutes les missions » (les ouvrages ne s'ouvrent qu'à travers leur mission) */
+
+
+  /* 6. une tâche portant missionId reste dans sa mission même si son nom de projet change */
   await go('Alpha'); await p.evaluate(()=>{ state.tasks.forEach(t=>{ if(t.mbf.projet==='Alpha') t.mbf.projet='Autre nom'; }); }); await mode('etude'); await mode('exe');
-  r=await info(); ok(r.hf.length===0&&r.rows===0,w+' : liste de la mission seule, aucun bandeau ('+r.rows+')');
-  await p.evaluate(()=>{ const rb=document.querySelector('#pjDb .pjd-mrib'); rb.open=true; }); await p.waitForTimeout(150); await p.evaluate(()=>{ document.querySelector('#pjDb [data-mrib-pick="*"]').click(); }); await p.waitForTimeout(400);
-  r=await info(); ok(r.rows===4&&/Toutes les missions/.test(r.sum),w+' : « Toutes les missions » : tout s’affiche ('+r.rows+')');
+  r=await info(); ok(r.hf.length===0&&r.rows===3,w+' : liste de la mission (missionId prioritaire), aucun bandeau ('+r.rows+')');
+
+
   /* 7. autre onglet : aucun bandeau */
   await go('Alpha'); await p.evaluate(()=>{ state.tasks.forEach(x=>{ if(x.mbf.projet==='Autre nom') x.mbf.projet='Alpha'; }); state.documents=[{id:'D-9',nom:'Autre projet',docType:'Plan',niveau:'R+0',projetMission:'Zzz',etat:'emis',indice:'0'}]; }); await mode('etude'); await p.evaluate(()=>{ state.documents.forEach(d=>{ d.projetMission='Zzz'; }); }); await mode('exe'); await mode('etude'); r=await info();
   ok(r.hf.length===0&&r.lignesExt===0,w+' : aucun bandeau « onglet Exé » : '+r.hf.join('|'));
   await mode('exe');
-  r=await info(); ok(r.h1==='Ouvrages du projet',w+' : le bouton mène à l’onglet Exé');
+  r=await info(); ok(r.h1==='Ouvrages de la mission',w+' : le bouton mène à l’onglet Exé');
   /* 8. ruban absent sans mission */
   await p.evaluate(()=>{ state.missions=[]; }); await p.evaluate(()=>{ window.pjOpenOuvragesStructure('Gros œuvre / Structure',''); }); await p.waitForTimeout(500); r=await info(); ok(!r.rib,w+' : pas de ruban quand il n’y a aucune mission');
   /* 9. fiche de la mission : ruban, clic = ouvre l'autre mission */

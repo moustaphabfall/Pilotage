@@ -26488,7 +26488,8 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
      correspond plus à l'entrée courante de la bibliothèque — elle reste filtrée par nom plutôt que
      de disparaître silencieusement de la liste. */
   if(FL.metLock&&r.metId!==FL.metLock&&(r.metier||'').trim().toLowerCase()!==(FL.metLockNom||'').trim().toLowerCase()) return false;
-  if(FL.projLock&&r.projet!==FL.projLock) return false;
+  if(beOn()&&FL.metLock){ const mA=missionActive(); if(mA){ if(!window.beOuvrageDansMission(r.t,mA)) return false; } else return false; }
+  else if(FL.projLock&&r.projet!==FL.projLock) return false;
   if(FL.niv.length&&!FL.niv.includes(r.niveau)) return false;
   if(FL.etat.length&&!FL.etat.includes(r.etatK)) return false;
   if(FL.met.length&&!FL.met.includes(r.metId)) return false;
@@ -26529,14 +26530,14 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
     ✕ de la puce « Mode dimensionnement · Métier » (le verrou doit rester un filtre visible et
     retirable comme les autres, jamais un badge figé). */
  function pjExitDimLock(){ FL={niv:[],met:[],etat:[],bat:[],coord:[],lot:[],from:'',to:'',metLock:'',metLockNom:'',projLock:''}; window.__pjKeep=false; try{ saveFl(); }catch(_){} try{ if(typeof showPage==='function') showPage('dashboard'); }catch(e){ console.error(e); } }
- window.pjOpenOuvragesStructure=function(_famNom,projetNom){
+ window.pjOpenOuvragesStructure=function(_famNom,projetNom,missionId){
   const met=pjEnsureMetierGO();
   /* on repart de filtres vierges à chaque entrée en mode dimensionnement : d'anciens filtres (niveau,
      état, bâtiment…) laissés par un usage précédent du Tableau pouvaient masquer tous les ouvrages,
      y compris ceux qu'on venait juste de créer — seuls metLock/projLock doivent rester verrouillés */
   FL={niv:[],met:[],etat:[],bat:[],coord:[],lot:[],from:'',to:'',metLock:met.id,metLockNom:met.nom,projLock:projetNom||''};
   try{ saveFl(); }catch(_){}
-  try{ const mm=MISSIONS().find(x=>x.projet===projetNom&&projetNom); LSset('pj_mission_actif',mm?mm.id:''); }catch(_){}
+  try{ const mm=(missionId&&MISSIONS().find(x=>x.id===missionId))||MISSIONS().find(x=>x.projet===projetNom&&projetNom); LSset('pj_mission_actif',mm?mm.id:''); }catch(_){}
   window.__pjKeep=true;
   try{ if(typeof showPage==='function') showPage('travaux'); }catch(_){}
   setTimeout(()=>{ window.__pjKeep=false; try{ window.pjOpenLib(); }catch(e){ console.error(e); } },30);
@@ -26611,13 +26612,17 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
       le filtre (qui compare au métier réellement résolu sur la tâche). pjEnsureMetierGO()
       retrouve/recrée ce même métier par son nom (jamais de doublon) et donne son id à jour. */
    const metNow=FL.metLock?pjEnsureMetierGO():null;
-   const t=taskBase(nextTaskId(),nom,niv,{etat:'afaire',pct:0,quand:(typeof todayISO==='function'?todayISO():''),dureeEstimee:1,metierId:(metNow&&metNow.id)||FL.metLock||null,batId,typeStructureId,mbf:{projet}});
-   const S2=ST();
-   S2.tasks=S2.tasks||[]; S2.tasks.unshift(t);
-   try{ persist(); }catch(_){}
-   closeModal();
-   try{ toast('Ouvrage créé : '+nom); }catch(_){}
-   after();
+   const creer=M=>{
+    const t=taskBase(nextTaskId(),nom,niv,{etat:'afaire',pct:0,quand:(typeof todayISO==='function'?todayISO():''),dureeEstimee:1,metierId:(metNow&&metNow.id)||FL.metLock||null,batId,typeStructureId,mbf:{projet}});
+    if(M&&window.beOuvrageMarquerMission) window.beOuvrageMarquerMission(t,M);
+    const S2=ST();
+    S2.tasks=S2.tasks||[]; S2.tasks.unshift(t);
+    try{ persist(); }catch(_){}
+    closeModal();
+    try{ toast('Ouvrage créé : '+nom); }catch(_){}
+    after();
+   };
+   if(window.beOuvrageAvecMission) window.beOuvrageAvecMission({projet},creer); else creer(null);
   };
  };
  /* ---------- fenêtre flottante (menus) ---------- */
@@ -26663,6 +26668,8 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
   e.classList.add('on');
  }
  function setView(v,quiet,direct){
+  /* espace BE : pas de bibliothèque du projet hors d'une mission ; les ouvrages ne s'ouvrent qu'à travers leur mission */
+  if(v==='table'&&beOn()&&!FL.metLock){ view='none'; LSset('pj_view','none'); try{ const d0=document.getElementById('pjDb'); if(d0) d0.classList.remove('on'); document.body.classList.remove('pj-db-on'); }catch(_){} try{ if(typeof showPage==='function') showPage('missions'); }catch(_){} return; }
   view=v; LSset('pj_view',v==='table'?'table':'none'); popClose(); pickHide(); try{ tabMarque(v==='table'?'bibliotheque':null,'lib'); }catch(_){}
   const d=dbEl(); d.classList.toggle('on',v==='table'); document.body.classList.toggle('pj-db-on',v==='table');
   if(v==='table'){
@@ -26772,11 +26779,13 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
  const MISSIONS=()=>{ try{ return (typeof window.beMissionsAll==='function'?window.beMissionsAll():[])||[]; }catch(_){ return []; } };
  const mTypeNom=m=>{ const t=(ST().typesMission||[]).find(x=>x.id===m.typeMissionId); return t?t.nom:''; };
  const mLabel=m=>(m.client||'(Sans nom)')+(m.projet?' — '+m.projet:'');
- const mNbOuv=m=>m.projet?(ST().tasks||[]).filter(t=>t.mbf&&t.mbf.projet===m.projet).length:(m.ouvrages||[]).length;
+ const beOn=()=>{ try{ return !!(window.beOuvrageEstBE&&window.beOuvrageEstBE()); }catch(_){ return false; } };
+ const mNbOuv=m=>beOn()?(ST().tasks||[]).filter(t=>window.beOuvrageDansMission(t,m)).length:(m.projet?(ST().tasks||[]).filter(t=>t.mbf&&t.mbf.projet===m.projet).length:(m.ouvrages||[]).length);
  function missionActive(){
   if(!FL.projLock&&!FL.metLock) return null; const L=MISSIONS(), id=LS('pj_mission_actif','')||'';
   return L.find(x=>x.id===id&&(x.projet||'')===(FL.projLock||''))||(FL.projLock?L.find(x=>x.projet===FL.projLock):null)||null;
  }
+ window.pjMissionActive=missionActive;
 /* ===== Palette de commandes (style Revit) : bureau seulement (souris + largeur >= 900 px). Téléphone et tablette tactile gardent la mise en page d'origine. ===== */
  const DNQ=(window.matchMedia?window.matchMedia('(pointer:fine) and (min-width:900px)'):null);
  const dnOn=()=>!!(DNQ&&DNQ.matches);
@@ -26809,7 +26818,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
   const act=ctx==='pj'?missionActive():(ctx==='sit'?L.find(x=>x.id===(LS('pj_mission_actif','')||'')):L.find(x=>x.id===curId)), val=act?mLabel(act):((ctx==='pj'||ctx==='sit')?TT('Toutes les missions'):'');
   const open=LS('pj_mrib_open',false)===true;
   const it=(id,on,t,s)=>'<button type="button" class="pjd-mit'+(on?' on':'')+'" role="option" data-mrib-pick="'+esc(id)+'" data-mrib-ctx="'+ctx+'"'+(on?' aria-selected="true" aria-current="true"':' aria-selected="false"')+'><b>'+(on?'✓ ':'')+esc(t)+'</b><small>'+esc(s)+'</small></button>';
-  const items=((ctx==='pj'||ctx==='sit')?it('*',!act,TT('Toutes les missions'),TT('Sans verrou de projet ni de métier')):'')
+  const items=(((ctx==='pj'||ctx==='sit')&&!(ctx==='pj'&&beOn()))?it('*',!act,TT('Toutes les missions'),TT('Sans verrou de projet ni de métier')):'')
    +L.map(m=>it(m.id,!!(act&&act.id===m.id),mLabel(m),[mTypeNom(m),m.dateDebut?frDate(m.dateDebut)+(m.dateFin?' → '+frDate(m.dateFin):''):'',mNbOuv(m)+' '+TT('ouvrage(s)')].filter(Boolean).join(' · '))).join('');
   const op=(ctx==='pj'&&act)?'<button type="button" class="pjd-mit pjd-mop" data-mrib-open="'+esc(act.id)+'"><b>'+TT('Ouvrir la mission')+'</b></button>':'';
   return '<details class="pjd-mrib" data-mrib-ctx="'+ctx+'"'+(open?' open':'')+'><summary aria-label="'+esc(TT('Mission')+' : '+(val||'—'))+'"><span class="pjd-mt0">'+TT('Mission')+'</span><small>'+(val?'· '+esc(val):'')+'</small></summary><div class="pjd-mlist" role="listbox" aria-label="'+esc(TT('Missions'))+'">'+items+op+'</div></details>';
@@ -26890,7 +26899,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
    const filt=nof?'':chips.map(pjRibChip).join('')+pjRibB('data-act="filt"',RIC.filtre,'Filtre')+(chips.length?pjRibB('data-act="reset"',RIC.reset,'Réinitialiser'):'');
    return pjRibHtml([pjRibG('Mission',pjMissionRubanHtml('pj'),'pjr-mis'),pjRibG('Créer',crer),pjRibG('Calcul',calc),pjRibG('Projet',proj),filt?pjRibG('Filtres',filt,'pjr-flt'):''])+pjBanniereHtml('exe',R.length);
   })():null;
-  d.innerHTML='<div class="pjd-in"><div class="pjd-head">'+modeSw()+'<h1>Ouvrages du projet</h1><div class="pjd-sub">'+esc(pn)+' · '+R.length+' ouvrage'+(R.length>1?'s':'')+'</div>'
+  d.innerHTML='<div class="pjd-in"><div class="pjd-head">'+modeSw()+'<h1>'+(beOn()?'Ouvrages de la mission':'Ouvrages du projet')+'</h1><div class="pjd-sub">'+esc(beOn()&&missionActive()?mLabel(missionActive()):pn)+' · '+R.length+' ouvrage'+(R.length>1?'s':'')+'</div>'
    +(RBX!==null?RBX:('<div class="pjd-bar">'+pjMissionRubanHtml('pj')+'</div>'+pjBanniereHtml('exe',R.length)
    +(FL.metLock?('<div class="pjd-bar"><button type="button" class="pjd-lnk" data-act="addOuvrage" style="font-weight:600;">＋ Ouvrage à dimensionner</button>'+(FL.projLock&&window.hoteOrphelinsHtml?window.hoteOrphelinsHtml(FL.projLock):'')+'</div>'):'')
    +'<div class="pjd-bar">'+(FL.metLock?[]:chips).map(c=>'<button type="button" class="pjd-chip" data-chip="'+c[0]+'"><em>'+c[1]+' :</em> '+esc(c[2])+' <span data-x="'+c[0]+'" title="Retirer">✕</span></button>').join('')
@@ -26903,13 +26912,14 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
  }
  /* ＋ sur une ligne (style Notion) : crée un ouvrage juste en dessous de la ligne cliquée, en reprenant son
     projet/bâtiment/niveau, et propose aussitôt le choix du type d'ouvrage dans cette même ligne. */
- function pjQuickAddRow(afterId){
+ function pjQuickAddRow(afterId,Mfix){
   const S=ST(); S.tasks=S.tasks||[];
   const src=S.tasks.find(x=>x.id===afterId);
   /* même correction que pjAjouterOuvrage : métier ré-assuré par nom à l'instant de la création,
      jamais FL.metLock seul, pour éviter un metierId introuvable dans la bibliothèque courante. */
   const metNow=FL.metLock?pjEnsureMetierGO():null;
   const t=taskBase(nextTaskId(),'Nouvel ouvrage',(src&&src.niveau)||'',{etat:'afaire',pct:0,quand:(typeof todayISO==='function'?todayISO():''),dureeEstimee:1,metierId:(metNow&&metNow.id)||FL.metLock||(src&&src.metierId)||null,batId:(src&&src.batId)||null,typeStructureId:null,mbf:{projet:(src&&src.mbf&&src.mbf.projet)||FL.projLock||''}});
+  if(beOn()){ const M=Mfix||window.beMissionPourOuvrage({mission:src?window.beOuvrageMissionDe(src):null}); if(!M){ try{ window.beOuvrageAvecMission({},mm=>{ if(mm) pjQuickAddRow(afterId,mm); }); }catch(_){} return; } window.beOuvrageMarquerMission(t,M); }
   const S2=ST(); S2.tasks=S2.tasks||[]; const i=src?S2.tasks.indexOf(src):-1;
   if(i>=0) S2.tasks.splice(i+1,0,t); else S2.tasks.unshift(t);
   try{ persist(); }catch(_){}
@@ -28606,6 +28616,8 @@ html body.plan-fs-on .rt-root.rt-fs .rt-planrow>.fp-btn[data-k=taches]::after{co
 body.mat-mode .tab[data-page="dashboard"],body.mat-mode .tab[data-page="interloc"],body.mat-mode .tab[data-page="travaux"],body.mat-mode .tab[data-page="planif"],body.mat-mode .tab[data-page="plans"],body.mat-mode .tab[data-page="refac"],body.mat-mode .tab[data-page="rex"],body.mat-mode .tab[onclick*="projParamEdit"]{display:none !important}
 /* BE (bureau d'études) : seul l'onglet Travaux est retiré pour l'instant, les autres onglets standards restent */
 body.be-mode .tab[data-page="travaux"],body.be-mode .tab[data-page="plans"],body.be-mode .tab[data-page="chantiers"]{display:none !important}
+/* BE : pas de bibliothèque du projet ni de page « Ouvrages du projet » ; les ouvrages s'ouvrent à travers leur mission */
+body.be-mode #tabBib,body.be-no-pj #tabBib{display:none !important}
 body.be-mode .tab[onclick*="projParamEdit"]{display:none !important}
 body.be-mode .nb-edit{display:none !important}
 body.mat-mode #pjViewBtn,body.mat-mode #pjFiltBtn,body.mat-mode #pjPlanBtn,body.mat-mode #pjBackBtn,body.mat-mode .gs-wrap,body.mat-mode #chOpenBtn,body.mat-mode .date-etat,body.mat-mode #tvWrap,body.mat-mode #otBar,body.mat-mode #dgBar{display:none !important}
@@ -30134,6 +30146,97 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
   window.beMissionOptionsHtml=beMissionOptionsHtml;
   window.beMissionNom=beMissionNom;
   window.beMissionsAll=function(){ return L_missions(); };
+  /* ===== Missions et ouvrages (espace BE) : en BE un ouvrage appartient TOUJOURS à une mission. Point commun de création : beOuvrageAvecMission(opts,cb) puis beOuvrageMarquerMission(t,m) ; EG et Nettoyage : cb(null), rien ne change. ===== */
+  function beOuvEstBE(){ try{ return !!(window.pilotageType&&window.pilotageType()==='bureau_etudes'); }catch(_){ return false; } }
+  function beOuvAr(){ try{ return !!(window.dimLang&&window.dimLang()==='ar'); }catch(_){ return false; } }
+  function beOuvNorm(s){ return String(s==null?'':s).trim().toLowerCase(); }
+  window.beOuvrageEstBE=beOuvEstBE;
+  /* mission d'un ouvrage : champ missionId (s'il pointe une mission qui existe), sinon mission dont le nom de projet est celui de l'ouvrage (t.mbf.projet) ; null = sans mission */
+  window.beOuvrageMissionDe=function(t){
+    if(!t) return null; const L=L_missions();
+    if(t.missionId){ const m=L.find(x=>x.id===t.missionId); if(m) return m; }
+    const p=beOuvNorm(t.mbf&&t.mbf.projet); if(!p) return null;
+    return L.find(x=>beOuvNorm(x.projet)===p)||null;
+  };
+  window.beOuvrageDansMission=function(t,m){
+    if(!t||!m) return false;
+    if(t.missionId&&L_missions().some(x=>x.id===t.missionId)) return t.missionId===m.id;
+    const p=beOuvNorm(t.mbf&&t.mbf.projet); return !!p&&p===beOuvNorm(m.projet);
+  };
+  window.beOuvragesSansMission=function(){
+    if(!beOuvEstBE()) return [];
+    return (state.tasks||[]).filter(t=>t&&!t.po&&!t.globale&&!t.auto&&!t.cloisonId&&!t.murId&&!window.beOuvrageMissionDe(t));
+  };
+  window.beOuvrageMarquerMission=function(t,m){
+    if(!t||!m) return t; t.missionId=m.id;
+    if(m.projet) t.mbf=Object.assign({},t.mbf||{},{projet:m.projet});
+    return t;
+  };
+  /* mission sûre sans question : demandée, sinon celle du projet nommé, sinon la mission courante, sinon l'unique mission ; null si ambigu ou aucune */
+  window.beMissionPourOuvrage=function(opts){
+    opts=opts||{}; if(!beOuvEstBE()) return null; const L=L_missions(); if(!L.length) return null;
+    const id=(opts.mission&&opts.mission.id)||opts.missionId; if(id){ const m=L.find(x=>x.id===id); if(m) return m; }
+    let cur=null; try{ cur=(typeof window.pjMissionActive==='function'&&window.pjMissionActive())||null; }catch(_){}
+    if(!cur&&window.ifcMissionCourante) cur=L.find(x=>x.id===window.ifcMissionCourante)||null;
+    const p=beOuvNorm(opts.projet);
+    if(p){ const c=L.filter(x=>beOuvNorm(x.projet)===p); if(c.length===1) return c[0]; if(c.length>1) return (cur&&c.includes(cur))?cur:null; }
+    if(cur) return cur;
+    return L.length===1?L[0]:null;
+  };
+  /* donne la mission à l'appelant (cb(mission)) : sans question si elle est sûre ; sinon petite fenêtre de choix ; aucune mission : proposition d'en créer une (cb n'est pas appelé) */
+  window.beOuvrageAvecMission=function(opts,cb){
+    if(!beOuvEstBE()){ cb(null); return; }
+    const m=window.beMissionPourOuvrage(opts); if(m){ cb(m); return; }
+    const L=L_missions(), X='<button type="button" class="close-x" onclick="closeModal()" aria-label="Fermer" title="Fermer">×</button>';
+    const fermer='<button type="button" class="ghost" style="min-height:44px;" onclick="closeModal()">Fermer</button>';
+    if(beOuvAr()){ openModal(X+'<h3>Mission</h3><p>Bientôt disponible</p><div class="modal-actions">'+fermer+'</div>'); return; }
+    if(!L.length){
+      openModal(X+'<h3>Aucune mission</h3><p style="font-size:14px;">En bureau d’études, un ouvrage appartient toujours à une mission. Créez d’abord une mission, puis recommencez.</p><div class="modal-actions"><button type="button" class="primary" id="be-om-new" style="min-height:44px;">Créer une mission</button>'+fermer+'</div>');
+      const nb=document.getElementById('be-om-new'); if(nb) nb.onclick=()=>beMissionEdit(null);
+      return;
+    }
+    openModal(X+'<h3>Choisir la mission</h3><p style="font-size:14px;">'+esc(opts&&opts.titre?opts.titre:'À quelle mission appartient ce nouvel ouvrage ?')+'</p><div class="be-list" id="be-om-list">'
+      +L.map(x=>'<button type="button" class="be-row" data-be-om="'+esc(x.id)+'" style="min-height:44px;width:100%;text-align:left;cursor:pointer;"><span class="be-row-m"><b>'+esc(x.client||'(Sans nom)')+'</b><small>'+(x.projet?esc(x.projet)+' · ':'')+esc(beTypeMissionNom(x.typeMissionId)||'')+'</small></span></button>').join('')
+      +'</div><div class="modal-actions">'+fermer+'</div>');
+    document.querySelectorAll('#be-om-list [data-be-om]').forEach(b=>b.onclick=()=>{ const mm=L_missions().find(x=>x.id===b.dataset.beOm); if(!mm) return; closeModal(); cb(mm); });
+  };
+  /* rubrique « Sans mission » (zone Missions, repliée) et fenêtre « Rattacher à une mission » (un ou plusieurs ouvrages) */
+  const beSmSel=new Set();
+  function beSansMissionHtml(){
+    const L=window.beOuvragesSansMission(); if(!L.length) return '';
+    const ouv=localStorage.getItem('be_sm_open')==='1';
+    return '<details class="be-sub be-sm" id="be-sm"'+(ouv?' open':'')+'><summary style="cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;">Sans mission ('+L.length+')</summary>'
+      +'<p style="font-size:13px;color:var(--ink-soft);margin:4px 0 8px;">Ces ouvrages ne sont rattachés à aucune mission. Rien n’est supprimé : choisissez-en un ou plusieurs, puis rattachez-les.</p>'
+      +'<div class="be-list">'+L.map(t=>'<label class="be-row" style="min-height:44px;cursor:pointer;display:flex;align-items:center;gap:10px;"><input type="checkbox" data-be-sm="'+esc(t.id)+'" style="width:22px;height:22px;flex:0 0 auto;"'+(beSmSel.has(t.id)?' checked':'')+'><span class="be-row-m"><b>'+esc(t.quoi||t.id)+'</b><small>'+esc([t.niveau,(t.mbf&&t.mbf.projet)||''].filter(Boolean).join(' · '))+'</small></span></label>').join('')+'</div>'
+      +'<div class="modal-actions" style="margin-top:8px;"><button type="button" class="ghost" id="be-sm-all" style="min-height:44px;">Tout sélectionner</button><button type="button" class="primary" id="be-sm-go" style="min-height:44px;">Rattacher à une mission</button></div></details>';
+  }
+  function beSansMissionWire(w){
+    const d=w.querySelector('#be-sm'); if(!d) return;
+    d.addEventListener('toggle',()=>{ try{ localStorage.setItem('be_sm_open',d.open?'1':'0'); }catch(_){} });
+    d.querySelectorAll('[data-be-sm]').forEach(c=>c.onchange=()=>{ if(c.checked) beSmSel.add(c.dataset.beSm); else beSmSel.delete(c.dataset.beSm); });
+    d.querySelector('#be-sm-all').onclick=()=>{ const cs=[...d.querySelectorAll('[data-be-sm]')], tout=cs.every(c=>c.checked); cs.forEach(c=>{ c.checked=!tout; if(c.checked) beSmSel.add(c.dataset.beSm); else beSmSel.delete(c.dataset.beSm); }); };
+    d.querySelector('#be-sm-go').onclick=()=>window.beOuvragesRattacherOuvrir([...beSmSel]);
+  }
+  window.beOuvragesRattacherOuvrir=function(ids){
+    const X='<button type="button" class="close-x" onclick="closeModal()" aria-label="Fermer" title="Fermer">×</button>', fermer='<button type="button" class="ghost" style="min-height:44px;" onclick="closeModal()">Fermer</button>';
+    if(beOuvAr()){ openModal(X+'<h3>Rattacher à une mission</h3><p>Bientôt disponible</p><div class="modal-actions">'+fermer+'</div>'); return; }
+    const cible=(ids||[]).map(id=>(state.tasks||[]).find(t=>t&&t.id===id)).filter(t=>t&&!window.beOuvrageMissionDe(t));
+    const L=L_missions();
+    if(!cible.length){ openModal(X+'<h3>Rattacher à une mission</h3><p style="font-size:14px;">Cochez d’abord un ou plusieurs ouvrages de la rubrique « Sans mission ».</p><div class="modal-actions">'+fermer+'</div>'); return; }
+    if(!L.length){ openModal(X+'<h3>Aucune mission</h3><p style="font-size:14px;">Créez d’abord une mission pour y rattacher ces ouvrages.</p><div class="modal-actions"><button type="button" class="primary" id="be-om-new" style="min-height:44px;">Créer une mission</button>'+fermer+'</div>'); const nb=document.getElementById('be-om-new'); if(nb) nb.onclick=()=>beMissionEdit(null); return; }
+    openModal(X+'<h3>Rattacher à une mission</h3><p style="font-size:14px;">'+cible.length+' ouvrage'+(cible.length>1?'s':'')+' à rattacher. Choisissez la mission.</p><div class="be-list" id="be-rat-list">'
+      +L.map(x=>'<button type="button" class="be-row" data-be-rat="'+esc(x.id)+'" style="min-height:44px;width:100%;text-align:left;cursor:pointer;"><span class="be-row-m"><b>'+esc(x.client||'(Sans nom)')+'</b><small>'+(x.projet?esc(x.projet)+' · ':'')+esc(beTypeMissionNom(x.typeMissionId)||'')+'</small></span></button>').join('')
+      +'</div><div class="modal-actions">'+fermer+'</div>');
+    document.querySelectorAll('#be-rat-list [data-be-rat]').forEach(b=>b.onclick=()=>{
+      const m=L_missions().find(x=>x.id===b.dataset.beRat); if(!m) return;
+      cible.forEach(t=>{ window.beOuvrageMarquerMission(t,m); beSmSel.delete(t.id); });
+      if(m.projet){ try{ const P=L_projetsMission(); if(!P.some(p=>p.nom===m.projet)) P.push({id:uid('PJM'),nom:m.projet}); }catch(_){} }
+      beSave(); closeModal();
+      try{ if(typeof renderAll==='function') renderAll(); }catch(_){}
+      try{ window.beMissionsRender(); }catch(_){}
+      try{ toast(cible.length+' ouvrage(s) rattaché(s) à la mission « '+(m.client||'')+' ».'); }catch(_){}
+    });
+  };
   function beStatusActions(item,fn){
     if(!beAdmin()||item.statut==='validee') return '';
     return '<span class="be-acts">'
@@ -30252,8 +30355,10 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
       +(beAdmin()?'<button type="button" class="primary be-addbtn" id="beMAdd">＋ Mission</button>':'')
       +'</div>'
       +(L.length?'<div class="be-list">'+L.map(m=>'<div class="be-row" data-id="'+esc(m.id)+'"><span class="be-row-m">'+(beIsDimMission(m)?''+illuSvg('dim','be-row-dim')+'':'')+'<b>'+esc(m.client||'(Sans nom)')+'</b><small>'+(m.projet?esc(m.projet)+' · ':'')+esc(beTypeMissionNom(m.typeMissionId)||'Type non défini')+(m.dateDebut?' · '+esc(fmtDate(m.dateDebut)):'')+(m.dateFin?' → '+esc(fmtDate(m.dateFin)):'')+'</small></span>'+(window.protMissionRowBtn?window.protMissionRowBtn(m.id):'')+'</div>').join('')+'</div>':'<p class="be-empty">Aucune mission pour l’instant.</p>')
+      +beSansMissionHtml()
       +(window.protCorbeilleHtml?window.protCorbeilleHtml():'')
       +'</div>';
+    beSansMissionWire(w);
     const b=document.getElementById('beMAdd'); if(b) b.onclick=()=>beMissionEdit(null);
     if(beAdmin()) w.querySelectorAll('.be-row[data-id]').forEach(r=>r.onclick=()=>beMissionOpen(L.find(m=>m.id===r.dataset.id)));
     w.querySelectorAll('[data-be-ed]').forEach(x=>x.onclick=ev=>{ ev.stopPropagation(); const m=L.find(z=>z.id===x.dataset.beEd); if(m) beMissionEdit(m,true); });
@@ -30265,7 +30370,7 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
      Sinon (AMO, etc.), ouvre la fiche mission habituelle. */
   window.beMissionEdit=function(m,e){ return beMissionEdit(m,e); };
   window.beMissionOpen=function(m){
-    if(m&&beIsDimMission(m)&&typeof window.pjOpenOuvragesStructure==='function'){ window.pjOpenOuvragesStructure('Gros œuvre / Structure',m.projet||''); return; }
+    if(m&&beIsDimMission(m)&&typeof window.pjOpenOuvragesStructure==='function'){ window.pjOpenOuvragesStructure('Gros œuvre / Structure',m.projet||'',m.id); return; }
     beMissionEdit(m);
   };
   /* ===== Bibliothèque des gabarits de plan (modèle de mise en page utilisé à la génération du plan de ferraillage) ===== */
@@ -56782,10 +56887,12 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
  }
  function rpToutAccepter(){
   var d=D(), n=0, reste=0; d.pieces.concat(d.pastilles).forEach(function(x){ if(x.statut!=='non_verifie') return; var k=d.pieces.indexOf(x)>=0?'piece':'pastille'; if(rpManque(k,x)){ reste++; return; } x.statut='accepte'; n++; });
-  sauver(); var r=creerEnBibliotheque(true);
-  if(r){ DS.cree=r.nT+' '+T('ouvrage(s) et')+' '+r.nZ+' '+T('pièce(s) créés dans le chantier.')+(reste?' '+reste+' '+T('élément(s) attendent l’échelle du plan.'):''); try{ if(typeof clipToast==='function') clipToast(DS.cree); }catch(_){ } }
-  else { DS.msg=T('Création impossible ici : l’application n’est pas prête.'); DS.msgKo=true; }
-  rendre();
+  sauver();
+  var fin=function(M){ var r=creerEnBibliotheque(true,M);
+   if(r){ DS.cree=r.nT+' '+T('ouvrage(s) et')+' '+r.nZ+' '+T('pièce(s) créés dans le chantier.')+(reste?' '+reste+' '+T('élément(s) attendent l’échelle du plan.'):''); try{ if(typeof clipToast==='function') clipToast(DS.cree); }catch(_){ } }
+   else { DS.msg=T('Création impossible ici : l’application n’est pas prête.'); DS.msgKo=true; }
+   rendre(); };
+  if(window.beOuvrageAvecMission) window.beOuvrageAvecMission({projet:PL.clean(d.projet.nom)},fin); else fin(null);
  }
  function sectionLots(){
   var d=D(), ls=PL.listeLots(d), rest=PL.lotsRestants(d).length;
@@ -56913,11 +57020,13 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
   var ts=L.find(function(x){ return x.nom===nom; });
   return ts?ts.id:null;
  }
- function creerEnBibliotheque(silencieux){
+ function creerEnBibliotheque(silencieux,Mis){
   var S=appState(); if(!S||typeof taskBase!=='function'||typeof nextTaskId!=='function'){ if(!silencieux){ DS.msg=T('Création impossible ici : l’application n’est pas prête.'); DS.msgKo=true; rendre(); } return null; }
   var d=D(); PL.completerBim(d); var p=PL.planCreation(d,ctxApp());
   majBibli(d,S);
   if(!p.aCreer){ if(!silencieux){ DS.msg=T('Rien de nouveau à créer.'); DS.msgKo=false; rendre(); } return {nT:0,nZ:0}; }
+  /* espace BE : un ouvrage appartient toujours à une mission (EG et Nettoyage : Mis reste null, rien ne change) ; mission non déterminée en création automatique : rien n'est créé, la création manuelle demande la mission */
+  if(window.beOuvrageEstBE&&window.beOuvrageEstBE()){ Mis=Mis||window.beMissionPourOuvrage({projet:PL.clean(d.projet.nom)}); if(!Mis) return null; }
   S.zonesChantier=Array.isArray(S.zonesChantier)?S.zonesChantier:[]; S.niveaux=Array.isArray(S.niveaux)?S.niveaux:[]; S.tasks=S.tasks||[]; S.nivBat=S.nivBat||{}; S.projetsMission=S.projetsMission||[];
   var nom=PL.clean(d.projet.nom); if(nom&&!S.projetsMission.some(function(q){ return PL.key(q.nom)===PL.key(nom); })) S.projetsMission.push({id:uid('PJM'),nom:nom});
   var nZ=0,nT=0;
@@ -56938,6 +57047,7 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
    BIMK.forEach(function(k){ if(e[k]!==undefined) t.pastille[k]=JSON.parse(JSON.stringify(e[k])); });
    var z=e.piece&&S.zonesChantier.filter(function(q){ return q.niveau===n&&PL.key(q.nom)===PL.key(e.piece)&&q.parentId; })[0]; if(z){ t.zoneChantierId=z.id; t.zoneChantierIds=[z.id]; }
    var pl=planDe(e.cle); if(pl&&pl.appId&&PL.planOk(pl)&&e.position_cm){ var u=PL.cmVersNorm(pl,e.position_cm.x,e.position_cm.y); if(u&&u.x>=0&&u.x<=1&&u.y>=0&&u.y<=1) t.pos={planId:pl.appId,x:Math.round(u.x*10000)/10000,y:Math.round(u.y*10000)/10000}; }
+   if(Mis&&window.beOuvrageMarquerMission) window.beOuvrageMarquerMission(t,Mis);
    S.tasks.unshift(t); nT++;
   });
   try{ if(typeof nbApplyOrder==='function') nbApplyOrder(); }catch(_){ }
@@ -57081,7 +57191,7 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
    edno:function(){ DS.edit=null; DS.editErr=''; DS.editO=''; },
    edsave:function(){ enregistrer(); },
    ok_tout:function(){ (id==='piece'?d.pieces:d.pastilles).forEach(function(x){ var manque=id==='pastille'?(!x.position_cm||!PL.dimsOk(x)):!x.polygone_cm; if(x.statut==='non_verifie'&&!manque) x.statut='accepte'; }); sauver(); },
-   creer:function(){ creerEnBibliotheque(); return 1; },
+   creer:function(){ if(window.beOuvrageAvecMission) window.beOuvrageAvecMission({projet:PL.clean(D().projet.nom)},function(M){ creerEnBibliotheque(false,M); rendre(); }); else creerEnBibliotheque(); return 1; },
    export:function(){ exporter(); },
    effacer:function(){ var go=function(){ DS.draft=nouveau(); SRC={}; DS.planCour=''; DS.sel=null; DS.edit=null; DS.mode='voir'; DS.calib=null; DS.msg=''; DS.cree=null; DS.exemple=false; sauver(); rendre(); }; if(typeof miniConfirm==='function') miniConfirm('Effacer toute la lecture (pièces, pastilles, échelles) ? Les ouvrages déjà créés en bibliothèque restent.',go); else go(); return 1; }
   };
@@ -59073,10 +59183,12 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
   if(!m){ m={id:uid('met'),nom:'Gros œuvre / Structure',couleur:'#8a8a8a'}; S.metiers.push(m); }
   return m;
  }
- function creerEnBibliotheque(){
+ function creerEnBibliotheque(Mis){
   var S=appState(); if(!S||typeof taskBase!=='function'||typeof nextTaskId!=='function'){ DS.msg=T('Création impossible ici : l’application n’est pas prête.'); DS.msgKo=true; rendre(); return; }
   var d=effectif(), p=X.plan(d,ctxApp());
   if(!p.aCreer){ DS.msg=T('Rien de nouveau à créer.'); DS.msgKo=false; rendre(); return; }
+  /* espace BE : un ouvrage appartient toujours à une mission */
+  if(window.beOuvrageEstBE&&window.beOuvrageEstBE()){ Mis=Mis||window.beMissionPourOuvrage({projet:p.projet}); if(!Mis){ if(window.beOuvrageAvecMission) window.beOuvrageAvecMission({projet:p.projet},function(M){ creerEnBibliotheque(M); }); return; } }
   S.batiments=Array.isArray(S.batiments)?S.batiments:[]; S.niveaux=Array.isArray(S.niveaux)?S.niveaux:[]; S.nivBat=S.nivBat||{}; S.tasks=S.tasks||[];
   S.projetsMission=S.projetsMission||[];
   if(!S.projetsMission.some(function(q){ return norm(q.nom)===norm(p.projet); })) S.projetsMission.push({id:uid('PJM'),nom:p.projet});
@@ -59096,6 +59208,7 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
      var it=pn.ouvrages[io]; if(!it||!it.creer) return;
      var ts=L.find(function(x){ return x.nom===it.ts; }); if(!ts) sansType++;
      var t=taskBase(nextTaskId(),o.nom,lib,{etat:'afaire',pct:0,quand:(typeof todayISO==='function'?todayISO():''),dureeEstimee:1,metierId:met.id,batId:bat.id,typeStructureId:ts?ts.id:null,mbf:{projet:projetNom}});
+     if(Mis&&window.beOuvrageMarquerMission) window.beOuvrageMarquerMission(t,Mis);
      t.descenteV2={version:X.VERSION,type:o.type,id_externe:o.id_externe||'',geometrie:o.geometrie,charges:o.charges||null,materiau:o.materiau||null,statut:o.statut,origine:DS.origine==='agent'?'Agent IA':(d.source&&d.source.outil)||'Autre',niveau_cote_m:n.cote_m};
      S.tasks.unshift(t); nOuv++;
     });
@@ -63219,6 +63332,8 @@ input[type="date"].ccDf:focus{background-image:none!important}
      id=env.nextTaskId?env.nextTaskId():'T-'+(arr(env.state.tasks).length+1);
      var extra={iaStatut:'a_valider',iaCree:{lot:env.lot||'',demande:env.demande||'',date:env.date||'',type:it.typeLibre||'',quantite:it.quantite,unite:it.unite||'',parametres:it.params||null}};
      if(it.lotId) extra.lotId=it.lotId; if(it.typeId) extra.typeStructureId=it.typeId;
+     /* espace BE : le client impose la mission choisie avant d'exécuter (env.mission) ; sans env.mission (EG, Nettoyage) rien ne change */
+     if(env.mission&&env.mission.id){ extra.missionId=env.mission.id; if(env.mission.projet) extra.mbf={projet:env.mission.projet}; }
      t=env.taskBase?env.taskBase(id,it.nom,it.niveau,extra):Object.assign({id:id,quoi:it.nom,niveau:it.niveau},extra);
      var notes=[]; if(it.quantite!=null) notes.push('Quantité : '+fr(it.quantite)+(it.unite?' '+it.unite:'')); if(it.params) Object.keys(it.params).forEach(function(k){ notes.push(k+' : '+it.params[k]); });
      if(it.typeLibre) notes.push('Type proposé : '+it.typeLibre); if(notes.length) t.notes=notes.join('\n');
@@ -64157,7 +64272,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
   var S=ST(), sel={}; P.cmds.forEach(function(c,i){ sel[i]=P.cmdSel&&P.cmdSel[i]===false?false:true; });
   var lotId='IA-'+Date.now().toString(36)+'-'+Math.floor(Math.random()*1e4).toString(36), b;
   try{
-   b=CI().executer(P.cmds,sel,{state:S,taskBase:(typeof taskBase==='function')?taskBase:null,nextTaskId:(typeof nextTaskId==='function')?nextTaskId:null,persist:G.persist||(typeof persist==='function'?persist:null),peut:cmdPeut(),lots:lots(),types:cmdTypes(),lot:lotId,demande:lim(P.txt||P.typ,120),date:today(),adapt:cmdAdapt(),supprimer:function(ids){ if(typeof G.pgSupprOuvrages==='function') G.pgSupprOuvrages(ids); else S.tasks=arr(S.tasks).filter(function(t){ return ids.indexOf(t.id)<0; }); }});
+   b=CI().executer(P.cmds,sel,{state:S,taskBase:(typeof taskBase==='function')?taskBase:null,nextTaskId:(typeof nextTaskId==='function')?nextTaskId:null,persist:G.persist||(typeof persist==='function'?persist:null),peut:cmdPeut(),lots:lots(),types:cmdTypes(),lot:lotId,mission:P.missionCmd||null,demande:lim(P.txt||P.typ,120),date:today(),adapt:cmdAdapt(),supprimer:function(ids){ if(typeof G.pgSupprOuvrages==='function') G.pgSupprOuvrages(ids); else S.tasks=arr(S.tasks).filter(function(t){ return ids.indexOf(t.id)<0; }); }});
   }catch(e){ try{ console.error('commandes-valider',e); }catch(_){ } return {msg:T('L’exécution a échoué : rien n’a été créé.'),bilan:null}; }
   var nMod=b.modifs.length+b.params.length+b.supprimes.length+(b.analyse?1:0);
   try{ if((b.crees.length||nMod)&&typeof G.renderAll==='function') G.renderAll(); }catch(_){ }
@@ -64234,6 +64349,10 @@ input[type="date"].ccDf:focus{background-image:none!important}
  }
  function valider(){
   var P=tmpUI.pend; if(!P||P.hist||(isIa(P)&&P.st!=='ok')) return;
+  /* espace BE : une création d'ouvrage par l'IA exige une mission (courante, ou choisie dans une petite fenêtre) avant d'exécuter */
+  if(cmdOn(P)&&P.missionCmd===undefined&&G.beOuvrageAvecMission&&arr(P.cmds).some(function(c,i){ return c&&c.action==='creer_ouvrage'&&!(P.cmdSel&&P.cmdSel[i]===false); })){
+   G.beOuvrageAvecMission({titre:T('À quelle mission appartiennent les ouvrages créés par l’IA ?')},function(m){ P.missionCmd=m||null; valider(); }); return;
+  }
   var anaMsg=anaOn(P)?validerAna(P):'', cb=cmdOn(P)?validerCmd(P):null; if(cb) anaMsg=cb.msg;
   var short=(P.txt||P.typ||'Demande'); if(short.length>70) short=short.slice(0,67)+'…';
   var rep=T(KIND[P.kind]).replace(/^Faire (un|une) /,'')+' · '+P.doms.map(function(d){ return T(DOMN[d]).toLowerCase(); }).join(' + ');
