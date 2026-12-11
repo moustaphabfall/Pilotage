@@ -36,13 +36,14 @@ const URL_='file://'+path.join(__dirname,'..','index.html'); let n=0, bad=0; con
  }
  const A=prev[0],Bq=prev[1]; ok(Bq.dx/Bq.h>A.dx/A.h,'plus large que haut → volume plus profond que haut (50×20 > 20×50)');
  ok(prev[3].dx/prev[3].h<0.2&&prev[4].dx/prev[4].h>1.5,'15×100 : étroit ; 100×30 : large');
- /* aucune armature dans le volume 3D, pour tous les matériaux ; la coupe garde les siennes (béton armé) */
+ /* aucune armature dans le volume 3D, pour tous les matériaux ; la coupe n'en dessine plus non plus (retrait demandé par le propriétaire) */
  for(const m of ['beton_arme','acier','bois','beton_precontraint','aluminium','maconnerie']){
   await refaire('dp.materiau="'+m+'";dp.b_cm=25;dp.h_cm=50;');
   const r=await p.evaluate(()=>{ const sv=document.querySelector('#modalBody svg.pcSvg'); const rb=[...sv.querySelectorAll(':scope > line,:scope > path')].filter(e=>/pcm-rebar/.test(e.getAttribute('style')||'')).length;
    const coupe=[...sv.querySelectorAll(':scope > circle')].filter(e=>/pcm-rebar/.test(e.getAttribute('style')||'')).length; return {rb,coupe,boxes:sv.querySelectorAll(':scope > rect[stroke-width="1.6"]').length}; });
   ok(r.rb===0,m+' : aucun trait d’armature (barre, câble) dans le volume 3D ('+r.rb+')'); ok(r.boxes===1,m+' : volume 3D dessiné');
-  if(m==='beton_arme') ok(r.coupe>=3,'béton armé : les armatures restent dans la coupe cotée ('+r.coupe+')');
+  ok(r.coupe===0,m+' : plus d\u2019armature dans la coupe cotée ('+r.coupe+')');
+  ok(await p.evaluate(()=>!/c = [\d,.]+ cm/.test(document.querySelector('#modalBody svg.pcSvg').textContent)),m+' : plus de cote d\u2019enrobage dans la coupe');
  }
  await refaire('dp.materiau="beton_arme";dp.b_cm=20;dp.h_cm=50;');
  /* rétro-compatibilité : aucune clé ajoutée, aucun message de blocage */
