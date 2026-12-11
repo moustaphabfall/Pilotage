@@ -36,18 +36,12 @@ const WIDTHS=[[360,800],[390,844],[600,900],[820,1000],[1024,800],[1180,820],[84
  ok(mort.length===0,E+' : '+'aucun lien mort ('+mort+')');
  ok(await p.evaluate(()=>!!document.getElementById('page-dashboard')&&typeof renderAll==='function'),E+' : '+'le code du tableau de bord reste présent');
  ok(errs.length===0,E+' : '+'0 erreur de page '+errs.slice(0,2).join('|')); await p.close();
- /* Mes chantiers : ouvre la liste existante, avec retour vers la Vue globale */
+ /* Mes chantiers : bouton supprimé de la Vue globale (demande du propriétaire) ; showPage(chantiers) renvoie toujours à la Vue globale */
  {const q=(await neuf(type,1280,900)); const pp=q.p;
-  const bt=await pp.evaluate(()=>{ const x=document.getElementById('vgChx'); if(!x) return null; const r=x.getBoundingClientRect(); return {w:r.width,h:r.height,txt:x.textContent.trim()}; });
-  ok(bt&&bt.h>=44&&bt.w>=44&&bt.txt==='Mes chantiers',E+' : bouton « Mes chantiers » présent, cible >= 44 px');
-  await pp.evaluate(()=>document.getElementById('vgChx').click()); await pp.waitForTimeout(500);
-  ok(await actif(pp)==='page-chantiers',E+' : « Mes chantiers » ouvre la liste des chantiers');
-  ok(await pp.evaluate(()=>{ const b=document.getElementById('vgChxBackBtn'); return !!b&&!document.getElementById('vgChxBack').hidden&&b.getBoundingClientRect().height>=44; }),E+' : bouton Fermer / retour présent');
-  await pp.evaluate(()=>document.getElementById('vgChxBackBtn').click()); await pp.waitForTimeout(400);
-  ok(await actif(pp)==='page-vueglobale',E+' : retour à la Vue globale');
+  ok(await pp.evaluate(()=>!document.getElementById('vgChx')&&!/Mes chantiers/.test((document.querySelector('.vgTop')||{}).textContent||'')),E+' : plus de bouton « Mes chantiers » dans la Vue globale');
   await pp.evaluate(()=>showPage('chantiers')); await pp.waitForTimeout(300);
   ok(await actif(pp)==='page-vueglobale',E+' : showPage(chantiers) direct renvoie toujours à la Vue globale');
-  ok(q.errs.length===0,E+' : 0 erreur (Mes chantiers) '+q.errs.slice(0,2).join('|')); await pp.close(); }
+  ok(q.errs.length===0,E+' : 0 erreur '+q.errs.slice(0,2).join('|')); await pp.close(); }
  }
  /* droits : sans le droit « dashboard », la Vue globale n'est pas imposée (clé interne conservée, pas de lien mort) */
  {const q=await b.newPage({viewport:{width:1280,height:900}}); const e2=[]; q.on('pageerror',e=>{ if(!/lotNames/.test(e.message)) e2.push(e.message); });
