@@ -54120,12 +54120,13 @@ td .dimIBl,th .dimIBl{overflow-wrap:normal;max-width:none}
   if(!dim&&!deja&&projetBE()&&!(opts&&opts.espace==='EG')&&taskById(id)){ const rs=beResoudre(id); if(rs.kind==='propose'||rs.kind==='choix'){ beDlg(id,rs); return; } sansModule=true; }
   if(esp==='BE'&&!dim) esp='EG';
   poser(id,esp);
-  if(esp==='BE'){ const ro=ouvrirBE(id); if(BE_MANQ[id]) beBandeauManq(id); return ro; }
+  if(esp==='BE'){ const ro=ouvrirBE(id); if(BE_MANQ[id]) beBandeauManq(id); try{ if(typeof window.cvgMonter==='function') window.cvgMonter(id,'BE'); }catch(e){ console.error(e); } return ro; }
   LS('pg_lastEspace','EG');
   const r=chain.apply(this,arguments);
   if(sansModule&&!dim){ const msg='<b>'+esc(T('Pas de fiche de dimensionnement pour ce type'))+'.</b> '+esc(T('Voici la fiche d’ouvrage.')); const pose=()=>{ try{ const mb=document.getElementById('modalBody'); if(ouverte()&&mb&&window._ficheIaId===id&&!mb.querySelector('.pgBeNote')) beBandeau(id,msg); }catch(_){ } };
    pose(); setTimeout(pose,150); setTimeout(pose,700); }
   if(dim){ try{ const h3=document.querySelector('#modalBody h3'); if(h3&&!h3.querySelector('.pgEspW')) h3.insertAdjacentHTML('beforeend',boutonHtml(id,'BE')); }catch(e){ console.error(e); } }
+  try{ if(typeof window.cvgMonter==='function') window.cvgMonter(id,'EG'); }catch(e){ console.error(e); }
   return r;
  };
  /* Double-clic / double-tap / Entrée sur un ouvrage, partout où un ouvrage est affiché : seul moyen d'ouvrir la fiche */
@@ -64783,9 +64784,9 @@ input[type="date"].ccDf:focus{background-image:none!important}
    tk.h=G.ifcUi.vg.lire(f,{prog:function(pc,et){ if(MQ.lire!==tk) return; tk.pc=pc; tk.etape=et; mqProg(pc,et); },
     fin:function(M,geo){ if(MQ.lire!==tk) return; MQ.lire=null; var d=mqDernierImport(), h0=d&&d.fichier&&d.fichier.hash, h1=M&&M.fichier&&M.fichier.hash;
      if(h0&&h1&&h0!==h1){ MQ.msg=T('Ce fichier n’est pas celui de la maquette actuelle. Pour la remplacer, utilisez « Déposer » dans l’Entrée.'); } else { MQ.M=M; MQ.geo=geo; MQ.etat={}; MQ.msg=''; }
-     all(); },
-    erreur:function(e){ if(MQ.lire!==tk) return; MQ.lire=null; MQ.msg=mqMsgErr(e); center(); }});
-  },function(){ if(MQ.lire!==tk) return; MQ.lire=null; MQ.msg=T('Le lecteur IFC n’a pas pu être chargé. Vérifiez la connexion une première fois : il fonctionne ensuite hors connexion.'); center(); });
+     all(); mqFlush(); },
+    erreur:function(e){ if(MQ.lire!==tk) return; MQ.lire=null; MQ.msg=mqMsgErr(e); center(); mqFlush(); }});
+  },function(){ if(MQ.lire!==tk) return; MQ.lire=null; MQ.msg=T('Le lecteur IFC n’a pas pu être chargé. Vérifiez la connexion une première fois : il fonctionne ensuite hors connexion.'); center(); mqFlush(); });
  }
  function mqAuto(){
   if(MQ.M||MQ.lire||MQ.tried) return; MQ.tried=1;
@@ -64794,8 +64795,19 @@ input[type="date"].ccDf:focus{background-image:none!important}
   else if(G.PILOTAGE_BLOBS&&ref.id) get=G.PILOTAGE_BLOBS.fetch(ref.id).then(function(o){ if(!o||!o.ok) throw new Error('absent'); return o.blob(); });
   else return;
   MQ.lire={pc:0,etape:'Chargement du fichier',h:null};
-  get.then(function(blob){ MQ.lire=null; mqLireFichier(new File([blob],ref.name||'maquette.ifc')); },function(){ MQ.lire=null; MQ.msg=T('La copie de la maquette n’est pas disponible sur cet appareil : relisez le fichier pour la voir en 3D.'); center(); });
+  get.then(function(blob){ MQ.lire=null; mqLireFichier(new File([blob],ref.name||'maquette.ifc')); },function(){ MQ.lire=null; MQ.msg=T('La copie de la maquette n’est pas disponible sur cet appareil : relisez le fichier pour la voir en 3D.'); center(); mqFlush(); });
  }
+ /* API pour la fiche de calcul (script calcVueGlobaleJs) : MÊME lecteur et MÊME chargement que la Vue globale (aucune copie).
+    pret(cb) : cb(MQ) quand la maquette du projet est lue (MQ.M, MQ.geo), sinon cb(null,message). opts(extra) : options d'intégration du lecteur (vue 3D, tous niveaux). */
+ var MQ_ATT=[];
+ function mqFlush(){ var L=MQ_ATT.splice(0); L.forEach(function(f){ try{ f(MQ.M?MQ:null,MQ.M?'':(MQ.msg||'')); }catch(e){ try{ console.error(e); }catch(_){ } } }); }
+ function mqPret(cb){
+  if(MQ.M&&G.ifcUi&&G.ifcUi.vg){ cb(MQ,''); return; }
+  if(!maqInfo().has){ cb(null,T('Aucune maquette n’a encore été lue dans ce projet.')); return; }
+  MQ_ATT.push(cb); mqAuto();
+  if(!MQ.lire&&!MQ.M) mqFlush();
+ }
+ function mqOptsFiche(extra){ var o=mqOpts(); o.bat=null; o.niv=null; o.vue='3d'; o.pt='3d'; o.etat={}; return Object.assign(o,extra||{}); }
  function mqRelire(){
   var inp=document.createElement('input'); inp.type='file'; inp.accept='.ifc,.IFC'; inp.setAttribute('data-ifc-ok','1'); inp.setAttribute('data-depot','1'); inp.style.cssText='position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0'; document.body.appendChild(inp);
   var fin=function(){ if(inp.parentNode) inp.parentNode.removeChild(inp); };
@@ -64940,8 +64952,432 @@ input[type="date"].ccDf:focus{background-image:none!important}
   window.addEventListener('orientationchange',function(){ setTimeout(layH,200); });
   window.addEventListener('scroll',function(){ if(POP) popClose(); },true);
  }
- G.vueGlobale={ouvrir:function(){ try{ G.showPage(PAGE); }catch(_){ } },etat:function(){ return {U:U,tmp:tmpUI,versions:versions(),docs:allDocs().length}; },versions:versions,famRows:famRows};
+ G.vueGlobale={maquette:{pret:mqPret,opts:mqOptsFiche,modele:function(){ return MQ.M||null; },contexte:function(){ return bibCtx(); }},ouvrir:function(){ try{ G.showPage(PAGE); }catch(_){ } },etat:function(){ return {U:U,tmp:tmpUI,versions:versions(),docs:allDocs().length}; },versions:versions,famRows:famRows};
  install();
+})(typeof window!=='undefined'?window:globalThis);
+</script>
+<script id="calcVueGlobaleJs">
+/* ===================== Fiche de calcul = disposition de la Vue globale (espaces EG et BE) =====================
+   Au-dessus du module de dimensionnement (ou de la fiche d'ouvrage) : le projet et son arborescence à GAUCHE (Projet > familles > ouvrages), la maquette IFC à DROITE
+   (le lecteur de la Vue globale, réutilisé : lib/ifc/ifc-ui.js, chargement de la maquette par vueGlobaleJs, rien n'est recopié). En dessous : la vue de calcul de l'ouvrage choisi.
+   - Clic sur le projet = maquette entière ; sur une famille = tous ses ouvrages en surbrillance ; sur un ouvrage = cet ouvrage ; clic dans la maquette = surbrillance ET sélection dans l'arborescence.
+   - Plusieurs ouvrages choisis (touche Ctrl/Maj ou bouton « Ajouter à la sélection ») : la vue de calcul montre chacun d'eux.
+   - « Fusionner » : deux ouvrages ou plus du MÊME module (ici : poutres) deviennent UN ouvrage de calcul (poutre continue). La partie déterministe (longueurs, appuis, charges) est calculée ici en JS ;
+     l'IA (fonction « fiche-ia » par window.dimIaCall, contexte client, aucune écriture directe en base) vérifie la cohérence et explique ; rien n'est appliqué avant « Valider ». Les ouvrages d'origine sont gardés (rattachés) ; « Défusionner » les rend.
+   - L'arborescence est construite par UNE seule fonction (cvgConstruireArbre) ; cvgBrancherArbre(f) permet de la remplacer plus tard (nomenclature famille > ouvrage > rubriques).
+   Tout est local : aucun réseau (hors IA sur demande), aucune bibliothèque externe. Arabe : « Bientôt disponible ». */
+(function(G){
+ 'use strict';
+ var $=function(s,r){ return (r||document).querySelector(s); };
+ var $$=function(s,r){ return Array.prototype.slice.call((r||document).querySelectorAll(s)); };
+ var esc=function(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
+ function T(s){ try{ return G.dimT?G.dimT(s):s; }catch(_){ return s; } }
+ function AR(){ try{ return !!(G.dimLang&&G.dimLang()==='ar'); }catch(_){ return false; } }
+ function ST(){ try{ return (typeof state!=='undefined'&&state)?state:{}; }catch(_){ return {}; } }
+ function arr(a){ return Array.isArray(a)?a:[]; }
+ function toast(m){ try{ if(typeof clipToast==='function') clipToast(m); }catch(_){ } }
+ function ouverte(){ var o=document.getElementById('overlay'); return !!(o&&o.classList.contains('open')); }
+ function r3(x){ return Math.round(x*1000)/1000; }
+ function fr(x){ return String(r3(+x)).replace('.',','); }
+ function clone(o){ return JSON.parse(JSON.stringify(o)); }
+
+ var CV={ouvert:false,sel:[],noeud:'',plies:{},panel:null,cur:null,esp:'',swap:false,obs:null,vuesPlie:false,MQ:null,dlg:null};
+
+ /* ---------- données : les ouvrages du projet ---------- */
+ function tasks(){ return arr(ST().tasks).filter(function(t){ return t&&t.id&&!t.supprime&&!t.deleted; }); }
+ function tById(id){ var L=tasks(); for(var i=0;i<L.length;i++) if(L[i].id===id) return L[i]; return null; }
+ function estBE(){ try{ return !!(G.pilotageType&&G.pilotageType()==='bureau_etudes'); }catch(_){ return false; } }
+ function missions(){ try{ return typeof G.beMissionsAll==='function'?arr(G.beMissionsAll()):[]; }catch(_){ return []; } }
+ function missionDe(t){ if(!t) return null; var L=missions(); for(var i=0;i<L.length;i++){ var m=L[i]; if((m.projet&&t.mbf&&t.mbf.projet===m.projet)||arr(m.ouvrages).some(function(o){ return o&&o.taskId===t.id; })) return m; } return null; }
+ function missionLib(m){ return (m.client||T('(Sans nom)'))+(m.projet?' — '+m.projet:''); }
+ /* racine de l'arborescence : le projet en EG, la MISSION de l'ouvrage ouvert en BE (pas de bibliothèque projet en BE) */
+ function racine(){ var m=estBE()?missionDe(tById(CV.cur)):null; return {type:m?'mission':'projet',mission:m,nom:m?missionLib(m):projetNom()}; }
+ function dansRacine(t,r){ return !r.mission||missionDe(t)===r.mission||(missionDe(t)&&missionDe(t).id===r.mission.id); }
+ function projetNom(){ var p=G.PILOTAGE_PROJET||{}, s=ST(); return p.nom||(s.projet&&s.projet.nom)||T('Projet'); }
+ function typesStr(){ try{ return typeof G.L_typesStructure==='function'?arr(G.L_typesStructure()):[]; }catch(_){ return []; } }
+ function typeNom(t){ if(!t||!t.typeStructureId) return ''; var L=typesStr(); for(var i=0;i<L.length;i++) if(L[i].id===t.typeStructureId) return L[i].nom; return ''; }
+ var CATS={poteau:'Poteaux',poutre:'Poutres',dalle:'Dalles',mur:'Murs',fondation:'Fondations',semelle:'Semelles',escalier:'Escaliers',toit:'Toitures',porte:'Portes',fenetre:'Fenêtres',revetement:'Revêtements',proxy:'Éléments divers',longrine:'Longrines',pieu:'Pieux',voile:'Voiles',garde_corps:'Garde-corps',rampe:'Rampes',poutrelle:'Poutrelles'};
+ function famDe(t){
+  var c=t.ifc&&t.ifc.cat; if(c) return {k:'cat:'+c,nom:CATS[c]||(String(c).charAt(0).toUpperCase()+String(c).slice(1)+'s')};
+  var tn=typeNom(t); if(tn) return {k:'ts:'+t.typeStructureId,nom:tn};
+  try{ if(typeof G.taskFamille==='function'){ var ft=G.taskFamille(t); if(ft&&ft.nom) return {k:'ft:'+ft.id,nom:ft.nom}; } }catch(_){ }
+  return {k:'autres',nom:'Autres ouvrages'};
+ }
+ /* UNE SEULE fonction construit l'arborescence {id,nom,type:'projet'|'famille'|'ouvrage',tid,enfants}. À remplacer plus tard par cvgBrancherArbre(f) (nomenclature de l'import : famille > ouvrage > rubriques). */
+ function construireDefaut(r){
+  r=r||racine(); var fams={}, ordre=[];
+  tasks().forEach(function(t){
+   if(t.fusionId||!dansRacine(t,r)) return;
+   var f=famDe(t); if(!fams[f.k]){ fams[f.k]={id:'fam:'+f.k,nom:f.nom,type:'famille',enfants:[]}; ordre.push(f.k); }
+   var n={id:'ouv:'+t.id,nom:t.quoi||t.nom||t.id,type:'ouvrage',tid:t.id,enfants:[]};
+   if(t.fusion&&arr(t.fusion.sources).length) arr(t.fusion.sources).forEach(function(sid){ var s=tById(sid); if(s) n.enfants.push({id:'ouv:'+s.id,nom:s.quoi||s.nom||s.id,type:'ouvrage',tid:s.id,origine:true,enfants:[]}); });
+   fams[f.k].enfants.push(n);
+  });
+  return {id:'projet',nom:r.nom,type:'projet',racine:r.type,enfants:ordre.map(function(k){ return fams[k]; })};
+ }
+ var construire=construireDefaut;
+ G.cvgConstruireArbre=function(r){ return construire(r||racine()); };
+ G.cvgBrancherArbre=function(f){ construire=(typeof f==='function')?f:construireDefaut; try{ rendreArbre(); }catch(_){ } };
+ function noeuds(n,acc){ acc=acc||[]; acc.push(n); arr(n.enfants).forEach(function(c){ noeuds(c,acc); }); return acc; }
+ function noeudPar(id){ var A=noeuds(G.cvgConstruireArbre()); for(var i=0;i<A.length;i++) if(A[i].id===id) return A[i]; return null; }
+ function tidsDe(n){ var o=[]; if(n.type==='ouvrage'&&n.tid&&!n.origine) o.push(n.tid); else if(n.type==='famille') arr(n.enfants).forEach(function(c){ if(c.tid) o.push(c.tid); }); return o; }
+ function chemin(tid){ var arbre=G.cvgConstruireArbre(), res=[]; (function rec(n,pile){ if(n.type==='ouvrage'&&n.tid===tid&&!res.length) res=pile.slice(); arr(n.enfants).forEach(function(c){ rec(c,pile.concat([n.id])); }); })(arbre,[]); return res; }
+
+ /* ---------- maquette : surbrillance ---------- */
+ function elemDe(tid){ var t=tById(tid); if(!t) return []; var M=CV.MQ&&CV.MQ.M; var out=[]; if(t.fusion) arr(t.fusion.sources).forEach(function(s){ out=out.concat(elemDe(s)); }); if(t.ifcGuid&&M) arr(M.elements).forEach(function(e){ if(e.guid===t.ifcGuid) out.push('e'+e.id); }); return out; }
+ function surbrillance(){ var vg=G.ifcUi&&G.ifcUi.vg; if(!vg||!vg.actif()||!CV.MQ) return; var k=[]; CV.sel.forEach(function(tid){ k=k.concat(elemDe(tid)); }); try{ vg.surbrillance(k); }catch(e){ try{ console.error(e); }catch(_){ } } }
+ function tidDeElem(k){ var M=CV.MQ&&CV.MQ.M; if(!M||!k||k[0]!=='e') return null; var id=+k.slice(1), el=null; arr(M.elements).forEach(function(e){ if(e.id===id) el=e; }); if(!el||!el.guid) return null; var L=tasks(); for(var i=0;i<L.length;i++) if(L[i].ifcGuid===el.guid) return L[i].id; return null; }
+ function surMaquette(k){
+  if(!k){ CV.sel=[]; CV.noeud='projet'; majTout(); return; }
+  var tid=tidDeElem(k); if(!tid||!noeudPar('ouv:'+tid)) return; /* hors de la mission (BE) : seulement la surbrillance du lecteur */
+  CV.sel=[tid]; CV.noeud='ouv:'+tid; chemin(tid).forEach(function(c){ CV.plies[c]=true; });
+  majTout(); if(tid!==CV.cur) basculer(tid);
+ }
+ function majMaquette(){
+  var host=$('#cvgMq'); if(!host) return; if(!CV.ouvert) return;
+  var api=G.vueGlobale&&G.vueGlobale.maquette; if(!api){ host.innerHTML='<div class="cvgNo">'+esc(T('La maquette n’est pas disponible.'))+'</div>'; return; }
+  if(!host.firstChild) host.innerHTML='<div class="cvgNo">'+esc(T('Lecture de la maquette…'))+'</div>';
+  api.pret(function(MQ,msg){
+   if(!CV.ouvert||$('#cvgMq')!==host) return;
+   if(!MQ||!G.ifcUi||!G.ifcUi.vg){ CV.MQ=null; host.innerHTML='<div class="cvgNo">'+esc(msg||T('Aucune maquette dans ce projet.'))+'</div>'; return; }
+   CV.MQ=MQ;
+   try{ G.ifcUi.vg.integrer(host,api.opts({onSel:surMaquette})); }catch(e){ try{ console.error('maquette',e); }catch(_){ } host.innerHTML='<div class="cvgNo">'+esc(T('La maquette n’a pas pu être affichée.'))+'</div>'; return; }
+   surbrillance();
+  });
+ }
+ function detruireMaquette(){ try{ var vg=G.ifcUi&&G.ifcUi.vg, h=$('#cvgMq'); if(vg&&vg.actif()&&h&&h.classList.contains('ifcEmb')) vg.detruire(); }catch(_){ } try{ var h2=CV.panel&&$('#cvgMq',CV.panel); if(h2&&!h2.classList.contains('ifcEmb')) h2.innerHTML=''; }catch(_){ } }
+
+ /* ---------- fiche : changer d'ouvrage sans fermer la fenêtre ---------- */
+ function basculer(tid){
+  CV.swap=true;
+  setTimeout(function(){ try{ if(typeof G.ficheOuvrir==='function') G.ficheOuvrir(tid); else if(typeof G.openTaskDetail==='function'){ G.__fichePermit=true; try{ G.openTaskDetail(tid); }finally{ G.__fichePermit=false; } } }catch(e){ try{ console.error(e); }catch(_){ } } },0);
+ }
+
+ /* ---------- sélection ---------- */
+ function choisir(id,ajout){
+  var n=noeudPar(id); if(!n) return;
+  if(n.type==='projet'){ CV.sel=[]; CV.noeud='projet'; }
+  else if(n.type==='famille'){ CV.sel=tidsDe(n); CV.noeud=n.id; CV.plies[n.id]=true; }
+  else{
+   var tid=n.tid, i=CV.sel.indexOf(tid);
+   if(ajout){ if(i>=0) CV.sel.splice(i,1); else CV.sel.push(tid); CV.noeud=CV.sel.length?'ouv:'+CV.sel[CV.sel.length-1]:'projet'; }
+   else{ CV.sel=[tid]; CV.noeud=n.id; }
+  }
+  majTout();
+  if(n.type==='ouvrage'&&!ajout&&CV.sel.length===1&&CV.sel[0]!==CV.cur) basculer(CV.sel[0]);
+ }
+
+ /* ---------- rendu ---------- */
+ function nomsSel(){ return CV.sel.map(function(id){ var t=tById(id); return t?(t.quoi||t.id):id; }); }
+ function nodeHtml(n,niv){
+  var kids=arr(n.enfants), open=!!CV.plies[n.id]||(n.type==='projet'&&CV.treeRoot), on, aj='';
+  if(n.type==='projet') on=CV.noeud==='projet'; else if(n.type==='famille') on=CV.noeud===n.id; else on=CV.sel.indexOf(n.tid)>=0;
+  var h='<li role="none"><div class="cvgRow'+(on?' on':'')+'" style="padding-left:'+(niv*16)+'px" data-n="'+esc(n.id)+'">';
+  h+=kids.length?'<button type="button" class="cvgCh" data-cvg="pli" data-n="'+esc(n.id)+'" aria-expanded="'+(open?'true':'false')+'" aria-label="'+esc(T(open?'Replier':'Déplier')+' : '+n.nom)+'">'+(open?'▾':'▸')+'</button>':'<span class="cvgCh0"></span>';
+  h+='<button type="button" class="cvgLb" role="treeitem" aria-selected="'+(on?'true':'false')+'"'+(kids.length?' aria-expanded="'+(open?'true':'false')+'"':'')+' data-cvg="sel" data-n="'+esc(n.id)+'">'+esc(n.nom)+(n.type==='famille'?' <small>('+kids.length+')</small>':'')+(n.origine?' <small>'+esc(T('origine'))+'</small>':'')+'</button>';
+  if(n.type==='ouvrage'&&!n.origine) h+='<button type="button" class="cvgAj" data-cvg="aj" data-n="'+esc(n.id)+'" aria-pressed="'+(on?'true':'false')+'" aria-label="'+esc(T('Ajouter à la sélection')+' : '+n.nom)+'" title="'+esc(T('Ajouter à la sélection'))+'">'+(on?'✓':'＋')+'</button>';
+  h+='</div>';
+  if(kids.length&&open) h+='<ul role="group">'+kids.map(function(c){ return nodeHtml(c,niv+1); }).join('')+'</ul>';
+  return h+'</li>';
+ }
+ function rendreArbre(){ var z=$('#cvgTree'); if(!z) return; var sc=z.scrollTop; var a=G.cvgConstruireArbre(); z.innerHTML='<ul role="tree" aria-label="'+esc(T(a.racine==='mission'?'Mission':'Projet'))+'">'+nodeHtml(a,0)+'</ul>'; z.scrollTop=sc; }
+ /* ----- vue de calcul compacte (lecture seule) d'une poutre : travées, appuis, charges, section ----- */
+ var COUL=['#2F6FB3','#C07A12','#7A52B8','#2E8F70','#C0463A','#8A7A1A'];
+ function extent(spans,pos,c){ var tot=pos[pos.length-1]||1, rep=(c.repere!=='global'&&c.repere!=null)?(+c.repere||1):0, s0=rep?pos[rep-1]:0, nu=+c.nu_gauche_m||0, pt=(c.forme==='ponctuelle'||c.forme==='couple'), dl=rep?(spans[rep-1]-nu):(tot-nu), Xa=s0+nu, len=pt?0:((c.longueur_m!=null&&c.longueur_m!=='')?+c.longueur_m:Math.max(dl,0)); return {a:Xa,b:Xa+Math.max(len,0),pt:pt}; }
+ function svgPoutre(t){
+  var dp=t.dimPC; if(!dp||!arr(dp.travees).length) return '';
+  var sp=dp.travees.map(function(x){ return +x.portee_m||0; }), tot=sp.reduce(function(a,b){ return a+b; },0)||1, pos=[0]; sp.forEach(function(L){ pos.push(pos[pos.length-1]+L); });
+  var W=600,pl=34,bw=W-2*pl,sx=bw/tot,y0=78,bh=16,X=function(m){ return r3(pl+m*sx); }, s='';
+  s+='<rect x="'+pl+'" y="'+y0+'" width="'+bw+'" height="'+bh+'" fill="none" stroke="currentColor" stroke-width="1.5"/>';
+  pos.forEach(function(m,i){ var x=X(m), ap=arr(dp.appuis)[i]||{}; s+='<path d="M'+x+' '+(y0+bh)+' L'+(x-9)+' '+(y0+bh+16)+' L'+(x+9)+' '+(y0+bh+16)+' Z" fill="none" stroke="currentColor" stroke-width="1.5"/>'; if(ap.blocage_rotation) s+='<line x1="'+(x-11)+'" y1="'+(y0+bh+18)+'" x2="'+(x+11)+'" y2="'+(y0+bh+18)+'" stroke="currentColor" stroke-width="3"/>'; });
+  arr(dp.charges).forEach(function(c,i){
+   var e=extent(sp,pos,c), col=COUL[i%COUL.length], v=+c.valeur_gauche||0, xa=X(e.a), xb=X(e.b);
+   if(c.forme==='ponctuelle'){ s+='<line x1="'+xa+'" y1="'+(y0-36)+'" x2="'+xa+'" y2="'+y0+'" stroke="'+col+'" stroke-width="2"/><path d="M'+(xa-5)+' '+(y0-8)+' L'+xa+' '+y0+' L'+(xa+5)+' '+(y0-8)+'" fill="none" stroke="'+col+'" stroke-width="2"/><text x="'+xa+'" y="'+(y0-40)+'" text-anchor="middle" font-size="11" fill="'+col+'">'+fr(v)+' kN</text>'; }
+   else if(c.forme==='couple'){ s+='<circle cx="'+xa+'" cy="'+(y0-16)+'" r="9" fill="none" stroke="'+col+'" stroke-width="2"/><text x="'+xa+'" y="'+(y0-30)+'" text-anchor="middle" font-size="11" fill="'+col+'">'+fr(v)+' kN·m</text>'; }
+   else{ var h=26, lab=fr(v)+(c.valeur_droite!=null&&c.valeur_droite!==''?'–'+fr(+c.valeur_droite):'')+' kN/m'; s+='<rect x="'+xa+'" y="'+(y0-h)+'" width="'+Math.max(2,xb-xa)+'" height="'+h+'" fill="none" stroke="'+col+'" stroke-width="1.5" stroke-dasharray="5 3"/>'; if(xb-xa>70) s+='<text x="'+r3((xa+xb)/2)+'" y="'+(y0-h-4)+'" text-anchor="middle" font-size="11" fill="'+col+'">'+lab+'</text>'; }
+  });
+  var yc=y0+bh+40;
+  sp.forEach(function(L,i){ var xa=X(pos[i]), xb=X(pos[i+1]); s+='<line x1="'+xa+'" y1="'+yc+'" x2="'+xb+'" y2="'+yc+'" stroke="currentColor" stroke-width="1"/><line x1="'+xa+'" y1="'+(yc-5)+'" x2="'+xa+'" y2="'+(yc+5)+'" stroke="currentColor"/><line x1="'+xb+'" y1="'+(yc-5)+'" x2="'+xb+'" y2="'+(yc+5)+'" stroke="currentColor"/>'; if(xb-xa>=46) s+='<text x="'+r3((xa+xb)/2)+'" y="'+(yc-6)+'" text-anchor="middle" font-size="12" fill="currentColor">L'+(i+1)+' = '+fr(L)+' m</text>'; });
+  s+='<text x="'+pl+'" y="'+(yc+22)+'" font-size="12" fill="currentColor">'+esc(T('Longueur totale'))+' = '+fr(tot)+' m · '+esc(T('section'))+' '+fr(+dp.b_cm||0)+' × '+fr(+dp.h_cm||0)+' cm · '+esc(dp.classeGlobale||'')+'</text>';
+  return '<svg viewBox="0 0 '+W+' '+(yc+34)+'" role="img" aria-label="'+esc((t.quoi||t.id)+' : '+sp.length+' '+T('travées'))+'" preserveAspectRatio="xMidYMid meet">'+s+'</svg>';
+ }
+ function figHtml(id){
+  var t=tById(id); if(!t) return '';
+  var sv=(typeNom(t)===TYPE_POUTRE)?svgPoutre(t):'';
+  return '<figure class="cvgFig" data-t="'+esc(id)+'"><figcaption><b>'+esc(t.quoi||t.id)+'</b>'+(typeNom(t)?' · '+esc(typeNom(t)):'')+(t.fusion?' · '+esc(T('ouvrage fusionné'))+' ('+arr(t.fusion.noms).map(esc).join(' + ')+')':'')+'</figcaption>'+(sv||'<p class="cvgNo">'+esc(T('Pas de vue de calcul compacte pour cet ouvrage : ouvrez sa fiche.'))+'</p>')+'</figure>';
+ }
+ function rendreVues(){
+  var z=$('#cvgVues'); if(!z) return;
+  var multi=CV.sel.length>=2, un=CV.sel.length===1?tById(CV.sel[0]):null, h='';
+  if(multi){
+   var an=analyseFusion(CV.sel.map(tById).filter(Boolean));
+   h+='<div class="cvgVH"><button type="button" class="cvgTg" data-cvg="vues" aria-expanded="'+(CV.vuesPlie?'false':'true')+'">'+(CV.vuesPlie?'▸ ':'▾ ')+esc(T('Vue de calcul'))+' : '+esc(nomsSel().join(', '))+'</button></div>';
+   if(!CV.vuesPlie) h+='<div class="cvgFigs">'+CV.sel.map(figHtml).join('')+'</div>';
+   h+='<div class="cvgFus"><button type="button" class="cvgBt" data-cvg="fusionner"'+(an.ok?'':' disabled')+'>'+esc(T('Fusionner'))+'</button>'+(an.ok?'<span class="cvgWhy">'+esc(T('Les ouvrages sont du même type : ils peuvent former une poutre continue.'))+'</span>':'<span class="cvgWhy" role="status">'+esc(an.raison)+'</span>')+'</div>';
+  } else if(un&&un.fusion){
+   h+='<div class="cvgFus"><span class="cvgWhy">'+esc(T('Ouvrage fusionné'))+' : '+esc(arr(un.fusion.noms).join(' + '))+'</span><button type="button" class="cvgBt" data-cvg="defusionner">'+esc(T('Défusionner'))+'</button></div>';
+  }
+  z.innerHTML=h; z.hidden=!h;
+ }
+ function majBarre(){
+  var p=CV.panel; if(!p) return; var b=$('.cvgBody',p), f=$('[data-cvg="panneau"]',p);
+  if(b) b.hidden=!CV.ouvert; if(f){ f.setAttribute('aria-expanded',CV.ouvert?'true':'false'); var c=$('.cvgCh1',f); if(c) c.textContent=CV.ouvert?'▾':'▸'; }
+ }
+ function majTout(){ rendreArbre(); rendreVues(); majBarre(); surbrillance(); }
+ function construirePanneau(){
+  var p=document.createElement('section'); p.id='cvgP'; p.className='cvgP'; p.setAttribute('aria-label',T('Projet et maquette'));
+  if(AR()){ p.innerHTML='<div class="cvgBar"><b>'+esc(T('Projet et maquette'))+'</b></div><p class="cvgNo" role="status">'+esc(T('Bientôt disponible'))+'</p>'; CV.panel=p; return p; }
+  p.innerHTML='<div class="cvgBar"><button type="button" class="cvgFold" data-cvg="panneau" aria-expanded="false"><span class="cvgCh1" aria-hidden="true">▸</span> '+esc(T('Projet et maquette'))+'</button>'
+   +'<span class="cvgBtns"><button type="button" class="cvgBt" data-cvg="deplier">'+esc(T('Tout déplier'))+'</button><button type="button" class="cvgBt" data-cvg="replier">'+esc(T('Tout replier'))+'</button></span></div>'
+   +'<div class="cvgBody" hidden><div class="cvgGrid"><div class="cvgTreeW"><div id="cvgTree" class="cvgTree"></div></div><div class="cvgMqW"><div id="cvgMq" class="cvgMq" role="region" aria-label="'+esc(T('Maquette'))+'"></div></div></div></div>'
+   +'<div id="cvgVues" class="cvgVues" hidden></div>';
+  p.addEventListener('click',clic);
+  CV.panel=p; return p;
+ }
+ function toutDeplier(){ CV.ouvert=true; noeuds(G.cvgConstruireArbre()).forEach(function(n){ if(arr(n.enfants).length) CV.plies[n.id]=true; }); CV.vuesPlie=false; majTout(); majMaquette(); }
+ function toutReplier(){ CV.plies={}; CV.ouvert=false; CV.vuesPlie=true; detruireMaquette(); majTout(); }
+ function clic(e){
+  var b=e.target.closest&&e.target.closest('[data-cvg]'); if(!b||b.disabled) return; var a=b.getAttribute('data-cvg'), n=b.getAttribute('data-n');
+  if(a==='panneau'){ if(CV.ouvert){ CV.ouvert=false; detruireMaquette(); majTout(); } else{ CV.ouvert=true; majTout(); majMaquette(); } return; }
+  if(a==='deplier'){ toutDeplier(); return; }
+  if(a==='replier'){ toutReplier(); return; }
+  if(a==='pli'){ CV.plies[n]=!CV.plies[n]; rendreArbre(); return; }
+  if(a==='sel'){ choisir(n,!!(e.ctrlKey||e.metaKey||e.shiftKey)); return; }
+  if(a==='aj'){ choisir(n,true); return; }
+  if(a==='vues'){ CV.vuesPlie=!CV.vuesPlie; rendreVues(); return; }
+  if(a==='fusionner'){ ouvrirFusion(CV.sel.slice()); return; }
+  if(a==='defusionner'){ defusionner(CV.sel[0]); return; }
+ }
+
+ /* ---------- montage dans la fiche (appelé par pgEspacesJs après l'ouverture d'une fiche d'ouvrage) ---------- */
+ G.cvgMonter=function(id,esp){
+  var t=tById(id), mb=document.getElementById('modalBody'); if(!t||!mb||!mb.querySelector('h3')) return;
+  if(!CV.swap||CV.sel.indexOf(id)<0){ CV.sel=[id]; CV.noeud='ouv:'+id; }
+  CV.swap=false; CV.cur=id; CV.esp=esp; css(); surveiller();
+  var neuf=!CV.panel; if(neuf) construirePanneau();
+  inserer(mb);
+  majTout(); if(CV.ouvert&&!AR()) majMaquette();
+ };
+ function inserer(mb){ var h3=mb.querySelector('h3'); if(h3&&CV.panel&&CV.panel.parentNode!==mb) h3.insertAdjacentElement('afterend',CV.panel); }
+ function surveiller(){
+  if(CV.obs) return; var ov=document.getElementById('overlay'), mb=document.getElementById('modalBody'); if(!ov||!mb||!window.MutationObserver) return;
+  CV.obs=new MutationObserver(function(){
+   if(!ouverte()){ if(CV.cur){ CV.cur=null; detruireMaquette(); if(CV.panel&&CV.panel.parentNode) CV.panel.parentNode.removeChild(CV.panel); CV.panel=null; CV.MQ=null; } return; }
+   if(CV.cur&&CV.panel&&CV.panel.parentNode!==mb&&G._ficheIaId===CV.cur&&mb.querySelector('h3 #e-titre')){ inserer(mb); majTout(); }
+  });
+  CV.obs.observe(ov,{attributes:true,attributeFilter:['class']}); CV.obs.observe(mb,{childList:true});
+ }
+
+ /* ============================== Fusion de poutres ============================== */
+ var TYPE_POUTRE='Poutres & éléments horizontaux';
+ var COH=[['materiau','Matériau','beton_arme'],['classeGlobale','Classe de béton',''],['classeAcier','Classe d’acier',''],['b_cm','Largeur b (cm)',''],['h_cm','Hauteur h (cm)',''],['termeGlobal','Durée du chargement','court'],['enrobage_cm','Enrobage (cm)',3],['classeExposition','Classe d’exposition','XC1'],['poidsPropre','Poids propre',false]];
+ function dpDe(t){ try{ if(G.DIM_DATA&&typeof G.DIM_DATA.dimPC==='function') return G.DIM_DATA.dimPC(t); }catch(_){ } return t.dimPC||null; }
+ function valCoh(dp,k,d){ var v=dp[k]; if(v===undefined||v===null||v==='') v=d; if(typeof v==='boolean') return v?'oui':'non'; return String(v); }
+ function nomFusion(noms){
+  var m=noms.map(function(n){ return /^(.*?)(\d+)$/.exec(String(n).trim()); });
+  if(m.every(Boolean)&&m.every(function(x){ return x[1]===m[0][1]; })) return m[0][1]+m.map(function(x){ return x[2]; }).join('-');
+  return noms.join('-');
+ }
+ /* fusion des poutres : longueurs = somme, appuis = extrémités + jonctions (appuis intermédiaires), charges reprises et décalées */
+ function fusionPoutres(items,aligner){
+  var ref=items[0].dp, dp=clone(ref), travees=[], appuis=[], charges=[], off=0, nT=0, notes=[];
+  Object.keys(dp).forEach(function(k){ if(k.charAt(0)==='_'&&k!=='_maxStep') delete dp[k]; });
+  items.forEach(function(it,i){
+   var d=it.dp, sp=arr(d.travees).map(function(x){ return +x.portee_m||0; }), L=sp.reduce(function(a,b){ return a+b; },0);
+   arr(d.travees).forEach(function(x){ travees.push(clone(x)); });
+   var ap=arr(d.appuis).map(clone); while(ap.length<sp.length+1) ap.push({raideur_kN_m:null,blocage_rotation:false});
+   if(i===0) appuis=ap;
+   else{
+    var a=appuis[appuis.length-1], b=ap[0];
+    if(JSON.stringify(a)!==JSON.stringify(b)){ appuis[appuis.length-1]={raideur_kN_m:null,blocage_rotation:false}; notes.push(T('Appui entre')+' « '+items[i-1].nom+' » '+T('et')+' « '+it.nom+' » : '+T('réglages différents, appui simple retenu.')); }
+    appuis=appuis.concat(ap.slice(1));
+   }
+   arr(d.charges).forEach(function(c){
+    var n=clone(c), global=(n.repere==='global'||n.repere==null||n.repere==='');
+    if(global){ var nu=+n.nu_gauche_m||0; n.repere='global'; n.nu_gauche_m=r3(nu+off); if(n.forme==='repartie'&&(n.longueur_m==null||n.longueur_m==='')) n.longueur_m=r3(Math.max(L-nu,0)); }
+    else n.repere=String((+n.repere||1)+nT);
+    if(n.groupe!=null&&n.groupe!=='') n.groupe=String(n.groupe)+'@'+(i+1);
+    charges.push(n);
+   });
+   off+=L; nT+=sp.length;
+  });
+  dp.travees=travees; dp.appuis=appuis; dp.charges=charges; dp.resultats=null; dp.statut='a_calculer'; dp.convoiActif=false; dp.zone={debut:null,fin:null};
+  dp._maxStep=Math.max(1,Math.min.apply(null,items.map(function(it){ return +it.dp._maxStep||1; })));
+  return {dp:dp,notes:notes,total:off,nTravees:nT};
+ }
+ var MODULES_FUSION={}; MODULES_FUSION[TYPE_POUTRE]={fusion:fusionPoutres,libelle:'poutre continue'};
+ G.cvgModulesFusion=MODULES_FUSION;
+ /* analyse déterministe (aucune IA) : type commun, module fusionnable, cohérence des caractéristiques */
+ function analyseFusion(L,opts){
+  opts=opts||{}; var res={ok:false,refus:true,raison:'',incoh:[],items:[],module:''};
+  if(L.length<2){ res.raison=T('Choisissez au moins deux ouvrages.'); return res; }
+  var sans=L.filter(function(t){ return !typeNom(t); });
+  if(sans.length){ res.raison=T('Fusion impossible')+' : « '+(sans[0].quoi||sans[0].id)+' » '+T('n’est rattaché à aucun module de dimensionnement.'); return res; }
+  var noms={}; L.forEach(function(t){ noms[typeNom(t)]=1; }); var tn=Object.keys(noms);
+  if(tn.length>1){ res.raison=T('Fusion impossible')+' : '+T('les ouvrages ne sont pas du même type')+' ('+tn.join(' / ')+').'; return res; }
+  res.module=tn[0]; var m=MODULES_FUSION[res.module];
+  if(!m){ res.raison=T('Fusion impossible')+' : '+T('pas encore disponible pour le module')+' « '+res.module+' ».'; return res; }
+  var ms={}; L.forEach(function(t){ var m=missionDe(t); ms[m?m.id:'-']=1; });
+  if(estBE()&&Object.keys(ms).length>1){ res.raison=T('Fusion impossible')+' : '+T('les ouvrages ne sont pas de la même mission.'); return res; }
+  var dej=L.filter(function(t){ return t.fusion||t.fusionId; });
+  if(dej.length){ res.raison=T('Fusion impossible')+' : « '+(dej[0].quoi||dej[0].id)+' » '+T('est déjà fusionné ou fait partie d’une fusion. Défusionnez d’abord.'); return res; }
+  var items=L.map(function(t){ return {t:t,nom:t.quoi||t.id,dp:dpDe(t)}; });
+  var vide=items.filter(function(it){ return !it.dp||!arr(it.dp.travees).length; });
+  if(vide.length){ res.raison=T('Fusion impossible')+' : « '+vide[0].nom+' » '+T('n’a pas de travée saisie.'); return res; }
+  var roule=items.filter(function(it){ return it.dp.convoiActif; });
+  if(roule.length){ res.raison=T('Fusion impossible')+' : « '+roule[0].nom+' » '+T('utilise une charge roulante (non reprise dans la fusion).'); return res; }
+  res.refus=false; res.ok=true; res.items=items;
+  COH.forEach(function(c){ var vals=items.map(function(it){ return valCoh(it.dp,c[0],c[2]); }); if(vals.some(function(v){ return v!==vals[0]; })) res.incoh.push({cle:c[0],nom:c[1],valeurs:vals}); });
+  return res;
+ }
+ function planFusion(L,opts){
+  opts=opts||{}; var a=analyseFusion(L,opts); if(!a.ok) return a;
+  var items=a.items; if(opts.ordre){ var o=[]; opts.ordre.forEach(function(id){ items.forEach(function(it){ if(it.t.id===id) o.push(it); }); }); if(o.length===items.length) items=o; }
+  a.items=items; a.nom=opts.nom||nomFusion(items.map(function(it){ return it.nom; }));
+  var f=MODULES_FUSION[a.module].fusion(items,!!opts.aligner); a.dp=f.dp; a.notes=f.notes; a.total=f.total;
+  a.resume={travees:f.dp.travees.map(function(x){ return +x.portee_m; }),nAppuis:f.dp.appuis.length,nCharges:f.dp.charges.length,total:f.total};
+  a.aligne=a.incoh.length>0&&!!opts.aligner;
+  a.ok=a.incoh.length===0||!!opts.aligner; a.type=a.incoh.length&&!opts.aligner?'incoherent':'ok';
+  return a;
+ }
+ G.cvgAnalyseFusion=function(ids,opts){ return planFusion(ids.map(tById).filter(Boolean),opts); };
+
+ var SEQ=0;
+ function texteIA(p){
+  var l=['Vérification d’une fusion d’ouvrages de calcul (module « '+p.module+' »). Ne modifie rien : réponds seulement par un avis.'];
+  p.items.forEach(function(it,i){ var d=it.dp; l.push((i+1)+') « '+it.nom+' » : travées '+arr(d.travees).map(function(x){ return fr(+x.portee_m)+' m'; }).join(' + ')+' ; section '+fr(+d.b_cm||0)+' × '+fr(+d.h_cm||0)+' cm ; béton '+(d.classeGlobale||'?')+' ; acier '+(d.classeAcier||'?')+' ; matériau '+(d.materiau||'beton_arme')+' ; '+arr(d.charges).length+' charge(s).'); });
+  l.push('Résultat calculé par l’application : ouvrage « '+p.nom+' », travées '+p.resume.travees.map(function(x){ return fr(x)+' m'; }).join(' + ')+' (total '+fr(p.resume.total)+' m), '+p.resume.nAppuis+' appuis (les jonctions deviennent des appuis intermédiaires), '+p.resume.nCharges+' charge(s) regroupée(s).');
+  if(p.incoh.length) l.push('Incohérences repérées : '+p.incoh.map(function(c){ return c.nom+' ('+c.valeurs.join(' / ')+')'; }).join(' ; ')+'.');
+  l.push('Question : ces ouvrages sont-ils du même type et leurs caractéristiques sont-elles cohérentes (matériau, classe, section) pour former une poutre continue ? En français simple, 6 phrases au plus.');
+  return l.join('\n');
+ }
+ function iaVerifier(p,fin){
+  var tok=++SEQ, fini=false;
+  var fait=function(o){ if(fini||tok!==SEQ) return; fini=true; clearTimeout(tmr); fin(o); };
+  var tmr=setTimeout(function(){ fait({off:true,msg:T('Le délai est dépassé : l’IA n’a pas répondu. La vérification locale reste valable.')}); },25000);
+  if(typeof G.dimIaCall!=='function'){ setTimeout(function(){ fait({off:true,msg:T('L’assistant IA n’est pas disponible pour l’instant. La vérification locale ci-dessus a été faite.')}); },0); return; }
+  var ctx=null; try{ ctx=G.vueGlobale&&G.vueGlobale.maquette&&G.vueGlobale.maquette.contexte(); }catch(_){ }
+  var body={mode:'action',action:'rapport',message:'Vérifier la fusion d’ouvrages',type:'Vérification de fusion d’ouvrages',domaines:['Technique'],perimetre:{batiment:'',niveau:'Tous les niveaux',lot:'Tous les lots'},description:texteIA(p),entree:'',pieces:[],demande_recue:null,photos:[]};
+  if(ctx) body.contexte=ctx;
+  Promise.resolve().then(function(){ return G.dimIaCall(body); }).then(function(x){
+   var j=x&&x.j, d=j&&j.data;
+   if(x&&x.resp&&x.resp.ok&&d&&d.type_reponse!=='outil'){ var tx=d.texte||d.resume||arr(d.sections).map(function(s){ return s.texte; }).join(' ')||''; if(tx){ fait({ok:true,texte:String(tx),points:arr(d.points)}); return; } }
+   if(j&&j.polite){ fait({off:true,msg:j.polite}); return; }
+   fait({off:true,msg:T('L’IA n’a pas pu donner d’avis. La vérification locale reste valable.')});
+  }).catch(function(){ fait({off:true,msg:T('Pas de réponse de l’IA : vérifiez la connexion. La vérification locale reste valable.')}); });
+ }
+ /* fenêtre « Fusionner » : tout est présenté, rien n'est écrit avant « Valider » */
+ function ouvrirFusion(ids){
+  fermerDlg();
+  var D={ids:ids.slice(),nomPerso:'',aligner:false,ia:{st:'load'}};
+  var ov=document.createElement('div'); ov.className='pcFeuOv dvOv cvgOv'; ov.setAttribute('role','dialog'); ov.setAttribute('aria-modal','true'); ov.setAttribute('aria-label',T('Fusionner des ouvrages')); document.body.appendChild(ov); CV.dlg=ov; ov._D=D;
+  function plan(){ return planFusion(D.ids.map(tById).filter(Boolean),{ordre:D.ids,nom:D.nomPerso||undefined,aligner:D.aligner}); }
+  function dessiner(){
+   var p=plan(), ia=D.ia;
+   if(!p.items.length||p.refus){ ov.innerHTML='<div class="pcFeuCard dvCard cvgDlg"><div class="cvgDH"><h4>'+esc(T('Fusionner des ouvrages'))+'</h4><button type="button" class="cvgBt" data-d="fermer">'+esc(T('Fermer'))+'</button></div><p role="status">'+esc(p.raison)+'</p></div>'; return; }
+   var h='<div class="pcFeuCard dvCard cvgDlg"><div class="cvgDH"><h4>'+esc(T('Fusionner en'))+' '+esc(T(MODULES_FUSION[p.module].libelle))+'</h4><button type="button" class="cvgBt" data-d="fermer">'+esc(T('Fermer'))+'</button></div>';
+   h+='<h5 class="dvH5">'+esc(T('Ouvrages (ordre des travées)'))+'</h5><ol class="cvgOrd">'+p.items.map(function(it,i){ var sp=arr(it.dp.travees).map(function(x){ return fr(+x.portee_m); }).join(' + '); return '<li><span><b>'+esc(it.nom)+'</b> · '+esc(sp)+' m</span><span class="cvgMv"><button type="button" class="cvgBt" data-d="haut" data-i="'+i+'" aria-label="'+esc(T('Monter')+' '+it.nom)+'"'+(i?'':' disabled')+'>↑</button><button type="button" class="cvgBt" data-d="bas" data-i="'+i+'" aria-label="'+esc(T('Descendre')+' '+it.nom)+'"'+(i<p.items.length-1?'':' disabled')+'>↓</button></span></li>'; }).join('')+'</ol>';
+   h+='<label class="cvgNom">'+esc(T('Nom de l’ouvrage fusionné'))+'<input type="text" id="cvgNom" value="'+esc(p.nom)+'" aria-label="'+esc(T('Nom de l’ouvrage fusionné'))+'"></label>';
+   h+='<h5 class="dvH5">'+esc(T('Résultat de la fusion'))+'</h5><ul class="cvgRes"><li>'+esc(T('Longueurs'))+' : '+esc(p.resume.travees.map(fr).join(' + '))+' = <b>'+esc(fr(p.resume.total))+' m</b> ('+p.resume.travees.length+' '+esc(T('travées'))+')</li><li>'+esc(T('Appuis'))+' : '+p.resume.nAppuis+' ('+esc(T('extrémités + appuis intermédiaires aux jonctions'))+')</li><li>'+esc(T('Charges'))+' : '+p.resume.nCharges+' '+esc(T('reprises dans un seul chargement, positions décalées de la longueur des travées précédentes'))+'</li>'+p.notes.map(function(n){ return '<li>'+esc(n)+'</li>'; }).join('')+'</ul>';
+   if(p.incoh.length){ h+='<div class="cvgInc" role="alert"><b>'+esc(T('Caractéristiques différentes'))+'</b><ul>'+p.incoh.map(function(c){ return '<li>'+esc(T(c.nom))+' : '+c.valeurs.map(function(v,i){ return esc(p.items[i].nom)+' = '+esc(v); }).join(' ; ')+'</li>'; }).join('')+'</ul>'+(D.aligner?'<p>'+esc(T('Correction choisie : toutes les caractéristiques suivent'))+' « '+esc(p.items[0].nom)+' ».</p>':'<p>'+esc(T('Corrigez (alignement sur'))+' « '+esc(p.items[0].nom)+' ») '+esc(T('ou refusez la fusion.'))+'</p>')+'</div>'; }
+   h+='<h5 class="dvH5">'+esc(T('Avis de l’IA'))+'</h5><div class="cvgIa" role="status" aria-live="polite">'+(ia.st==='load'?esc(T('Vérification par l’IA en cours…')):ia.ok?esc(ia.texte)+(arr(ia.points).length?'<ul>'+ia.points.map(function(x){ return '<li>'+esc(x)+'</li>'; }).join('')+'</ul>':''):esc(ia.msg||''))+'</div>';
+   var pret=ia.st!=='load';
+   h+='<div class="cvgBtnsD">';
+   if(p.incoh.length&&!D.aligner) h+='<button type="button" class="cvgBt cvgPri" data-d="corriger"'+(pret?'':' disabled')+'>'+esc(T('Corriger sur')+' « '+p.items[0].nom+' »')+'</button><button type="button" class="cvgBt" data-d="refuser">'+esc(T('Refuser'))+'</button>';
+   else h+='<button type="button" class="cvgBt cvgPri" data-d="valider"'+(pret?'':' disabled')+'>'+esc(T('Valider'))+'</button><button type="button" class="cvgBt" data-d="fermer">'+esc(T('Annuler'))+'</button>';
+   h+='</div></div>'; ov.innerHTML=h;
+  }
+  function lancerIA(){ D.ia={st:'load'}; dessiner(); var p=plan(); if(!p.items||!p.items.length||p.refus){ return; } iaVerifier(p,function(o){ if(CV.dlg!==ov) return; D.ia=Object.assign({st:'fin'},o); dessiner(); }); }
+  ov.addEventListener('click',function(e){
+   if(e.target===ov){ fermerDlg(); return; }
+   var b=e.target.closest('[data-d]'); if(!b||b.disabled) return; var a=b.getAttribute('data-d'), i=+b.getAttribute('data-i');
+   if(a==='fermer'||a==='refuser'){ fermerDlg(); return; }
+   if(a==='haut'||a==='bas'){ var j=a==='haut'?i-1:i+1; if(j<0||j>=D.ids.length) return; var x=D.ids[i]; D.ids[i]=D.ids[j]; D.ids[j]=x; D.nomPerso=''; lancerIA(); return; }
+   if(a==='corriger'){ D.aligner=true; D.nomPerso=($('#cvgNom',ov)||{}).value||D.nomPerso; dessiner(); return; }
+   if(a==='valider'){ var nom=(($('#cvgNom',ov)||{}).value||'').trim(); var p=plan(); if(!p.ok) return; appliquerFusion(p,nom||p.nom); fermerDlg(); return; }
+  });
+  ov.addEventListener('input',function(e){ if(e.target&&e.target.id==='cvgNom') D.nomPerso=e.target.value; });
+  ov.addEventListener('keydown',function(e){ if(e.key==='Escape'){ e.stopPropagation(); fermerDlg(); } });
+  lancerIA(); var f=$('[data-d="fermer"]',ov); if(f) try{ f.focus(); }catch(_){ }
+ }
+ function fermerDlg(){ SEQ++; if(CV.dlg){ var o=CV.dlg; CV.dlg=null; if(o.parentNode) o.parentNode.removeChild(o); } }
+ function appliquerFusion(p,nom){
+  var S=ST(), ref=p.items[0].t, id=(typeof G.nextTaskId==='function')?G.nextTaskId():'T-F'+Date.now().toString(36);
+  var extra={typeStructureId:ref.typeStructureId,dimPC:p.dp,fusion:{sources:p.items.map(function(it){ return it.t.id; }),noms:p.items.map(function(it){ return it.nom; }),date:(new Date()).toISOString().slice(0,10),aligne:!!p.aligne}};
+  ['batId','zoneChantierId','zoneChantierIds','zoneFamilleId','familleTypeId','lotId','metId','metier','lot'].forEach(function(k){ if(ref[k]!==undefined) extra[k]=clone(ref[k]); });
+  var nt=(typeof G.taskBase==='function')?G.taskBase(id,nom,ref.niveau||'',extra):Object.assign({id:id,quoi:nom,niveau:ref.niveau||'',etat:'afaire'},extra);
+  nt.nom=nom; nt.dimPC.nom=nom; if(!nt.ifc) nt.ifc=undefined;
+  if(ref.mbf) nt.mbf=clone(ref.mbf);
+  var mi=missionDe(ref); if(mi&&!mi.projet&&Array.isArray(mi.ouvrages)){ var ent=mi.ouvrages.filter(function(o){ return o&&o.taskId===ref.id; })[0]; mi.ouvrages.push(Object.assign({},ent||{},{taskId:id})); }
+  S.tasks.push(nt); p.items.forEach(function(it){ it.t.fusionId=id; });
+  try{ G.persist(); }catch(_){ } try{ if(G.pjDbRefresh) G.pjDbRefresh(); }catch(_){ } try{ if(typeof G.renderAll==='function') G.renderAll(); }catch(_){ }
+  toast(T('Ouvrage fusionné')+' : '+nom+'.');
+  CV.sel=[id]; CV.noeud='ouv:'+id; CV.plies['fam:'+famDe(nt).k]=true; majTout(); basculer(id);
+ }
+ function defusionner(id){
+  var t=tById(id); if(!t||!t.fusion) return;
+  var src=arr(t.fusion.sources), nom=t.quoi||id;
+  var go=function(){
+   var S=ST(); S.tasks=S.tasks.filter(function(x){ return x.id!==id; }); src.forEach(function(s){ var o=tById(s); if(o) delete o.fusionId; });
+   try{ G.persist(); }catch(_){ } try{ if(G.pjDbRefresh) G.pjDbRefresh(); }catch(_){ } try{ if(typeof G.renderAll==='function') G.renderAll(); }catch(_){ }
+   toast(T('Fusion annulée')+' : '+src.map(function(s){ var o=tById(s); return o?(o.quoi||o.id):s; }).join(', ')+'.');
+   CV.sel=src.filter(function(s){ return !!tById(s); }); CV.noeud=CV.sel.length?'ouv:'+CV.sel[0]:'projet';
+   if(CV.sel.length&&CV.cur===id) basculer(CV.sel[0]); else majTout();
+  };
+  fermerDlg();
+  var ov=document.createElement('div'); ov.className='pcFeuOv dvOv cvgOv'; ov.setAttribute('role','dialog'); ov.setAttribute('aria-modal','true'); document.body.appendChild(ov); CV.dlg=ov;
+  ov.innerHTML='<div class="pcFeuCard dvCard cvgDlg"><div class="cvgDH"><h4>'+esc(T('Défusionner'))+'</h4><button type="button" class="cvgBt" data-d="fermer">'+esc(T('Fermer'))+'</button></div><p>'+esc(T('L’ouvrage'))+' « '+esc(nom)+' » '+esc(T('sera supprimé ; les ouvrages d’origine reviennent tels qu’ils étaient'))+' : '+esc(arr(t.fusion.noms).join(', '))+'.</p><div class="cvgBtnsD"><button type="button" class="cvgBt cvgPri" data-d="oui">'+esc(T('Défusionner'))+'</button><button type="button" class="cvgBt" data-d="fermer">'+esc(T('Annuler'))+'</button></div></div>';
+  ov.addEventListener('click',function(e){ if(e.target===ov){ fermerDlg(); return; } var b=e.target.closest('[data-d]'); if(!b) return; var a=b.getAttribute('data-d'); if(a==='fermer'){ fermerDlg(); return; } if(a==='oui'){ fermerDlg(); go(); } });
+  ov.addEventListener('keydown',function(e){ if(e.key==='Escape'){ e.stopPropagation(); fermerDlg(); } });
+  var f=$('[data-d="fermer"]',ov); if(f) try{ f.focus(); }catch(_){ }
+ }
+
+ G.cvgSurMaquette=surMaquette;
+ G.cvgEtat=function(){ return {ouvert:CV.ouvert,sel:CV.sel.slice(),noeud:CV.noeud,cur:CV.cur,plies:Object.assign({},CV.plies)}; };
+
+ /* ---------- styles (jetons de l'appli ; aucun aplat sur les icônes ; cibles ≥ 44 px) ---------- */
+ var CSS_OK=false;
+ function css(){
+  if(CSS_OK||$('#cvgCss')) return; CSS_OK=true; var s=document.createElement('style'); s.id='cvgCss';
+  s.textContent=''
+  +'#cvgP{box-sizing:border-box;margin:8px 0 12px;border:1px solid var(--line,#D6DAD3);border-radius:14px;color:var(--ink,#16232B);font-size:15px;line-height:1.4;max-width:100%}'
+  +'#cvgP *{box-sizing:border-box;min-width:0}'
+  +'#cvgP [hidden]{display:none!important}'
+  +'#cvgP button{font:inherit;font-size:15px;color:inherit;background:none;border:0;border-radius:8px;padding:0 10px;min-height:44px;min-width:44px;cursor:pointer;text-align:left;box-shadow:none;transform:none}'
+  +'#cvgP button:hover{background:rgba(128,128,128,.12)}#cvgP button:disabled{opacity:.4;cursor:not-allowed}'
+  +'#cvgP button:focus-visible,.cvgOv button:focus-visible,.cvgOv input:focus-visible{outline:2px solid #F2B100;outline-offset:2px}'
+  +'#cvgP .cvgBar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px;padding:0 6px}'
+  +'#cvgP .cvgFold{font-weight:600;flex:1 1 auto}#cvgP .cvgCh1{display:inline-block;width:1.2em}'
+  +'#cvgP .cvgBtns{display:flex;flex-wrap:wrap;gap:4px}'
+  +'#cvgP .cvgBt{font-weight:500;text-decoration:underline;text-underline-offset:3px}'
+  +'#cvgP .cvgBody{padding:0 8px 8px}'
+  +'#cvgP .cvgGrid{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}'
+  +'@media (min-width:600px){#cvgP .cvgGrid{grid-template-columns:minmax(200px,34%) minmax(0,1fr)}}'
+  +'#cvgP .cvgTreeW{border:1px solid var(--line,#D6DAD3);border-radius:10px;height:clamp(200px,40vh,340px);overflow:auto;padding:4px}'
+  +'#cvgP .cvgMqW{border:1px solid var(--line,#D6DAD3);border-radius:10px;height:clamp(200px,40vh,340px);position:relative;overflow:hidden}'
+  +'#cvgP .cvgMq{width:100%;height:100%;position:relative}'
+  +'#cvgP .cvgNo{margin:0;padding:12px;color:var(--ink-soft,#5a666e);font-size:14px}'
+  +'#cvgP ul{list-style:none;margin:0;padding:0}'
+  +'#cvgP .cvgRow{display:flex;align-items:center;min-height:44px;border-radius:8px}'
+  +'#cvgP .cvgRow.on{background:rgba(242,177,0,.2)}#cvgP .cvgRow.on .cvgLb{font-weight:700}'
+  +'#cvgP .cvgCh,#cvgP .cvgCh0{flex:0 0 44px;width:44px;text-align:center;padding:0}#cvgP .cvgCh0{display:inline-block}'
+  +'#cvgP .cvgLb{flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#cvgP .cvgLb small{opacity:.7}'
+  +'#cvgP .cvgAj{flex:0 0 44px;width:44px;text-align:center;padding:0}'
+  +'#cvgP .cvgVues{padding:0 8px 8px}'
+  +'#cvgP .cvgFigs{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:4px 0}'
+  +'@media (min-width:1000px){#cvgP .cvgFigs{grid-template-columns:repeat(2,minmax(0,1fr))}}'
+  +'#cvgP .cvgFig{margin:0;border:1px solid var(--line,#D6DAD3);border-radius:10px;padding:6px 8px}#cvgP .cvgFig figcaption{font-size:14px;margin-bottom:2px}#cvgP .cvgFig svg{display:block;width:100%;height:auto;max-height:210px}'
+  +'#cvgP .cvgFus{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:2px 0}#cvgP .cvgWhy{font-size:14px;color:var(--ink-soft,#5a666e);flex:1 1 200px}'
+  +'.cvgOv .cvgDlg{max-width:600px;font-size:15px}.cvgOv .cvgDH{display:flex;align-items:center;justify-content:space-between;gap:8px}.cvgOv .cvgDH h4{margin:0}'
+  +'.cvgOv button{font:inherit;font-size:15px;color:inherit;background:none;border:1px solid var(--line,#D6DAD3);border-radius:10px;padding:0 14px;min-height:44px;min-width:44px;cursor:pointer}'
+  +'.cvgOv button:disabled{opacity:.4;cursor:not-allowed}.cvgOv .cvgPri{border-color:#F2B100;font-weight:700}'
+  +'.cvgOv .cvgOrd{list-style:none;margin:0;padding:0}.cvgOv .cvgOrd li{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px}.cvgOv .cvgMv{display:flex;gap:4px}'
+  +'.cvgOv .cvgNom{display:flex;flex-direction:column;gap:4px;margin:8px 0}.cvgOv .cvgNom input{font:inherit;font-size:16px;min-height:44px;padding:0 10px;border:1px solid var(--line,#D6DAD3);border-radius:10px;background:transparent;color:inherit;width:100%}'
+  +'.cvgOv .cvgRes{margin:0 0 8px;padding-left:18px}.cvgOv .cvgInc{border:1px solid #C0463A;border-radius:10px;padding:8px 12px;margin:8px 0}.cvgOv .cvgInc ul{margin:4px 0;padding-left:18px}'
+  +'.cvgOv .cvgIa{border:1px solid var(--line,#D6DAD3);border-radius:10px;padding:8px 12px;min-height:44px;white-space:pre-line}.cvgOv .cvgBtnsD{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:12px}'
+  +'html[data-theme="sombre"] #cvgP .cvgRow.on{background:rgba(242,177,0,.22)}html[data-theme="sombre"] #cvgP,html[data-theme="sombre"] #cvgP .cvgTreeW,html[data-theme="sombre"] #cvgP .cvgMqW,html[data-theme="sombre"] #cvgP .cvgFig{border-color:rgba(245,216,107,.35)}';
+  document.head.appendChild(s);
+ }
 })(typeof window!=='undefined'?window:globalThis);
 </script>
 </body></html>
