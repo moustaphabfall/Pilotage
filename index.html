@@ -31112,6 +31112,26 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
   }
   const PC_ECM={'C20/25':30000,'C25/30':31000,'C30/37':33000,'C35/45':34000,'C40/50':35000};
   const PC_FYK={'B500':500};
+  /* Classes d'acier de la poutre continue. « B500 » = valeur historique (ductilité non précisée : calcul inchangé).
+     Classes de ductilité A, B, C : EN 10080 et EC2 Annexe C (tableau C.1) : k = (f_t/f_y)k ≥ 1,05 / 1,08 / 1,15 (< 1,35 pour C) et ε_uk ≥ 2,5 / 5,0 / 7,5 %.
+     B400 : nuance déjà employée ailleurs dans l'application (poteau mixte), ductilité non précisée. */
+  const PC_ACIERS={
+   B500:{fyk:500,cl:null,lbl:'B500 · ductilité non précisée (valeur actuelle)'},
+   B500A:{fyk:500,cl:'A',k:1.05,euk:2.5,lbl:'B500 · classe A (ductilité faible)'},
+   B500B:{fyk:500,cl:'B',k:1.08,euk:5,lbl:'B500 · classe B (ductilité normale)'},
+   B500C:{fyk:500,cl:'C',k:1.15,kMax:1.35,euk:7.5,lbl:'B500 · classe C (ductilité élevée)'},
+   B400:{fyk:400,cl:null,lbl:'B400 · ductilité non précisée'}
+  };
+  const pcAcierInfo=c=>PC_ACIERS[c]||PC_ACIERS.B500;
+  const pcFykOf=c=>pcAcierInfo(c).fyk;
+  window.PC_ACIERS_OPTS=()=>Object.keys(PC_ACIERS).map(c=>[c,PC_ACIERS[c].lbl]);
+  const pcFr=(x,n)=>(+x).toFixed(n==null?1:n).replace('.',',');
+  /* limites de redistribution des moments selon la classe (EC2 5.5(6), valeurs recommandées k5 = 0,7 pour B et C, k6 = 0,8 pour A) */
+  const pcDeltaMinClasse=c=>{ const cl=pcAcierInfo(c).cl; return cl==='A'?0.8:0.7; };
+  /* avertissement de ductilité (classe A avec une redistribution plus forte que permis) ; '' si rien à signaler */
+  function pcDuctWarn(dp){ const ac=pcAcierInfo(dp&&dp.classeAcier); if(ac.cl!=='A') return ''; const d=(dp.delta!==undefined&&dp.delta!==null&&dp.delta!=='')?+dp.delta:1; return (d<0.8-1e-9)?'Classe A : la redistribution des moments est limitée à δ ≥ 0,8 (EC2 §5.5(6)) ; δ = '+pcFr(d,2)+' est saisi. Choisir la classe B ou C, ou réduire la redistribution.':''; }
+  function pcDuctNote(c){ const ac=pcAcierInfo(c); if(!ac.cl) return 'Ductilité non précisée : le calcul est inchangé (palier horizontal ; redistribution limitée par le champ δ, au plus 30 %). Choisir la classe A, B ou C pour appliquer les règles de ductilité de l\'EC2.';
+   return 'Classe '+ac.cl+' (EN 10080, EC2 Annexe C) : f_t/f_y ≥ '+pcFr(ac.k,2)+(ac.kMax?' et < '+pcFr(ac.kMax,2):'')+' ; ε_uk ≥ '+pcFr(ac.euk,1)+' %. Diagramme de calcul : palier horizontal (EC2 §3.2.7(2)b, sans limite de déformation) ; la branche inclinée (k = '+pcFr(ac.k,2)+', ε_ud = 0,9·ε_uk = '+pcFr(0.9*ac.euk,2)+' %) n\'est pas utilisée. Redistribution des moments : δ ≥ '+pcFr(pcDeltaMinClasse(c),1)+' (EC2 §5.5(6)). Analyse plastique (EC2 §5.6.2(2)) : '+(ac.cl==='A'?'non admise avec la classe A':'admise (classes B et C)')+' ; non proposée dans ce module.'; }
   function pcE(classe,terme,phi){ const ecm=PC_ECM[classe]||31000; return terme==='differe' ? ecm/(1+(phi||2)) : ecm; }
   function pcFck(classe){ const m=/C(\d+)\//.exec(classe||''); return m?+m[1]:25; }
 
@@ -31132,7 +31152,7 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
   const pcSecV=v=>((v!==null&&v!==undefined&&v!==''&&+v>0)?v:'—');
   const pcF1=v=>String(Math.round(v*10)/10).replace('.',',');
   (window.DIM_DATA=window.DIM_DATA||{})['dimPC']=pcData; /* registre central des données de dimensionnement */
-  function pcData(t){ if(!t.dimPC){ t.dimPC=pcDefaultData(t); try{ if(window.RevitEchange) window.RevitEchange.prefill(t,'dimPC'); }catch(_){ } } if(!t.dimPC.materiau) t.dimPC.materiau='beton_arme'; if(t.quoi&&String(t.quoi).trim()&&t.dimPC.nom!==t.quoi) t.dimPC.nom=t.quoi; if(!PC_EXPO[t.dimPC.classeExposition]) t.dimPC.classeExposition='XC1'; t.dimPC.enrobageNomMin_cm=pcEnrobageNom(t.dimPC).cnomCm; if(!t.dimPC._maxStep) t.dimPC._maxStep=(t.dimPC.resultats?PC_NSTEPS:1); return t.dimPC; }
+  function pcData(t){ if(!t.dimPC){ t.dimPC=pcDefaultData(t); try{ if(window.RevitEchange) window.RevitEchange.prefill(t,'dimPC'); }catch(_){ } } if(!t.dimPC.materiau) t.dimPC.materiau='beton_arme'; if(t.quoi&&String(t.quoi).trim()&&t.dimPC.nom!==t.quoi) t.dimPC.nom=t.quoi; if(!PC_EXPO[t.dimPC.classeExposition]) t.dimPC.classeExposition='XC1'; if(!PC_ACIERS[t.dimPC.classeAcier]) t.dimPC.classeAcier='B500'; t.dimPC.enrobageNomMin_cm=pcEnrobageNom(t.dimPC).cnomCm; if(!t.dimPC._maxStep) t.dimPC._maxStep=(t.dimPC.resultats?PC_NSTEPS:1); return t.dimPC; }
   function pcSyncAppuis(dp){ const need=dp.travees.length+1; while(dp.appuis.length<need) dp.appuis.push({raideur_kN_m:null,blocage_rotation:false}); while(dp.appuis.length>need) dp.appuis.pop(); }
   /* Validation de la poutre : portées, section, enrobage, charges ; utilisée à la saisie (messages), au clic « Calculer » et dans pcCompute (refus). */
   const PC_LIM={L:{min:0.1,max:60},b:{min:5,max:300},h:{min:5,max:500},c:{min:1,max:10}};
@@ -31238,7 +31258,7 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
    const nT=(patch.travees||dp.travees).length;
    [['b_cm','largeur b',10,200,'cm'],['h_cm','hauteur h',15,300,'cm'],['enrobage_cm','enrobage',1,10,'cm']].forEach(([k,nm,lo,hi,u])=>{ if(d[k]!==undefined){ const v=bornes(nm,d[k],lo,hi,u); if(v!==undefined) patch[k]=v; } });
    if(d.classeGlobale!==undefined){ if(PC_ECM[d.classeGlobale]) patch.classeGlobale=d.classeGlobale; else rej.push('béton '+d.classeGlobale); }
-   if(d.classeAcier!==undefined){ if(PC_FYK[d.classeAcier]) patch.classeAcier=d.classeAcier; else rej.push('acier '+d.classeAcier); }
+   if(d.classeAcier!==undefined){ if(PC_ACIERS[d.classeAcier]) patch.classeAcier=d.classeAcier; else rej.push('acier '+d.classeAcier); }
    if(d.termeGlobal!==undefined){ if(d.termeGlobal==='court'||d.termeGlobal==='differe') patch.termeGlobal=d.termeGlobal; else rej.push('module E '+d.termeGlobal); }
    if(d.sens!==undefined){ if(['g2d','d2g','deux'].includes(d.sens)) patch.sens=d.sens; else rej.push('sens '+d.sens); }
    if(Array.isArray(d.appuis)){
@@ -31870,12 +31890,13 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
     return '<h5>2 · Matériau</h5>'+pcMateriauHtml(dp)
      +'<label>Classe de béton <select data-pc="classeGlobale">'+Object.keys(PC_ECM).map(c=>'<option value="'+c+'"'+(dp.classeGlobale===c?' selected':'')+'>'+c+'</option>').join('')+'</select></label>'
      +'<label>Module E <span class="pcInline"><label><input type="radio" name="pcTerme" data-pc="termeGlobal" value="court" '+(dp.termeGlobal!=='differe'?'checked':'')+'> court terme</label> <label><input type="radio" name="pcTerme" data-pc="termeGlobal" value="differe" '+(dp.termeGlobal==='differe'?'checked':'')+'> différé (φ=2)</label></span></label>'
-     +'<label>Acier <select data-pc="classeAcier">'+Object.keys(PC_FYK).map(c=>'<option value="'+c+'"'+(dp.classeAcier===c?' selected':'')+'>'+c+' (fyk='+PC_FYK[c]+' MPa)</option>').join('')+'</select></label>'
+     +'<label>Acier <select data-pc="classeAcier">'+Object.keys(PC_ACIERS).map(c=>'<option value="'+c+'"'+(dp.classeAcier===c?' selected':'')+'>'+PC_ACIERS[c].lbl+' (fyk='+PC_ACIERS[c].fyk+' MPa)</option>').join('')+'</select></label>'
+     +'<details class="pcDuct" style="margin:6px 0 10px"><summary style="min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600">Ductilité de l\'acier</summary><p class="pcNote">'+esc(pcDuctNote(dp.classeAcier))+'</p>'+(pcDuctWarn(dp)?'<p class="pcNote pcDuctWarn" role="status" style="color:#D9574A;font-weight:600">⚠ '+esc(pcDuctWarn(dp))+'</p>':'')+'<button type="button" class="pcDuctClose" style="min-height:44px;min-width:44px" onclick="this.closest(\'details\').open=false">Fermer</button></details>'
      +'<label>Classe d\'exposition <select data-pc="classeExposition">'+Object.keys(PC_EXPO).map(c=>'<option value="'+c+'"'+(pcEnrobageNom(dp).classe===c?' selected':'')+'>'+c+'</option>').join('')+'</select></label>'
      +'<label>Enrobage <input type="number" step="0.5" min="1" data-pc="enrobage_cm" value="'+(dp.enrobage_cm??3)+'"> cm</label>'
      +(()=>{ const e=pcEnrobageNom(dp), al=pcEnrobageAlerte(dp); return '<p class="pcNote pcEnrNote">Enrobage nominal minimal c_nom = c_min,dur ('+e.cminDur+' mm, '+e.classe+') + Δc_dev (10 mm) = '+pcF1(e.cnomCm*10)+' mm ('+pcF1(e.cnomCm)+' cm), classe structurale S4, cadres Ø ≤ 12 mm.</p>'
        +(al?'<p class="pcNote pcEnrWarn" role="status" style="color:#D9574A;font-weight:600">⚠ Enrobage saisi '+pcF1(al.saisi)+' cm inférieur à l\'enrobage nominal minimal '+pcF1(al.cnomCm)+' cm (classe '+al.classe+') : à corriger ou à justifier. Le calcul n\'est pas bloqué.</p>':''); })()
-     +'<p class="pcNote">E = '+pcE(dp.classeGlobale||'C25/30',dp.termeGlobal,2).toFixed(0)+' MPa · Inertie I = b·h³/12 = '+((+dp.b_cm>0&&+dp.h_cm>0)?(( (+dp.b_cm)/100*Math.pow((+dp.h_cm)/100,3)/12 ).toExponential(3)+' m⁴'):'—')+' (section '+pcSecV(dp.b_cm)+'×'+pcSecV(dp.h_cm)+' cm, appliquée à toutes les travées) · fck = '+pcFck(dp.classeGlobale)+' MPa, fyk = '+(PC_FYK[dp.classeAcier||'B500'])+' MPa, d = h − enrobage − Ø cadre − Ø/2 (Ø cadre 8 ou 10 mm, Ø barres 16 mm estimés ; ferraillage EC2 simplifié)</p>';
+     +'<p class="pcNote">E = '+pcE(dp.classeGlobale||'C25/30',dp.termeGlobal,2).toFixed(0)+' MPa · Inertie I = b·h³/12 = '+((+dp.b_cm>0&&+dp.h_cm>0)?(( (+dp.b_cm)/100*Math.pow((+dp.h_cm)/100,3)/12 ).toExponential(3)+' m⁴'):'—')+' (section '+pcSecV(dp.b_cm)+'×'+pcSecV(dp.h_cm)+' cm, appliquée à toutes les travées) · fck = '+pcFck(dp.classeGlobale)+' MPa, fyk = '+pcFykOf(dp.classeAcier||'B500')+' MPa, d = h − enrobage − Ø cadre − Ø/2 (Ø cadre 8 ou 10 mm, Ø barres 16 mm estimés ; ferraillage EC2 simplifié)</p>';
    }
    if(step===3){
     return '<h5>3 · Appuis</h5>'
@@ -35171,7 +35192,7 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
    {grp:'Appuis de rive et recouvrements',k:'poteauRive_cm',lbl:'Largeur d\'appui de rive encastrée (poteau / nœud)',t:'num',def:null,defFn:dp=>+dp.appui_cm||30,min:10,max:200,step:1,unit:'cm',only:'pc',cond:dp=>pcRiveEncastree(dp),aide:'Rive encastrée : la largeur du poteau est prise comme longueur d\'ancrage disponible des barres inférieures (à confirmer). Par défaut = largeur d\'appui ; à saisir si le poteau est plus large.'},
    {grp:'Flexion',k:'appui_cm',lbl:'Largeur d\'appui',t:'num',def:30,min:10,max:100,step:1,unit:'cm',only:'pc',aide:'Largeur d\'appui supposée (30 cm) : nu d\'appui, V réduit, bielle d\'about.'},
    {grp:'Flexion',k:'granulat_mm',lbl:'Granulat',t:'num',def:20,min:8,max:40,step:1,unit:'mm',only:'pc',aide:'d_g = 20 mm : espacement minimal entre barres max(Ø ; d_g + 5 ; 20 mm) (EC2).'},
-   {grp:'Flexion',k:'delta',lbl:'δ — redistribution des moments',t:'num',def:1,min:0.7,max:1,step:0.01,unit:'',only:'pc',aide:'EC2 : 1 = élastique pur ; moments d\'appui × δ et travées augmentées. Condition x_u/d ≤ 0,45 et δ ≥ 0,44 + 1,25·x_u/d (f_ck ≤ 50) ; ELU seulement, V non redistribué.'},
+   {grp:'Flexion',k:'delta',lbl:'δ — redistribution des moments',t:'num',def:1,min:0.7,max:1,step:0.01,unit:'',only:'pc',aide:'EC2 : 1 = élastique pur ; moments d\'appui × δ et travées augmentées. Selon la classe d\'acier : δ ≥ 0,8 (classe A) ou δ ≥ 0,7 (classes B et C), EC2 §5.5(6). Condition x_u/d ≤ 0,45 et δ ≥ 0,44 + 1,25·x_u/d (f_ck ≤ 50) ; ELU seulement, V non redistribué.'},
    {grp:'Flexion',k:'asMinFct',lbl:'f_ct pour A_s,min',t:'sel',def:'fctm',opts:[['fctm','f_ctm (EC2)'],['fl','f_ct,eff = max((1,6 − h/1000)·f_ctm ; f_ctm)']],only:'pc',aide:'A_s,min = 0,26·f_ct/f_yk·b_t·d ≥ 0,0013·b_t·d : f_ctm par défaut (EC2) ; f_ct,eff (+10 % pour h = 500 mm) en option.'},
    {grp:'Flexion',sub:'Coefficients normatifs',k:'ro_gC',lbl:'γc — béton',ro:true,only:'pc',valFn:()=>'1,5',aide:'Coefficient partiel du béton (situation durable) ; fixé par le règlement.'},
    {grp:'Flexion',sub:'Coefficients normatifs',k:'ro_gS',lbl:'γs — acier',ro:true,only:'pc',valFn:()=>'1,15',aide:'Coefficient partiel de l\'acier (situation durable) ; fixé par le règlement.'},
@@ -48965,7 +48986,7 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
        seulement pour V_Rd,c et A_sw/s ; 1 ≤ cotθ ≤ 2,5 ; V_Rd,max = b_w·z·ν1·f_cd/(cotθ+tanθ), ν1 = 0,6(1−f_ck/250),
        z = 0,9d ; v_min = 0,053/γc·k^(3/2)·√f_ck (poutres) ; ρ_w,min = 0,08·√f_ck/f_yk. */
   function pcFerraillage(dp,res){
-   const fck=pcFck(dp.classeGlobale), fyk=PC_FYK[dp.classeAcier||'B500']||500;
+   const fck=pcFck(dp.classeGlobale), fyk=pcFykOf(dp.classeAcier||'B500');
    const fcd=fck/1.5, fyd=fyk/1.15;
    const bcm=+dp.b_cm||20, hcm=+dp.h_cm||50, enrob=(dp.enrobage_cm!=null&&dp.enrobage_cm!=='')?+dp.enrobage_cm:3;
    const phiT=elsSaisi(dp,'phiCadre_mm')?+dp.phiCadre_mm:(bcm>35?10:8), phiL=elsSaisi(dp,'phiBarre_mm')?+dp.phiBarre_mm:16; // diamètres estimés (cadre, barres) pour la hauteur utile ; le plan recalcule d avec les lits réels
@@ -49096,6 +49117,10 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
        V.push({zone,nom:'Redistribution (δ)',formule:'x_u/d ≤ 0,45 ; δ ≥ 0,44 + 1,25·x_u/d (f_ck ≤ 50 MPa) ; M_appui ≥ 65 % de l\'encastrement parfait (EC2)',calcul:'δ = '+f1(delta,2)+' ; x_u/d = '+f1(x,2)+' ; δ min = '+f1(dMin(x),2)+(pf!=null?' ; M_appui = '+f1(Mabs,1)+' kN·m, encastrement parfait '+f1(pf,1)+' kN·m ('+f1(100*Mabs/pf,0)+' %)':(Lref===undefined?'':' ; encastrement parfait non évalué (charge répartie globale absente ou appui d\'extrémité)')),limite:'x_u/d ≤ 0,45 ; δ ≥ δ min'+(pf!=null?' ; ≥ 65 %':''),etat:(okX&&ok65)?'ok':'ko'}); };
      travees.forEach((tr,e)=>{ if(tr.ferrInf&&tr.ferrInf.K!=null&&tr.Mtravee>0) row('Travée '+(e+1),tr.ferrInf.K,0,undefined); });
      appuis.forEach((ap,i)=>{ if(!(Math.abs(ap.Mappui)>1e-6)||!ap.ferrSup||ap.ferrSup.K==null) return; const Lr=Math.max(i>0?res.spans[i-1]:0,i<nS?res.spans[i]:0); row('Appui '+i,ap.ferrSup.K,Math.abs(ap.Mappui),(i>0&&i<nS)?Lr:null); }); }
+   /* ductilité de l'acier (EC2 §5.5(6)) : δ minimal selon la classe ; classe non précisée : on ne change rien, on le signale */
+   if(delta<1){ const ac=pcAcierInfo(dp.classeAcier), dm=pcDeltaMinClasse(dp.classeAcier);
+     if(!ac.cl) V.push({zone:'Poutre',nom:'Redistribution — ductilité de l\'acier',formule:'EC2 §5.5(6) : δ ≥ 0,8 (classe A) ; δ ≥ 0,7 (classes B et C)',calcul:'classe d\'acier '+(dp.classeAcier||'B500')+' : ductilité non précisée, δ = '+f1(delta,2)+' ; le plancher 0,7 des classes B et C est retenu comme avant ; choisir la classe A, B ou C pour confirmer',limite:'δ ≥ 0,7 (non confirmé)',etat:delta>=0.7-1e-9?'nf':'ko'});
+     else V.push({zone:'Poutre',nom:'Redistribution — ductilité de l\'acier',formule:'EC2 §5.5(6) : δ ≥ k6 = 0,8 (classe A) ; δ ≥ k5 = 0,7 (classes B et C), valeurs recommandées',calcul:'classe '+ac.cl+' ('+dp.classeAcier+') ; ε_uk ≥ '+f1(ac.euk,1)+' % ; δ = '+f1(delta,2),limite:'δ ≥ '+f1(dm,1),etat:delta>=dm-1e-9?'ok':'ko'}); }
    return { travees, appuis, cadres, AsMin, AsMax, d, shear:sh, verifs:V, torsion, flechesC, fissuration:fissF, flechePar:{psi2,phi:matC.phi,epsCs:matC.epsCs}, materiaux:{fck,fyk,fcd:+fcd.toFixed(2),fyd:+fyd.toFixed(1),b,d:+d.toFixed(3)} };
   }
   /* ===== FPP:BEGIN — Moteur du plan de ferraillage de la poutre continue (dispositions constructives EC2) =====
@@ -49507,7 +49532,7 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
    if(el.matches('[data-pc="materiau"]')){ dp.materiau=pcMatKey(el.value); try{persist();}catch(_){ } beamRender(id); return; }
    if(el.matches('[data-pc="classeGlobale"]')){ dp.classeGlobale=el.value; beamRender(id); return; }
    if(el.matches('[data-pc="termeGlobal"]')){ dp.termeGlobal=el.value; beamRender(id); return; }
-   if(el.matches('[data-pc="classeAcier"]')){ dp.classeAcier=el.value; beamRender(id); return; }
+   if(el.matches('[data-pc="classeAcier"]')){ dp.classeAcier=PC_ACIERS[el.value]?el.value:'B500'; try{persist();}catch(_){ } beamRender(id); return; }
    if(el.matches('[data-pc="classeExposition"]')){ dp.classeExposition=PC_EXPO[el.value]?el.value:'XC1'; dp.enrobageNomMin_cm=pcEnrobageNom(dp).cnomCm; beamRender(id); return; }
    if(el.matches('[data-pc="enrobage_cm"]')){ dp.enrobage_cm=el.value===''?null:+el.value; beamRender(id); return; }
    if(el.matches('[data-pc="sens"]')){ dp.sens=el.value; beamRender(id); return; }
@@ -49744,6 +49769,7 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
    const eN=pcEnrobageNom(dp), hypRows=[
     ['Béton',(dp.classeGlobale||'C25/30')+' · f<sub>ck</sub> = '+fckN+' MPa · f<sub>cd</sub> = α<sub>cc</sub>·f<sub>ck</sub>/γ<sub>C</sub> = '+fC(fckN/1.5)+' MPa','Saisie · α<sub>cc</sub> = 1,0 et γ<sub>C</sub> = 1,5 par défaut'],
     ['Acier',(dp.classeAcier||'B500')+' · f<sub>yk</sub> = '+fykN+' MPa · f<sub>yd</sub> = '+fC(fykN/1.15)+' MPa','Saisie · γ<sub>S</sub> = 1,15, palier horizontal'],
+    ...(pcAcierInfo(dp.classeAcier).cl?[['Ductilité de l\'acier',esc(pcDuctNote(dp.classeAcier)),'Saisie · EN 10080, EC2 Annexe C, §3.2.7, §5.5(6), §5.6.2(2) (valeurs recommandées, à confirmer avec l\'Annexe Nationale)']]:[]),
     ['Exposition / enrobage','Classe '+eN.classe+' · c<sub>min,dur</sub> = '+eN.cminDur+' mm · c<sub>nom</sub> minimal = '+pcF1(eN.cnomCm*10)+' mm · enrobage retenu '+pcF1(+dp.enrobage_cm||3)+' cm','Saisie (enrobage mesuré au cadre)'],
     ['Combinaisons',isCR?'Convoi mobile, coefficients 1':'ELU '+(res._gammaG===1.25?'1,25 G':'1,35 G')+' + 1,5 Q · ELS G + Q','EN 1990'],
     ['Poids propre',pp.inclus?'Inclus : '+fC(pp.g_kNm)+' kN/m (25 kN/m³ × b × h)':'Exclu du calcul ('+fC(pp.g_kNm)+' kN/m non ajouté)','Case à cocher du formulaire'],
@@ -60307,7 +60333,7 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
  /* propriétés d'accès direct (non affichées) : la portée de la première travée alimente la liste des travées */
  var EXTRA={dimPC:[{path:'travees.0.portee_m',def:6,unit:'m',lbl:'Portée de la travée 1 (m)',grp:'Géométrie',alias:'dimPC.travees'}]};
  function mkProp(mod,path,k,v,parent){
-  var base=path.split('.').pop(), u=unitOf(base)||unitOf(k), e=ENUMS[base]||ENUMS[k], type, edit=true, opts=null, cols=null;
+  var base=path.split('.').pop(), u=unitOf(base)||unitOf(k), e=(mod.prop==='dimPC'&&base==='classeAcier'&&root.PC_ACIERS_OPTS)?root.PC_ACIERS_OPTS():(ENUMS[base]||ENUMS[k]), type, edit=true, opts=null, cols=null;
   if(typeof v==='boolean') type='oui_non';
   else if(typeof v==='number'){ type='nombre'; }
   else if(v===null||v===''){ type=(u||v===null)?'nombre':'texte'; if(type==='texte') edit=false; }
