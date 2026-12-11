@@ -60303,7 +60303,7 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
   var h2='<div class="hoteBtns"><button type="button" class="ghost" data-ifc-mission="'+esc(m.id)+'" title="'+esc(T('Lire une maquette IFC sur cet appareil : rien n’est envoyé à un serveur'))+'">'+esc(T('Importer un IFC'))+'</button>';
   /* bouton « Renvoyer le dimensionnement » annulé par le propriétaire (la fonction hoteRetourOuvrir reste, non branchée) */
   if(RE.orphelins(ouvrages(),m).length) h2+='<button type="button" class="ghost" data-hote-rattacher="'+esc(m.id)+'">'+esc(T0('Rattacher les ouvrages importés à ce projet'))+'</button>';
-  return h2+'</div>';
+  return h2+'</div>'+(typeof window.nomenclatureMissionHtml==='function'?window.nomenclatureMissionHtml(m.id):'');
  };
  /* écran « Ouvrages du projet » : signale les ouvrages importés qui existent sous un autre nom de projet */
  window.hoteOrphelinsHtml=function(projet){
@@ -61701,7 +61701,7 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
  'use strict';
  var G=window, chargement=null;
  function script(src){ return new Promise(function(ok,ko){ var s=document.createElement('script'); s.src=src; s.onload=ok; s.onerror=function(){ ko(new Error(src)); }; document.head.appendChild(s); }); }
- function charger(){ if(G.ifcUiPret) return Promise.resolve(); if(chargement) return chargement; chargement=script('lib/ifc/ifc-geom.js').then(function(){ return script('lib/ifc/ifc-import.js'); }).then(function(){ return script('lib/ifc/ifc-ui.js'); }).catch(function(e){ chargement=null; throw e; }); return chargement; }
+ function charger(){ if(G.ifcUiPret) return Promise.resolve(); if(chargement) return chargement; chargement=script('lib/ifc/ifc-geom.js').then(function(){ return script('lib/ifc/ifc-nomenclature.js'); }).then(function(){ return script('lib/ifc/ifc-import.js'); }).then(function(){ return script('lib/ifc/ifc-ui.js'); }).catch(function(e){ chargement=null; throw e; }); return chargement; }
 
  G.ifcCharger=charger;
  G.ifcOuvrir=function(file){
@@ -62730,14 +62730,34 @@ input[type="date"].ccDf:focus{background-image:none!important}
   arr(e.defs).forEach(function(i){ var d=M.defs[i]; if(!d||d.vide||!d.v) return; Object.keys(d.v).forEach(function(k){ var x=d.v[k]; if(x&&x.v!=null&&x.v!==''&&typeof x.v!=='object') out[k]={v:x.v,u:x.u||'',set:d.n||''}; }); });
   return out;
  }
- function elementsDe(S,M){
+ /* nomenclature enregistrée à l'import (state.nomenclature) : propriétés, matériau, type et classes relus SANS rouvrir le fichier */
+ function propsNom(N,l){ var o={}; arr(l&&l.j).forEach(function(ji){ var js=N.jeux&&N.jeux[ji]; if(!js||!js.v) return; Object.keys(js.v).forEach(function(k){ var x=js.v[k]; if(x&&x[0]!=null&&x[0]!==''&&typeof x[0]!=='object'&&o[k]===undefined) o[k]={v:x[0],u:x[1]||'',set:js.n||''}; }); }); return o; }
+ function matNom(N,l){ var m=l&&l.m!=null&&N.materiaux?N.materiaux[l.m]:null; return m?{nom:m.nom||'',couches:arr(m.couches).map(function(c){ return {nom:c.nom,epaisseur:c.epaisseur}; })}:null; }
+ /* ligne de la nomenclature -> élément lu par l'analyse (quantités du fichier ou calculées sur la géométrie, section du profil lu dans le fichier) */
+ function ligneNomRow(N,l,ix,cotes){
+  var q={},qs={},Q=l.q||{},v=function(k){ return Q[k]&&num(Q[k][0])?Q[k][0]:null; }, src=function(k){ return Q[k]&&Q[k][2]==='c'?'calcul':'fichier'; };
+  [['hauteur','hauteur'],['longueur','longueur'],['surface','aire'],['volume','volume'],['masse_kg','poids']].forEach(function(p){ var x=v(p[1]); if(x!=null){ q[p[0]]=x; qs[p[0]]=src(p[1]); } });
+  var ep=v('epaisseur')!=null?'epaisseur':(v('largeur')!=null?'largeur':''); if(ep){ q.epaisseur=v(ep); qs.epaisseur=src(ep); }
+  var vec={}, pf=l.pf, d=pf&&pf.dims, cl=pf?String(pf.classe||'').toUpperCase():'';
+  if(d&&cl==='IFCRECTANGLEPROFILEDEF'&&num(d.XDim)&&num(d.YDim)) vec={pts:[[0,0],[d.XDim,0],[d.XDim,d.YDim],[0,d.YDim]]};
+  else if(d&&cl==='IFCCIRCLEPROFILEDEF'&&num(d.Radius)){ var pts=[],a; for(a=0;a<24;a++) pts.push([d.Radius*Math.cos(a*Math.PI/12),d.Radius*Math.sin(a*Math.PI/12)]); vec={pts:pts}; }
+  var m=matNom(N,l), c=cotes[l.nv]||{};
+  return {id:'N-'+ix,guid:l.g,nom:l.n||l.g,ouvrage:l.n||l.g,niveau:l.nv||'',cat:l.cat||'',classe:l.c||'',pred:String(l.pd||'').toUpperCase(),type:l.t||'',objType:l.ot||'',materiau:m,porteur:l.po==null?undefined:!!l.po,exterieur:l.ex==null?undefined:!!l.ex,q:q,qs:qs,vec:vec,props:propsNom(N,l),lu:true,nomR:l.r||null,nomOnly:true,cote:num(c.cote)?c.cote:null};
+ }
+ function elementsDe(S,M,opt){
   var par={}; if(M) arr(M.elements).forEach(function(e){ if(e&&e.guid) par[e.guid]=e; });
+  var NOM=S&&S.nomenclature, NOM0=NOM, nl={}; if(!M&&NOM&&arr(NOM.lignes).length) NOM.lignes.forEach(function(l){ if(l&&l.g&&!nl[l.g]) nl[l.g]=l; });
   var cotes=S.niveauCotes||{};
-  return arr(S.tasks).filter(function(t){ return t&&t.ifcGuid&&!(t.ifc&&t.ifc.retire); }).map(function(t){
-   var i=t.ifc||{}, q=(t.qteMaquette&&t.qteMaquette.valeurs)||{}, qs=(t.qteMaquette&&t.qteMaquette.sources)||{}, e=par[t.ifcGuid], v=t.vec||i.vec||{}, c=cotes[t.niveau]||{};
-   return {id:t.id,guid:t.ifcGuid,nom:i.nomImport||t.quoi||t.id,ouvrage:t.quoi||t.id,niveau:t.niveau||'',cat:i.cat||'',classe:i.classe||'',pred:String(i.pred||(e&&e.pred)||'').toUpperCase(),type:i.type||(e&&e.typeNom)||'',objType:(e&&e.objType)||'',
-    materiau:i.materiau||(e&&e.materiau)||null,porteur:i.porteur,exterieur:i.exterieur,q:q,qs:qs,vec:v,props:propsDe(M,e),lu:!!e,cote:num(c.cote)?c.cote:null};
+  var liste=arr(S.tasks).filter(function(t){ return t&&t.ifcGuid&&!(t.ifc&&t.ifc.retire); }).map(function(t){
+   var i=t.ifc||{}, q=(t.qteMaquette&&t.qteMaquette.valeurs)||{}, qs=(t.qteMaquette&&t.qteMaquette.sources)||{}, e=par[t.ifcGuid], ln=e?null:nl[t.ifcGuid], v=t.vec||i.vec||{}, c=cotes[t.niveau]||{};
+   return {id:t.id,guid:t.ifcGuid,nom:i.nomImport||t.quoi||t.id,ouvrage:t.quoi||t.id,niveau:t.niveau||'',cat:i.cat||'',classe:i.classe||'',pred:String(i.pred||(e&&e.pred)||'').toUpperCase(),type:i.type||(e&&e.typeNom)||(ln&&ln.t)||'',objType:(e&&e.objType)||(ln&&ln.ot)||'',
+    materiau:i.materiau||(e&&e.materiau)||(ln&&matNom(NOM,ln))||null,porteur:i.porteur,exterieur:i.exterieur,q:q,qs:qs,vec:v,props:e?propsDe(M,e):(ln?propsNom(NOM,ln):{}),lu:!!(e||ln),nomR:(ln&&ln.r)||null,cote:num(c.cote)?c.cote:null};
   });
+  if(opt&&opt.nomenclature&&NOM0&&NOM0.lignes){ /* ouvrages de la nomenclature enregistrée qui n'ont pas (encore) d'ouvrage dans le projet : mêmes lectures, rien n'est créé */
+   var dejaLie={}; liste.forEach(function(r){ dejaLie[r.guid]=1; });
+   NOM0.lignes.forEach(function(l,ix){ if(!l||!l.g||dejaLie[l.g]||l.cat==='espace'||l.cat==='ouverture') return; liste.push(ligneNomRow(NOM0,l,ix,cotes)); });
+  }
+  return liste;
  }
  function textes(r){
   var o=[], m=r.materiau; if(m){ if(m.nom) o.push([m.nom,'matériau « '+m.nom+' »']); arr(m.couches).forEach(function(c){ if(c&&c.nom) o.push([c.nom,'matériau « '+c.nom+' »']); }); }
@@ -62781,7 +62801,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
  function qv(r,k){ var v=r.q[k]; if(!num(v)) return null; return {v:v,o:r.qs[k]==='fichier'?'fichier':'calcul'}; }
  var DESC='à fournir par la descente de charge';
  function blocBeton(r,enr){
-  var cb=chercherClasseBeton(r), ca=chercherClasseAcier(r), en=chercherEnrobage(r), out=[], dedans=cb&&BETON.indexOf(cb.v)>=0;
+  var cb=chercherClasseBeton(r)||(r.nomR&&r.nomR.beton?{v:r.nomR.beton,n:(r.nomR.src&&r.nomR.src.beton)||'nomenclature de la maquette'}:null), ca=chercherClasseAcier(r), en=chercherEnrobage(r)||(r.nomR&&num(r.nomR.enrobage_mm)?{v:rd(r.nomR.enrobage_mm/10,1),n:(r.nomR.src&&r.nomR.src.enrobage_mm)||'nomenclature de la maquette'}:null), out=[], dedans=cb&&BETON.indexOf(cb.v)>=0;
   out.push(cb?P('classeGlobale','Classe de béton','',cb.v,'fichier',cb.n+(dedans?'':' : classe non proposée par le module'),{confirmer:!dedans,ecrire:dedans}):P('classeGlobale','Classe de béton','',null,'','non indiquée dans la maquette'));
   out.push(ca?P('classeAcier','Classe d’acier','',ca.v,'fichier',ca.n+(ca.autre?' : classe non proposée par le module':''),{confirmer:!!ca.autre,ecrire:!ca.autre}):P('classeAcier','Classe d’acier','',null,'','non indiquée dans la maquette'));
   if(enr!==false) out.push(en?P('enrobage_cm','Enrobage','cm',en.v,'fichier',en.n):P('enrobage_cm','Enrobage','cm',null,'','non indiqué dans la maquette'));
@@ -62795,7 +62815,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
  /* fiches(DimProps) : {PT:[{k,lib,u,type,opts}], ...} d'après le registre des fiches (champs visibles) */
  function fiches(DP){
   var out={}; if(!DP||typeof DP.registre!=='function') return out; var R; try{ R=DP.registre(); }catch(e){ return out; }
-  Object.keys(MODS).forEach(function(m){ var L=(R.byMod&&R.byMod[MODS[m].cle])||[]; out[m]=L.filter(function(x){ return !x.hidden; }).map(function(x){ var u=UFR[x.unit]||x.unit||''; var lib=String(x.lbl||x.k); if(u) lib=lib.replace(/\s*\([^)]*\)\s*$/,''); return {k:x.path,lib:lib,u:u,type:x.type,opts:x.opts?x.opts.map(function(a){ return a[0]; }):null}; }); });
+  Object.keys(MODS).forEach(function(m){ var L=(R.byMod&&R.byMod[MODS[m].cle])||[]; out[m]=L.filter(function(x){ return !x.hidden; }).map(function(x){ var u=UFR[x.unit]||x.unit||''; var lib=String(x.lbl||x.k); if(u) lib=lib.replace(/\s*\([^)]*\)\s*$/,''); return {k:x.path,lib:lib,u:u,type:x.type,grp:x.grp||'',opts:x.opts?x.opts.map(function(a){ return a[0]; }):null}; }); });
   return out;
  }
  var RXEXPO=/(?:^|[^A-Za-z0-9])(X0|X[CDS][1-4])(?![0-9])/;
@@ -62942,7 +62962,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
  /* ---------- analyse ---------- */
  /* opts : niveaux (liste des niveaux du périmètre, facultatif), ia ({guid: famille}) */
  function analyser(S,M,opts){
-  opts=opts||{}; S=S||{}; var tous=elementsDe(S,M), keepN=opts.niveaux?opts.niveaux.reduce(function(a,n){ a[n]=1; return a; },{}):null;
+  opts=opts||{}; S=S||{}; var tous=elementsDe(S,M,opts), keepN=opts.niveaux?opts.niveaux.reduce(function(a,n){ a[n]=1; return a; },{}):null;
   var rows=[], sans={}, ambigus=[], nivs=arr(S.niveaux);
   tous.forEach(function(r){
    if(keepN&&r.niveau&&!keepN[r.niveau]) return;
@@ -62952,11 +62972,12 @@ input[type="date"].ccDf:focus{background-image:none!important}
     var cle=f.ambigu?'À interpréter':(r.cat==='mur'?'Murs non porteurs':(CAT_LIB[r.cat]||'Autres éléments')); var g=sans[cle]||(sans[cle]={lib:cle,n:0,raison:f.raison||'aucun module de dimensionnement',ambigu:!!f.ambigu}); g.n++; return;
    }
    var fm=FAM[f.fam]; if(!fm) return; var mod=MODS[fm[0]], params=completer(fm[0],construire(f.fam,r,tous),r,tous,opts.fiches&&opts.fiches[fm[0]]), manq=params.filter(function(p){ return p.etat==='manquant'; }).length;
-   rows.push({id:r.id,guid:r.guid,nom:r.ouvrage,niveau:r.niveau,fam:f.fam,famLib:fm[1],mod:fm[0],modNom:mod.nom,ia:!!f.ia,lecture:!!mod.lecture,params:params,nManq:manq});
+   params.forEach(function(p){ if(!p.grp){ var fd=(opts.fiches&&opts.fiches[fm[0]]||[]).filter(function(x){ return x.k===p.k; })[0]; p.grp=(fd&&fd.grp)||''; } });
+   rows.push({nomOnly:!!r.nomOnly,id:r.id,guid:r.guid,nom:r.ouvrage,niveau:r.niveau,fam:f.fam,famLib:fm[1],mod:fm[0],modNom:mod.nom,ia:!!f.ia,lecture:!!mod.lecture,params:params,nManq:manq});
   });
   rows.sort(function(a,b){ if(a.mod!==b.mod) return a.mod<b.mod?-1:1; var ia=nivs.indexOf(a.niveau), ib=nivs.indexOf(b.niveau); if(ia!==ib) return ia-ib; return a.nom<b.nom?-1:(a.nom>b.nom?1:0); });
   var nM=rows.reduce(function(s,x){ return s+x.nManq; },0);
-  return {ouvrages:rows,sans:Object.keys(sans).map(function(k){ return sans[k]; }),nOuvrages:rows.length,nManquantes:nM,propsLues:!!M,ambigus:ambigus.map(function(r){ return {guid:r.guid,nom:r.nom,classe:r.classe,type:r.type,materiau:(r.materiau&&r.materiau.nom)||'',niveau:r.niveau}; }),nElements:tous.length};
+  return {ouvrages:rows,sans:Object.keys(sans).map(function(k){ return sans[k]; }),nOuvrages:rows.length,nManquantes:nM,propsLues:!!M||!!(S.nomenclature&&arr(S.nomenclature.lignes).length),ambigus:ambigus.map(function(r){ return {guid:r.guid,nom:r.nom,classe:r.classe,type:r.type,materiau:(r.materiau&&r.materiau.nom)||'',niveau:r.niveau}; }),nElements:tous.length};
  }
 
  /* ---------- IA : interprétation des éléments ambigus (la réponse ne peut contenir qu'une famille) ---------- */
@@ -63334,7 +63355,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
    ciblée (lire_ouvrages, lire_maquette, lire_module) : lire() y répond depuis l'état local (3 tours au plus, pilotés par la Vue globale). Aucun secret, aucun courriel, aucun jeton n'est transmis. */
 (function(root){
  'use strict';
- var LIM={ouvrages:500,ouvChars:80000,familles:60,echant:3,elementsMax:60,champs:80,modChars:30000,docs:300,fin:300,cons:100,params:40,reponse:24000};
+ var LIM={nomGroupes:80,ouvrages:500,ouvChars:80000,familles:60,echant:3,elementsMax:60,champs:80,modChars:30000,docs:300,fin:300,cons:100,params:40,reponse:24000};
  function arr(a){ return Array.isArray(a)?a:[]; }
  function nk(s){ return String(s==null?'':s).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/œ/g,'oe').replace(/æ/g,'ae').replace(/[^a-z0-9]+/g,' ').trim(); }
  function txt(x,n){ return String(x==null?'':x).replace(/[\u0000-\u001f<>]/g,' ').replace(/\s+/g,' ').trim().slice(0,n); }
@@ -63370,6 +63391,30 @@ input[type="date"].ccDf:focus{background-image:none!important}
  function propsIFC(r,max){ var o={}, ks=Object.keys(r.props||{}), n=0; ks.forEach(function(k){ if(n>=max||RX_SECRET.test(k)) return; var x=r.props[k], v=x&&x.v; if(v==null||typeof v==='object') return; var s=typeof v==='number'?rd(v,4):propre(v,60); if(typeof s==='string'&&!s) return; o[propre(k,50)]=s+(x.u?' '+propre(x.u,10):''); n++; }); return o; }
  function matNom(r){ return (r.materiau&&r.materiau.nom)?propre(r.materiau.nom,60):''; }
  function elementsMaq(env){ var AM=env.AM; if(!AM||typeof AM.elementsDe!=='function') return []; try{ return AM.elementsDe(env.S||{},env.M||null); }catch(_){ return []; } }
+ /* ---------- nomenclature enregistrée à l'import (state.nomenclature) : lue sans rouvrir le fichier ---------- */
+ function nomDe(env){ var N=env&&env.S&&env.S.nomenclature; return N&&arr(N.lignes).length?N:null; }
+ function nomMatNom(N,l){ var m=l.m!=null&&N.materiaux?N.materiaux[l.m]:null; return m?propre(m.nom,60):''; }
+ function nomQ(l){ var o={}; Object.keys(l.q||{}).forEach(function(k){ var x=l.q[k]; if(x&&num(x[0])) o[k]=rd(x[0],3)+(x[1]?' '+x[1]:'')+(x[2]==='c'?' (calculé)':''); }); return o; }
+ /* un ouvrage = deux rubriques : « geometrie » (dimensions, niveau, matériau, quantités lues dans l'IFC) et « charges » (valeurs lues si présentes dans le fichier, sinon « Donnée manquante » : jamais inventées) */
+ function nomRow(N,l,avecProps){
+  var g={}; if(l.t) g.type=propre(l.t,60); var m=nomMatNom(N,l); if(m) g.materiau=m; if(l.nv) g.niveau=l.nv; if(l.ep) g.piece=propre(l.ep,40);
+  if(l.pf){ g.profil=propre((l.pf.nom||'')+(l.pf.dims?' '+Object.keys(l.pf.dims).map(function(k){ return k+'='+rd(l.pf.dims[k],4); }).join(' '):''),80); }
+  var q=nomQ(l); if(Object.keys(q).length) g.quantites=q;
+  if(l.r){ if(l.r.beton) g.beton=l.r.beton; if(l.r.acier) g.acier=l.r.acier; if(num(l.r.enrobage_mm)) g.enrobage_mm=l.r.enrobage_mm; }
+  var o={id:l.g,nom:propre(l.n,70),famille:l.fam||'Autres',classe:l.c,niveau:l.nv||'',geometrie:g};
+  o.charges=l.r&&l.r.charges?l.r.charges.slice(0,6).map(function(c){ return {k:propre(c.k,50),v:typeof c.v==='number'?rd(c.v,4):propre(c.v,40),u:c.u||undefined}; }):'Donnée manquante';
+  if(avecProps){ var pp={},n=0; arr(l.j).forEach(function(ji){ var js=N.jeux[ji]; if(!js) return; Object.keys(js.v).forEach(function(k){ if(n>=12||RX_SECRET.test(k)||pp[k]!==undefined) return; var x=js.v[k][0]; if(x==null||typeof x==='object'||x==='') return; pp[propre(k,50)]=(typeof x==='number'?rd(x,4):propre(x,60))+(js.v[k][1]?' '+propre(js.v[k][1],10):''); n++; }); }); if(n) o.props=pp; }
+  return o;
+ }
+ function nomBloc(env){
+  var N=nomDe(env); if(!N) return {presente:false};
+  var G=arr(N.agrege).slice().sort(function(a,b){ return b.n-a.n; }), out={presente:true,fichier:propre(N.source&&N.source.fichier,80),schema:N.source&&N.source.schema||'',elements:N.lignes.length,familles:{},classes:{}};
+  N.lignes.forEach(function(l){ out.classes[l.c]=(out.classes[l.c]||0)+1; out.familles[l.fam||'Autres']=(out.familles[l.fam||'Autres']||0)+1; });
+  out.groupes=G.slice(0,LIM.nomGroupes).map(function(g){ var o={famille:g.famille||'Autres',classe:g.classe,n:g.n}; if(g.type) o.type=propre(g.type,60); if(g.materiau) o.materiau=propre(g.materiau,50); if(g.niveau) o.niveau=g.niveau; var t={}; Object.keys(g.tot||{}).forEach(function(k){ t[k]=rd(g.tot[k].s,3)+(g.tot[k].n<g.n?' (sur '+g.tot[k].n+'/'+g.n+' éléments)':''); }); if(Object.keys(t).length) o.totaux=t; return o; });
+  if(G.length>LIM.nomGroupes) out.groupes_non_listes=G.length-LIM.nomGroupes;
+  if(N.stats&&N.stats.manquant) out.donnees_manquantes=N.stats.manquant; if(N.stats&&N.stats.avecCharges===0) out.charges='aucune charge dans le fichier';
+  return out;
+ }
  function famEl(env,r){ var AM=env.AM; if(!AM||typeof AM.famille!=='function') return {fam:null}; try{ return AM.famille(r,null)||{fam:null}; }catch(_){ return {fam:null}; } }
  function elRow(env,r,props){
   var f=famEl(env,r), o={id:r.id,nom:propre(r.nom,70),niveau:r.niveau||'',classe:r.classe||r.cat||''}; if(f.fam) o.famille=f.fam;
@@ -63378,7 +63423,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
   return o;
  }
  function maquetteBloc(env,opt){
-  var L=elementsMaq(env), has=!!env.maqPresente||L.length>0, out={presente:has,elements:L.length,proprietes_lues:!!env.M,familles:[]}; if(!has) return out;
+  var L=elementsMaq(env), nm=nomDe(env), has=!!env.maqPresente||L.length>0||!!nm, out={presente:has,elements:L.length,proprietes_lues:!!env.M||!!nm,familles:[]}; if(!has) return out; if(nm) out.nomenclature=nomBloc(env);
   var G={}, ordre=[]; L.forEach(function(r){
    var f=famEl(env,r), cle=[f.fam||r.cat||'',r.classe||'',r.type||'',matNom(r),secTexte(env.AM,r)].join('|'), g=G[cle];
    if(!g){ g=G[cle]={famille:f.fam||r.cat||'autre',classe:r.classe||'',type:propre(r.type,60),materiau:matNom(r),section:secTexte(env.AM,r),n:0,niveaux:{},echantillons:[]}; ordre.push(cle); }
@@ -63448,6 +63493,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
   if(ouv.sans_parametres_au_dela) { if(partiel.indexOf('ouvrages')<0) partiel.push('ouvrages'); limites.push('Les paramètres déjà renseignés ne sont détaillés que pour une partie des ouvrages.'); }
   if(mod.reduit){ partiel.push('modules'); limites.push('Les champs de certains modules ne sont pas détaillés : lire_module les donne.'); }
   if(mq.familles_non_listees){ partiel.push('maquette'); limites.push('Des familles d’éléments de la maquette ne sont pas listées : lire_maquette les donne.'); }
+  if(mq.nomenclature&&mq.nomenclature.groupes_non_listes){ if(partiel.indexOf('maquette')<0) partiel.push('maquette'); limites.push('Des groupes de la nomenclature de la maquette ne sont pas listés : lire_maquette donne les éléments (quantités, classes de béton et d’acier, enrobage).'); }
   if(mq.presente&&!mq.proprietes_lues) limites.push('Propriétés détaillées de la maquette non lues (maquette non ouverte) : classes de béton et d’acier, enrobage absents.');
   var ctx={v:1,date:env.today||'',projet:{nom:propre(env.projet&&env.projet.nom,80),type:propre(env.projet&&env.projet.type,40),phase:propre(env.projet&&env.projet.phase,20)},
    niveaux:arr(S.niveaux).map(function(n){ return propre(n,40); }).slice(0,80),batiments:arr(S.batiments).slice(0,20).map(function(b){ return {id:String((b&&b.id)||b),nom:propre((b&&b.nom)||b,60)}; }),nivBat:S.nivBat&&typeof S.nivBat==='object'?S.nivBat:{},
@@ -63469,6 +63515,14 @@ input[type="date"].ccDf:focus{background-image:none!important}
    return rogner({outil:outil,total:L.length,depart:dep,retournes:part.length,suite:dep+part.length<L.length,ouvrages:part});
   }
   if(outil==='lire_maquette'){
+   var NM=nomDe(env);
+   if(NM){ /* nomenclature complète enregistrée : tous les objets de la maquette, pas seulement ceux déjà liés à un ouvrage */
+    var E0=NM.lignes.filter(function(l){
+     if(f.classe&&nk(l.c)!==nk(f.classe)&&nk(l.cat)!==nk(f.classe)&&nk(l.fam)!==nk(f.classe)&&nk(l.c).replace(/^ifc/,'')!==nk(f.classe).replace(/^ifc/,'')) return false; if(f.niveau&&nk(l.nv)!==nk(f.niveau)) return false;
+     if(f.materiau&&nk(nomMatNom(NM,l)).indexOf(nk(f.materiau))<0) return false; if(f.texte&&nk((l.n||'')+' '+(l.t||'')).indexOf(nk(f.texte))<0) return false; return true; });
+    var d0=Math.max(0,+f.depart||0), l0=Math.max(1,Math.min(60,+f.limite||30)), p0=E0.slice(d0,d0+l0).map(function(l){ return nomRow(NM,l,true); });
+    return rogner({outil:outil,source:'nomenclature enregistrée à l’import (sans rouvrir le fichier)',total:E0.length,depart:d0,retournes:p0.length,suite:d0+p0.length<E0.length,proprietes_lues:true,elements:p0});
+   }
    var E=elementsMaq(env).filter(function(r){
     var fm=famEl(env,r).fam||r.cat||'';
     if(f.classe&&nk(r.classe)!==nk(f.classe)&&nk(fm)!==nk(f.classe)&&nk(r.cat)!==nk(f.classe)) return false; if(f.niveau&&nk(r.niveau)!==nk(f.niveau)) return false;
@@ -63625,6 +63679,119 @@ input[type="date"].ccDf:focus{background-image:none!important}
  var SUBS=[['Consultation','Consultation','#787774'],['Devis','Devis','var(--vg-ink)'],['Situation','Situations','var(--vg-ok)'],['Facture','Factures','#2F6FB5']];
  var SUBCOL={Consultation:'var(--vg-mut)',Devis:'var(--vg-ink)',Situation:'var(--vg-ok)',Facture:'#2F6FB5'};
 
+ /* ---------- Nomenclature de la maquette (vue « Nomenclature » du cadre Projet) : arborescence simple classe > type > éléments, repliée par défaut ; lue dans state.nomenclature (enregistrée à l'import) ---------- */
+ var NOMUI={open:{},lim:{},cache:null,cle:'',load:null,msg:'',ana:null,anaCle:''};
+ var NOM_PAGE=60;
+ function nomOpen(k){ return NOMUI.open[k]===undefined?!!NOMUI.tout:!!NOMUI.open[k]; }
+ function nomDonnees(){ var N=ST().nomenclature; return N&&arr(N.lignes).length?N:null; }
+ function nomLib(){ return G.IfcNomenclature||null; }
+ function nomCharger(){
+  if(nomLib()) return Promise.resolve(nomLib()); if(NOMUI.load) return NOMUI.load;
+  NOMUI.load=new Promise(function(ok,ko){ var s=document.createElement('script'); s.src='lib/ifc/ifc-nomenclature.js'; s.onload=function(){ ok(nomLib()); }; s.onerror=function(){ NOMUI.load=null; ko(new Error('nomenclature')); }; document.head.appendChild(s); });
+  return NOMUI.load;
+ }
+ function nomFr(v){ return (Math.round(v*1000)/1000).toString().replace('.',','); }
+ function nomArbre(N){
+  var cle=(N.source&&N.source.importId||'')+'|'+N.lignes.length+'|'+(N.source&&N.source.date||''); if(NOMUI.cache&&NOMUI.cle===cle) return NOMUI.cache;
+  var L=nomLib(), F={};
+  N.lignes.forEach(function(l,i){
+   var fk=l.fam||'Autres', f=F[fk]; if(!f) f=F[fk]={f:fk,n:0,idx:[],tot:{}};
+   f.n++; f.idx.push(i);
+   L.QSOMME.forEach(function(k){ var x=l.q&&l.q[k]; if(x&&typeof x[0]==='number'){ var o=f.tot[k]||(f.tot[k]={s:0,n:0}); o.s+=x[0]; o.n++; } });
+  });
+  var R=Object.keys(F).sort(function(a,b){ return L.FAMILLES.indexOf(a)-L.FAMILLES.indexOf(b); }).map(function(k){ var f=F[k]; f.idx.sort(function(a,b){ var x=N.lignes[a].n||'', y=N.lignes[b].n||''; return x<y?-1:x>y?1:a-b; }); return f; });
+  NOMUI.cle=cle; NOMUI.cache={familles:R}; return NOMUI.cache;
+ }
+ function nomTot(tot){
+  var L=nomLib(), p=[]; L.QSOMME.forEach(function(k){ var o=tot[k]; if(o) p.push(T(L.QLIB[k])+' '+nomFr(o.s)+' '+L.QN[k].u); }); return p.join(' · ');
+ }
+ function nomFoldH(key,titre,n,ouvert){
+  return '<button type="button" class="vgFoldH" data-nom="tog" data-k="'+esc(key)+'" aria-expanded="'+(ouvert?'true':'false')+'"><span class="vgArr" aria-hidden="true"></span><b>'+esc(titre)+'</b>'+(n?'<small>'+esc(n)+'</small>':'')+'</button>';
+ }
+ function nomRub(key,titre,corps){ var o=nomOpen(key); return '<section class="vgFold'+(o?' open':'')+'">'+nomFoldH(key,titre,'',o)+'<div class="vgFoldB"'+(o?'':' hidden')+'>'+(o?corps():'')+'</div></section>'; }
+ /* analyse des ouvrages de la nomenclature : rubriques = groupes de la fiche du module de dimensionnement (Poutre, Dalle, Poteau…), valeurs lues dans la nomenclature */
+ var NOM_ORDRE=['Géométrie','Section','Charges','Appuis','Matériaux','Environnement et exposition','Hypothèses'];
+ function nomAna(N){
+  var AM=G.AnalyseMaquette; if(!AM) return {};
+  var cle=NOMUI.cle+'|'+arr(ST().tasks).length; if(NOMUI.ana&&NOMUI.anaCle===cle) return NOMUI.ana;
+  var o={}; try{ var res=AM.analyser(ST(),null,{nomenclature:true,fiches:AM.fiches(G.DimProps||window.DimProps)}); res.ouvrages.forEach(function(r){ if(r.guid) o[r.guid]=r; }); }catch(e){ try{ console.error('nomenclature-analyse',e); }catch(_){ } }
+  NOMUI.ana=o; NOMUI.anaCle=cle; return o;
+ }
+ function nomLignesLues(N,l){
+  var L=nomLib(), M=L.MANQ, rb=L.rubriques(N,l), g=rb.geometrie;
+  var ln=function(a,b){ return '<div><b>'+esc(T(a))+'</b> : '+(b==null||b===''?'<span class="vgMiss">'+esc(T(M))+'</span>':esc(b))+'</div>'; };
+  var o=ln('Classe IFC',g.classe+(l.pd?' ('+l.pd+')':''))+ln('GlobalId',g.globalId)+ln('Type',g.type)+ln('Profil',g.profil)+ln('Matériau',g.materiau)+ln('Niveau',g.niveau)+(g.piece?ln('Pièce',g.piece):'')+(l.hn?ln('Percé dans',l.hn):'');
+  L.QCLES.forEach(function(q){ var x=g.quantites[q]; o+=ln(L.QLIB[q],x?nomFr(x.v)+' '+x.u+(x.source!=='fichier'?' ('+T('calculé sur la géométrie')+')':''):''); });
+  o+=ln('Classe de béton',g.beton)+ln('Classe d’acier',g.acier)+ln('Enrobage',g.enrobage_mm!=null?nomFr(g.enrobage_mm)+' mm':'');
+  var jj=arr(l.j).map(function(ji){ return N.jeux[ji]; }).filter(Boolean);
+  o+='<div><b>'+esc(T('Propriétés du fichier'))+'</b>'+(jj.length||l.a?'':' : <span class="vgMiss">'+esc(T(M))+'</span>')+'</div>';
+  jj.forEach(function(js){ o+='<div><i>'+esc(js.n||'—')+'</i> : '+Object.keys(js.v).map(function(p){ var x=js.v[p]; return esc(p)+' = '+esc(typeof x[0]==='number'?nomFr(x[0]):typeof x[0]==='boolean'?(x[0]?'oui':'non'):x[0])+(x[1]?' '+esc(x[1]):''); }).join(' · ')+'</div>'; });
+  if(l.a) o+='<div><i>'+esc(T('Attributs de la classe'))+'</i> : '+Object.keys(l.a).map(function(p){ var x=l.a[p]; return esc(p)+' = '+esc(typeof x[0]==='number'?nomFr(x[0]):x[0])+(x[1]?' '+esc(x[1]):''); }).join(' · ')+'</div>';
+  return o;
+ }
+ function nomEl(N,l,i){
+  var L=nomLib(), M=L.MANQ, k='e:'+i, ouvert=nomOpen(k);
+  var h='<section class="vgFold'+(ouvert?' open':'')+'">'+nomFoldH(k,(l.n||T(M)),(l.nv||''),ouvert)+'<div class="vgFoldB"'+(ouvert?'':' hidden')+'>';
+  if(ouvert){
+   var row=nomAna(N)[l.g], rb=L.rubriques(N,l), chFile=rb.charges;
+   if(row){ /* rubriques du module de dimensionnement associé */
+    var G2={},ordre=[]; row.params.forEach(function(p){ var g=p.grp||'Hypothèses'; if(!G2[g]){ G2[g]=[]; ordre.push(g); } G2[g].push(p); });
+    ordre.sort(function(a,b){ var x=NOM_ORDRE.indexOf(a),y=NOM_ORDRE.indexOf(b); return (x<0?99:x)-(y<0?99:y); });
+    h+='<div class="vgHint">'+esc(T('Module de dimensionnement')+' : '+T(row.modNom))+'</div>';
+    ordre.forEach(function(g){ h+=nomRub(k+':m:'+g,T(g),function(){
+     var o=G2[g].map(function(p){ return '<div><b>'+esc(p.lib)+'</b> : '+anaCell(p)+'</div>'; }).join('');
+     if(g==='Charges'){ o+=(chFile?chFile.map(function(c){ return '<div><b>'+esc(c.k)+'</b> <small>('+esc(T('lue dans le fichier'))+')</small> : '+esc(typeof c.v==='number'?nomFr(c.v):c.v)+(c.u?' '+esc(c.u):'')+'</div>'; }).join(''):'<div><small>'+esc(T('Aucune charge dans le fichier : elles viennent de la descente de charge.'))+'</small></div>'); }
+     return o; }); });
+   } else { /* famille sans module de dimensionnement : rubriques génériques */
+    h+=nomRub(k+':geometrie',T('Géométrie'),function(){ return nomLignesLues(N,l); });
+    h+=nomRub(k+':charges',T('Charges'),function(){ return chFile?chFile.map(function(c){ return '<div>'+esc(c.k)+' = '+esc(typeof c.v==='number'?nomFr(c.v):c.v)+(c.u?' '+esc(c.u):'')+'</div>'; }).join(''):'<div><span class="vgMiss">'+esc(T(M))+'</span> <small>'+esc(T('aucune charge dans le fichier'))+'</small></div>'; });
+   }
+   if(row) h+=nomRub(k+':lu',T('Lu dans la maquette (IFC)'),function(){ return nomLignesLues(N,l); });
+  }
+  return h+'</div></section>';
+ }
+ function nomFamille(N,f){
+  var k='f:'+f.f, ouvert=nomOpen(k);
+  var h='<section class="vgFold'+(ouvert?' open':'')+'">'+nomFoldH(k,T(f.f),f.n+' · '+nomTot(f.tot),ouvert)+'<div class="vgFoldB"'+(ouvert?'':' hidden')+'>';
+  if(ouvert){ var lim=NOMUI.lim[k]||NOM_PAGE; f.idx.slice(0,lim).forEach(function(i){ h+=nomEl(N,N.lignes[i],i); }); if(f.idx.length>lim) h+='<button type="button" class="vgBtn" data-nom="plus" data-k="'+esc(k)+'">'+esc(T('Afficher la suite'))+' ('+(f.idx.length-lim)+')</button>'; }
+  return h+'</div></section>';
+ }
+ function nomArbreHtml(N){
+  var A=nomArbre(N), ouvert=!!NOMUI.open.sec;
+  var h='<section class="vgFold'+(ouvert?' open':'')+'">'+nomFoldH('sec',(N.source&&N.source.missionId?T('Mission'):T('Projet'))+' · '+((N.source&&N.source.projetNom)||T('Nomenclature de la maquette')),N.lignes.length+' '+T('ouvrages'),ouvert)+'<div class="vgFoldB"'+(ouvert?'':' hidden')+'>';
+  if(ouvert) A.familles.forEach(function(f){ h+=nomFamille(N,f); });
+  return h+'</div></section>';
+ }
+ function nomHtml(){
+  var N=nomDonnees(), L=nomLib();
+  if(!N) return '<div class="vgHd"><div><h3>'+esc(T('Nomenclature de la maquette'))+'</h3></div></div><div class="vgEmpty">'+esc(T('Aucune nomenclature enregistrée. Elle est extraite à l’import de la maquette (fichier IFC) : lisez puis importez une maquette.'))+'<div class="vgRow vgRowEnd"><button type="button" class="vgGo" data-act="lire-maq">'+esc(T('Lire une maquette'))+'</button></div></div>';
+  if(!L){ nomCharger().then(function(){ if(U.ent==='mai'&&U.vue==='Nomenclature') center(); },function(){ NOMUI.msg=T('La nomenclature n’a pas pu être chargée.'); }); return '<div class="vgHint" role="status">'+esc(NOMUI.msg||T('Chargement…'))+'</div>'; }
+  var S=N.stats||{}, src=N.source||{}, mq=S.manquant||{};
+  var h='<div class="vgHd"><div><h3>'+esc(T('Nomenclature de la maquette'))+'</h3><small>'+esc([src.fichier,src.schema,N.lignes.length+' '+T('ouvrages'),arr(N.agrege).length+' '+T('groupes'),src.date].filter(Boolean).join(' · '))+'</small></div></div>';
+  h+='<div class="vgHint">'+esc(T('Lue dans le fichier à l’import, rien n’est inventé : une donnée absente reste « Donnée manquante ». Les charges ne figurent en général pas dans une maquette IFC.'))+'</div>';
+  if(N.allegee) h+='<div class="vgHint vgMiss">'+esc(T(N.allegee.raison))+'</div>';
+  h+='<div class="vgRow vgRowEnd"><button type="button" class="vgBtn" data-nom="all" data-o="1">'+esc(T('Tout déplier'))+'</button><button type="button" class="vgBtn" data-nom="all" data-o="0">'+esc(T('Tout replier'))+'</button><button type="button" class="vgBtn" data-nom="csv" data-w="l">'+esc(T('Exporter la nomenclature (Excel)'))+'</button><button type="button" class="vgBtn" data-nom="csv" data-w="a">'+esc(T('Exporter le regroupement (Excel)'))+'</button></div>';
+  h+='<div id="vgNomTree" data-nom-root="1">'+nomArbreHtml(N)+'</div>';
+  h+='<div class="vgHint">'+esc(T('Données manquantes'))+' : '+esc([['materiau','matériau'],['type','type'],['niveau','niveau'],['longueur','longueur'],['aire','surface'],['volume','volume'],['poids','poids']].map(function(x){ return T(x[1])+' '+(mq[x[0]]||0); }).join(' · '))+'.</div>';
+  return h;
+ }
+ function nomRendre(){ var b=$('#vgBody'), N=nomDonnees(); if(!N||!nomLib()) return; var sc=b?b.scrollTop:0; $$('[data-nom-root]').forEach(function(t){ t.innerHTML=nomArbreHtml(N); }); if(b) b.scrollTop=sc; }
+ /* BE : pas de bibliothèque projet, les ouvrages ne s'affichent qu'à travers les missions : la même arborescence (Mission > famille > ouvrage > rubriques) s'affiche dans la fiche de la mission, à côté de l'import IFC. Rien n'est créé ici. */
+ G.nomenclatureMissionHtml=function(missionId){
+  var N=nomDonnees(); if(!N||!missionId||!N.source||N.source.missionId!==missionId) return '';
+  if(AR()) return '<div class="vg"><div class="vgHint">'+esc(T('Bientôt disponible'))+'</div></div>';
+  if(!nomLib()){ nomCharger().then(function(){ nomRendre(); },function(){}); return '<div class="vg"><div class="vgHint" role="status" data-nom-root="1">'+esc(T('Chargement…'))+'</div></div>'; }
+  return '<div class="vg" data-nom-mission="'+esc(missionId)+'"><div class="vgRow vgRowEnd"><button type="button" class="vgBtn" data-nom="all" data-o="1">'+esc(T('Tout déplier'))+'</button><button type="button" class="vgBtn" data-nom="all" data-o="0">'+esc(T('Tout replier'))+'</button><button type="button" class="vgBtn" data-nom="csv" data-w="l">'+esc(T('Exporter la nomenclature (Excel)'))+'</button><button type="button" class="vgBtn" data-nom="csv" data-w="a">'+esc(T('Exporter le regroupement (Excel)'))+'</button></div><div data-nom-root="1">'+nomArbreHtml(N)+'</div></div>';
+ };
+ document.addEventListener('click',function(e){ var b=e.target&&e.target.closest&&e.target.closest('[data-nom]'); if(b&&!b.closest('#vgBody')) nomClic(b); });
+ function nomClic(b){
+  var w=b.dataset.nom, N=nomDonnees(); if(!N||!nomLib()) return;
+  if(w==='tog'){ var k=b.dataset.k; NOMUI.open[k]=!nomOpen(k); nomRendre(); return; }
+  if(w==='plus'){ var k2=b.dataset.k; NOMUI.lim[k2]=(NOMUI.lim[k2]||NOM_PAGE)+NOM_PAGE; nomRendre(); return; }
+  if(w==='all'){ var o=b.dataset.o==='1'; NOMUI.open={}; NOMUI.tout=o; if(o){ NOMUI.open.sec=true; nomArbre(N).familles.forEach(function(f){ NOMUI.open['f:'+f.f]=true; f.idx.slice(0,NOM_PAGE).forEach(function(i){ NOMUI.open['e:'+i]=true; NOMUI.open['e:'+i+':geometrie']=true; NOMUI.open['e:'+i+':charges']=true; NOMUI.open['e:'+i+':lu']=true; }); }); } nomRendre(); return; }
+  if(w==='csv'){ var L=nomLib(), a=b.dataset.w==='a'; try{ dlBlob(new Blob([a?L.csvAgrege(N):L.csvLignes(N)],{type:'text/csv;charset=utf-8'}),(a?'nomenclature-regroupement-':'nomenclature-')+today()+'.csv'); toast(T('Excel')+' : '+T('tableau enregistré (ouvre dans Excel)')); }catch(e){ toast(T('L’export a échoué.')); } return; }
+ }
+
  /* ---------- en-tête, colonne Entrée ---------- */
  function scopeName(){ var b=U.bat||batNames()[0]||'Projet'; return b+(U.niv?' › '+U.niv:' › Tous les niveaux')+(U.ent==='mai'?' › '+U.vue:''); }
  function head(){
@@ -63749,7 +63916,8 @@ input[type="date"].ccDf:focus{background-image:none!important}
   return '<div class="vgHd"><div><h3>'+esc(T('Organigramme du projet'))+'</h3><small>'+esc(T('Phase')+' '+phase()+' · '+iv.length+' '+T('intervenants')+' · '+le.length+' '+T('lots'))+'</small></div></div><div class="vgHint">'+esc(T('Lecture seule : pour ajouter un intervenant ou un lot, faites une demande (Actions).'))+'</div>'+foldTools(['org-iv','org-lot'].concat(pc.length?['org-pc']:[]))+foldHtml('org-iv','Intervenants',t1,{n:iv.length})+foldHtml('org-lot','Gestion des lots',t2,{n:le.length})+(pc.length?foldHtml('org-pc','Pièces déposées',docTable(pc,false),{n:pc.length}):'');
  }
  function body(){
-  var b=$('#vgBody'), k=U.ent; b.className='vgBody'+(k==='mai'?' stage':'');
+  var b=$('#vgBody'), k=U.ent, nomV=(k==='mai'&&U.vue==='Nomenclature'); b.className='vgBody'+(k==='mai'&&!nomV?' stage':'');
+  if(nomV){ mqLeave(); b.innerHTML=nomHtml(); return; }
   if(k!=='mai'||!MQ.M||!maqInfo().has) mqLeave();
   if(k==='mai'&&MQ.M&&maqInfo().has){ mqMount(b); return; }
   var sc=scopeName().split(' › ').slice(0,2).join(' › '), lot=U.lot||T('Tous les lots'), html='';
@@ -64122,7 +64290,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
   h+='<div class="vgRow"><button type="button" class="vgBtn" data-aall="1">'+esc(T('Tout déplier'))+'</button><button type="button" class="vgBtn" data-aall="0">'+esc(T('Tout replier'))+'</button>'+((R.ambigus.length&&P.iaSt!=='load')?'<button type="button" class="vgBtn" data-aia="1">'+esc(T('Faire interpréter par l’IA'))+' ('+R.ambigus.length+')</button>':'')+'</div>';
   if(P.iaSt==='load') h+='<div class="vgBanner" role="status" aria-live="polite"><b><i class="vgSpin" aria-hidden="true"></i>'+esc(T('L’IA classe les éléments ambigus…'))+'</b></div>';
   if(P.iaMsg) h+='<div class="vgHint" role="status">'+esc(P.iaMsg)+'</div>';
-  if(!R.propsLues) h+='<div class="vgHint">'+esc(T('Propriétés détaillées de la maquette (classes de béton et d’acier, enrobage) : lues seulement quand la maquette est ouverte dans Projet. Sinon elles restent « Donnée manquante ».'))+'</div>';
+  if(!R.propsLues) h+='<div class="vgHint">'+esc(T('Propriétés détaillées de la maquette (classes de béton et d’acier, enrobage) : lues dans la nomenclature enregistrée à l’import de la maquette (ou, à défaut, quand la maquette est ouverte dans Projet). Sinon elles restent « Donnée manquante ».'))+'</div>';
   if(R.ambigus.length) h+='<div class="vgHint">'+esc(anaPl(R.ambigus.length,T('élément n’est pas classé : son nom ou son caractère porteur est ambigu.'),T('éléments ne sont pas classés : leur nom ou leur caractère porteur est ambigu.')))+'</div>';
   if(!R.nOuvrages) h+='<div class="vgEmpty">'+esc(T('Aucun ouvrage dimensionnable dans ce périmètre de la maquette.'))+'</div>';
   mods.forEach(function(m){ var L=by[m], nm=L.reduce(function(s,o){ return s+o.nManq; },0), M=G.AnalyseMaquette.MODS[m]; h+=anaFold(P,'m:'+m,T(M.nom)+(M.lecture?' ('+T('lecture seule')+')':''),anaPl(L.length,T('ouvrage'),T('ouvrages'))+' · '+anaPl(nm,T('donnée manquante'),T('données manquantes')),nm>0,anaTable(L)); });
@@ -64348,7 +64516,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
    if(key==='bat') it=(bats.length?bats:['—']).map(function(n){ return {l:n,v:n,on:(U.bat||bats[0])===n}; });
    else if(key==='niv') it=[{l:T('Tous les niveaux'),v:'',on:!U.niv}].concat(nivList().map(function(n){ return {l:n,v:n,on:U.niv===n}; }));
    else if(key==='pt') it=Object.keys(PTS).map(function(k){ return {l:T(PTS[k]),v:k,on:(U.pt||'3d')===k}; });
-   else it=['3D','Plan','Coupe'].map(function(v){ return {l:v==='Plan'?'Vue en plan':v==='Coupe'?'Coupe':'Vue 3D',v:v,on:U.vue===v}; });
+   else it=['3D','Plan','Coupe','Nomenclature'].map(function(v){ return {l:v==='Plan'?'Vue en plan':v==='Coupe'?'Coupe':v==='Nomenclature'?'Nomenclature':'Vue 3D',v:v,on:U.vue===v}; });
    menu(b,key==='bat'?T('Bâtiment'):key==='niv'?T('Niveau'):key==='pt'?T('Point de vue'):T('Vue'),it,function(v){ if(key==='pt'){ U.pt=v; } else if(key==='bat'){ U.bat=v==='—'?'':v; if(U.niv&&nivList().indexOf(U.niv)<0) U.niv=''; } else if(key==='niv') U.niv=v; else U.vue=v; saveUI(); all(); }); return; }
   if((b=t.closest('#vgPvBtn'))){ menu(b,T('Vue du planning'),['Tableau','Gantt','Graphe','Objectifs'].map(function(v){ return {l:v,v:v,on:U.pv===v}; }),function(v){ U.pv=v; U.doc=''; saveUI(); center(); head(); }); return; }
   if((b=t.closest('#vgActBtn'))){ menu(b,T('Action'),Object.keys(KIND).map(function(k){ return {l:T(KIND[k]),v:k,on:U.kind===k}; }),function(k){ U.kind=k; saveUI(); acts(); }); return; }
@@ -64364,6 +64532,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
   if(t.closest('#vgTbPp')){ U.pp=!U.pp; center(); return; }
   if(t.closest('#vgTbFl')){ U.fl=!U.fl; if(!U.fl) U.q=''; center(); if(U.fl){ var q=$('#vgTbQ'); if(q) q.focus(); } return; }
   if((b=t.closest('#vgBody input[data-c]'))){ U.cols[b.dataset.c]=b.checked?1:0; saveUI(); center(); return; }
+  if((b=t.closest('[data-nom]'))&&b.closest('#vgBody')){ nomClic(b); return; }
   if((b=t.closest('[data-foldtog]'))){ var k2=b.dataset.foldtog; setFold(k2,!(FOLD[k2]===true)); return; }
   if((b=t.closest('[data-foldall]'))){ var open=b.dataset.foldall==='1'; b.dataset.keys.split(',').forEach(function(k3){ setFold(k3,open); }); return; }
   if((b=t.closest('#vgBody .vgLvl'))){ var n=b.getAttribute('data-niv'); U.niv=(U.niv===n)?'':n; saveUI(); all(); return; }
