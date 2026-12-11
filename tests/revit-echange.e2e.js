@@ -105,8 +105,6 @@ async function mesure(p,w,nom){ const m=await p.evaluate(MESURE); ok(m.scrollX<=
   ok(/4 ouvrage\(s\) créé\(s\)/.test(ap.rap||''),tag+' : rapport '+ap.rap);
   ok(await p.evaluate(()=>state.tasks.filter(t=>t.revitV1).every(t=>t.mbf.projet==='Projet test'&&t.missionId==='M1')&&state.missions[0].projet==='Projet test'),tag+' : ouvrages importés au projet choisi et liés à la mission');
   await clic(p,'rv_retourMission'); await p.waitForTimeout(300);
-  const badge=await p.evaluate(()=>({n:document.querySelectorAll('.be-ovrow .hoteBadge').length,t:(document.querySelector('.hoteBadge')||{}).textContent,tit:(document.querySelector('.hoteBadge')||{}).title,rows:document.querySelectorAll('.be-ovrow').length}));
-  ok(badge.n===4&&badge.t==='R'&&/Revit/.test(badge.tit),tag+' : badge « R » discret sur les ouvrages importés '+JSON.stringify(badge));
   /* 6. réimport : aucun doublon, mise à jour avec avant/après */
   const modif=JSON.parse(JSON.stringify(DOC)); modif.elements[0].parametres.find(x=>x.nom==='b').valeur=0.35;
   if(variante==='pont') await p.evaluate(()=>{ window.__recus.length=0; });
@@ -130,12 +128,8 @@ async function mesure(p,w,nom){ const m=await p.evaluate(MESURE); ok(m.scrollX<=
   await p.evaluate(()=>{ const t=state.tasks.find(x=>x.revitV1&&x.revitV1.uid==='exemple-0001-00a1'); t.dimPT={resultats:{AsTotal_cm2:11.0671,AsReelle_cm2:11.3097,lambda:20.4697}};
    const x=state.tasks.find(y=>y.revitV1&&y.revitV1.uid==='exemple-0003-00a3'); x.dimPC={resultats:{ferraillage:{travees:[{ferrInf:{As:4.8345}}],appuis:[{ferrSup:{As:6.6554}}]}}}; window.beMissionEdit(state.missions[0]); });
   await p.waitForTimeout(250);
-  let rr=await p.evaluate(()=>({cases:document.querySelectorAll('[data-hote-sel]').length,dis:document.querySelector('[data-hote-retour]').disabled,txt:document.querySelector('[data-hote-retour]').textContent,scroll:document.documentElement.scrollWidth-document.documentElement.clientWidth}));
-  ok(rr.cases===2&&rr.dis===true&&rr.txt==='Renvoyer le dimensionnement à Revit',tag+' : cases à cocher sur les ouvrages avec résultats, bouton grisé sans sélection '+JSON.stringify(rr)); ok(rr.scroll<=0,tag+' : liste sans défilement horizontal');
-  await p.evaluate(()=>{ const e=document.querySelector('[data-hote-sel]'); e.click(); }); await p.waitForTimeout(100);
-  ok(await p.evaluate(()=>document.querySelectorAll('.rvRoot').length===0&&!document.querySelector('[data-hote-retour]').disabled),tag+' : cocher active le bouton sans ouvrir la fiche de l’ouvrage');
-  await p.evaluate(()=>document.querySelectorAll('[data-hote-sel]')[1].click()); await p.waitForTimeout(80);
-  await p.evaluate(()=>document.querySelector('[data-hote-retour]').click()); await p.waitForTimeout(300);
+  /* la liste d'ouvrages de la fiche Mission (cases à cocher) est retirée : on sélectionne les 2 ouvrages avec résultats par le code, puis on ouvre le renvoi */
+  await p.evaluate(()=>{ const m=state.missions[0]; const ids=m.ouvrages.filter(o=>o.taskId&&state.tasks.some(t=>t.id===o.taskId&&(t.dimPT||t.dimPC))).map(o=>o.id); window.hoteEchange.selection[m.id]=new Set(ids); window.hoteRetourOuvrir(m.id); }); await p.waitForTimeout(300);
   await mesure(p,w,'renvoi (résultats)');
   ok(await p.evaluate(()=>document.querySelectorAll('[data-rv-r]').length===5),tag+' : 5 résultats proposés pour les 2 ouvrages cochés');
   await p.evaluate(()=>document.querySelector('[data-rv-r="pt_elanc"]').click()); await p.waitForTimeout(60);
