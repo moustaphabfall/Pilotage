@@ -73,7 +73,8 @@ const donnees=p=>p.evaluate(T=>{
   ok(v.on&&v.h1==='Ouvrages de la mission'&&v.noms==='ORP1,OVB',tg+' : la page de la mission M2 ne montre que ses ouvrages '+JSON.stringify(v));
   ok(!(await p.evaluate(()=>document.getElementById('pjDb').textContent.includes('Toutes les missions'))),tg+' : pas de « Toutes les missions » en BE');
   /* nouvel ouvrage depuis la page de la mission : rattaché à la mission courante, sans question */
-  const nw=await p.evaluate(()=>{ pjQuickAddRow('OVB'); const t=state.tasks.find(x=>x.quoi==='Nouvel ouvrage'); return t&&t.missionId; });
+  /* (le « + » de ligne ouvre désormais le formulaire où le bâtiment est à choisir ; la mission courante est ensuite retenue sans question) */
+  const nw=await p.evaluate(()=>{ state.batiments=[{id:'B1',nom:'Bâtiment A'}]; pjQuickAddRow('OVB'); document.getElementById('paoNom').value='Nouvel ouvrage'; document.getElementById('paoBat').value='B1'; document.getElementById('paoOk').click(); const t=state.tasks.find(x=>x.quoi==='Nouvel ouvrage'); return t&&t.missionId; });
   ok(nw==='M2',tg+' : création depuis la mission M2 -> mission M2 ('+nw+')');
   ok(p.__errs.length===0,tg+' : aucune erreur de page '+p.__errs.join('|'));
   await p.close();

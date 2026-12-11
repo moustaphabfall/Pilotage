@@ -65058,7 +65058,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
  function tById(id){ var L=tasks(); for(var i=0;i<L.length;i++) if(L[i].id===id) return L[i]; return null; }
  function estBE(){ try{ return !!(G.pilotageType&&G.pilotageType()==='bureau_etudes'); }catch(_){ return false; } }
  function missions(){ try{ return typeof G.beMissionsAll==='function'?arr(G.beMissionsAll()):[]; }catch(_){ return []; } }
- function missionDe(t){ if(!t) return null; var L=missions(); for(var i=0;i<L.length;i++){ var m=L[i]; if((m.projet&&t.mbf&&t.mbf.projet===m.projet)||arr(m.ouvrages).some(function(o){ return o&&o.taskId===t.id; })) return m; } return null; }
+ function missionDe(t){ if(!t) return null; try{ var m0=(typeof G.beOuvrageMissionDe==='function')?G.beOuvrageMissionDe(t):null; if(m0) return m0; }catch(_){ } var L=missions(); for(var i=0;i<L.length;i++){ var m=L[i]; if((m.projet&&t.mbf&&t.mbf.projet===m.projet)||arr(m.ouvrages).some(function(o){ return o&&o.taskId===t.id; })) return m; } return null; }
  function missionLib(m){ return (m.client||T('(Sans nom)'))+(m.projet?' — '+m.projet:''); }
  /* racine de l'arborescence : le projet en EG, la MISSION de l'ouvrage ouvert en BE (pas de bibliothèque projet en BE) */
  function racine(){ var m=estBE()?missionDe(tById(CV.cur)):null; return {type:m?'mission':'projet',mission:m,nom:m?missionLib(m):projetNom()}; }
@@ -65133,7 +65133,8 @@ input[type="date"].ccDf:focus{background-image:none!important}
    if(ajout){ if(i>=0) CV.sel.splice(i,1); else CV.sel.push(tid); CV.noeud=CV.sel.length?'ouv:'+CV.sel[CV.sel.length-1]:'projet'; }
    else{ CV.sel=[tid]; CV.noeud=n.id; }
   }
-  majTout();
+  var ouvre=CV.sel.length>=2&&!CV.ouvert&&!AR(); if(ouvre) CV.ouvert=true;
+  majTout(); if(ouvre) majMaquette();
   if(n.type==='ouvrage'&&!ajout&&CV.sel.length===1&&CV.sel[0]!==CV.cur) basculer(CV.sel[0]);
  }
 
@@ -65291,6 +65292,14 @@ input[type="date"].ccDf:focus{background-image:none!important}
   if(estBE()&&Object.keys(ms).length>1){ res.raison=T('Fusion impossible')+' : '+T('les ouvrages ne sont pas de la même mission.'); return res; }
   var dej=L.filter(function(t){ return t.fusion||t.fusionId; });
   if(dej.length){ res.raison=T('Fusion impossible')+' : « '+(dej[0].quoi||dej[0].id)+' » '+T('est déjà fusionné ou fait partie d’une fusion. Défusionnez d’abord.'); return res; }
+  /* en BE un ouvrage appartient toujours à une mission : la fusion garde celle des ouvrages d'origine, jamais devinée */
+  if(estBE()){ var sm=L.filter(function(t){ return !(typeof G.beOuvrageMissionDe==='function'?G.beOuvrageMissionDe(t):missionDe(t)); }); if(sm.length){ res.raison=T('Fusion impossible')+' : « '+(sm[0].quoi||sm[0].id)+' » '+T('n’est rattaché à aucune mission. Rattachez-le d’abord (rubrique « Sans mission »).'); return res; } }
+  /* le bâtiment de l'ouvrage fusionné est celui des ouvrages d'origine : jamais deviné */
+  var bats={}; L.forEach(function(t){ if(t.batId) bats[t.batId]=1; });
+  if(Object.keys(bats).length>1){ res.raison=T('Fusion impossible')+' : '+T('les ouvrages ne sont pas dans le même bâtiment. Corrigez le bâtiment d’un des ouvrages d’abord.'); return res; }
+  /* documents liés (notes de calcul, plans) : la fusion est bloquée, on ne déplace ni ne perd aucun document */
+  var avecDocs=L.filter(function(t){ return arr(ST().documents).some(function(d){ return d&&d.ouvrageTaskId===t.id; }); });
+  if(avecDocs.length){ res.raison=T('Fusion impossible')+' : « '+(avecDocs[0].quoi||avecDocs[0].id)+' » '+T('a des documents liés (note de calcul, plan…). Retirez ou déliez ces documents avant de fusionner.'); return res; }
   var items=L.map(function(t){ return {t:t,nom:t.quoi||t.id,dp:dpDe(t)}; });
   var vide=items.filter(function(it){ return !it.dp||!arr(it.dp.travees).length; });
   if(vide.length){ res.raison=T('Fusion impossible')+' : « '+vide[0].nom+' » '+T('n’a pas de travée saisie.'); return res; }
@@ -65375,9 +65384,12 @@ input[type="date"].ccDf:focus{background-image:none!important}
   var S=ST(), ref=p.items[0].t, id=(typeof G.nextTaskId==='function')?G.nextTaskId():'T-F'+Date.now().toString(36);
   var extra={typeStructureId:ref.typeStructureId,dimPC:p.dp,fusion:{sources:p.items.map(function(it){ return it.t.id; }),noms:p.items.map(function(it){ return it.nom; }),date:(new Date()).toISOString().slice(0,10),aligne:!!p.aligne}};
   ['batId','zoneChantierId','zoneChantierIds','zoneFamilleId','familleTypeId','lotId','metId','metier','lot'].forEach(function(k){ if(ref[k]!==undefined) extra[k]=clone(ref[k]); });
+  if(!extra.batId){ var sb=p.items.filter(function(it){ return it.t.batId; })[0]; if(sb) extra.batId=sb.t.batId; }
   var nt=(typeof G.taskBase==='function')?G.taskBase(id,nom,ref.niveau||'',extra):Object.assign({id:id,quoi:nom,niveau:ref.niveau||'',etat:'afaire'},extra);
   nt.nom=nom; nt.dimPC.nom=nom; if(!nt.ifc) nt.ifc=undefined;
   if(ref.mbf) nt.mbf=clone(ref.mbf);
+  /* mission : celle des ouvrages d'origine (logique commune des ouvrages en BE) ; bâtiment : celui des ouvrages d'origine */
+  try{ var M0=(typeof G.beOuvrageMissionDe==='function')?G.beOuvrageMissionDe(ref):null; if(M0&&typeof G.beOuvrageMarquerMission==='function') G.beOuvrageMarquerMission(nt,M0); }catch(_){ }
   var mi=missionDe(ref); if(mi&&!mi.projet&&Array.isArray(mi.ouvrages)){ var ent=mi.ouvrages.filter(function(o){ return o&&o.taskId===ref.id; })[0]; mi.ouvrages.push(Object.assign({},ent||{},{taskId:id})); }
   S.tasks.push(nt); p.items.forEach(function(it){ it.t.fusionId=id; });
   try{ G.persist(); }catch(_){ } try{ if(G.pjDbRefresh) G.pjDbRefresh(); }catch(_){ } try{ if(typeof G.renderAll==='function') G.renderAll(); }catch(_){ }

@@ -10,7 +10,7 @@ const URL_='file://'+path.join(__dirname,'..','index.html'); let n=0, bad=0; con
  await p.route(/supabase|jsdelivr|googleapis/,r=>r.abort());
  await p.goto(URL_); await p.waitForTimeout(1500);
  await p.evaluate(()=>{ window.__dp=()=>{ const t=state.tasks[0]; return DIM_DATA.dimPC(t); };
-  const L=window.L_typesStructure(); state.tasks=[{id:'B1',quoi:'Poutre B1',niveau:'RDC',etat:'afaire',pct:0,typeStructureId:L.find(x=>x.nom==='Poutres & éléments horizontaux').id}]; try{renderAll();}catch(e){} window.pjOpenLib(); });
+  const L=window.L_typesStructure(); state.typesMission=[{id:'TM1',nom:'Élaboration des plans d’exécution – structures en béton armé'}]; state.missions=[{id:'M1',client:'Client Un',typeMissionId:'TM1',projet:'',ouvrages:[]}]; state.tasks=[{id:'B1',quoi:'Poutre B1',niveau:'RDC',etat:'afaire',pct:0,missionId:'M1',typeStructureId:L.find(x=>x.nom==='Poutres & éléments horizontaux').id}]; try{renderAll();}catch(e){} window.pjOpenLib(); try{ if(window.pilotageType&&window.pilotageType()==='bureau_etudes') window.beMissionOpen(state.missions[0]); const mid=window.pjDimLock&&window.pjDimLock(); if(mid){ state.tasks.forEach(t=>{ t.metierId=mid.id; }); persist(); renderAll(); } }catch(e){} });
  await p.waitForTimeout(700);
  const lg=p.locator('#pjDb tr[data-id="B1"] td[data-ted="tache"] .pjd-nm');
  const ouvrir=async()=>{ await lg.click(); await p.waitForTimeout(500); await lg.dblclick(); await p.waitForTimeout(800); };

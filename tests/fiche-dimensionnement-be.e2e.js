@@ -17,8 +17,10 @@ const URL_='file://'+path.join(__dirname,'..','index.html'); let n=0, bad=0; con
     base('T5','Élément générique',{cat:'proxy',classe:'IFCBUILDINGELEMENTPROXY',type:'Poteau ?'}),
     {id:'T6',quoi:'Ouvrage saisi sans type',niveau:'RDC',etat:'afaire',pct:0}
    ];
+   /* en BE un ouvrage appartient toujours à une mission */
+   if(window.pilotageType&&window.pilotageType()==='bureau_etudes'){ state.typesMission=[{id:'TM1',nom:'Élaboration des plans d’exécution – structures en béton armé'}]; state.missions=[{id:'M1',client:'Client Un',typeMissionId:'TM1',projet:'',ouvrages:[]}]; state.tasks.forEach(t=>{ t.missionId='M1'; }); }
    try{ persist(); }catch(_){ } try{ renderAll(); }catch(_){ }
-   window.pjOpenLib();
+   window.pjOpenLib(); try{ if(window.pilotageType&&window.pilotageType()==='bureau_etudes') window.beMissionOpen(state.missions[0]); const mid=window.pjDimLock&&window.pjDimLock(); if(mid){ state.tasks.forEach(t=>{ t.metierId=mid.id; }); persist(); renderAll(); } }catch(e){}
   });
   await p.waitForTimeout(700);
  }
@@ -28,7 +30,7 @@ const URL_='file://'+path.join(__dirname,'..','index.html'); let n=0, bad=0; con
    dimRoot:!!document.querySelector('#modalBody > [class*="Root"]'),note:(document.querySelector('#modalBody .pgBeNote')||{}).textContent||'',fid:window._ficheIaId,
    ts:(()=>{ const t=state.tasks.find(x=>x.id===window._ficheIaId); return t&&t.typeStructureId; })(),h3:(document.querySelector('#modalBody h3')||{}).textContent||''}));
  const fermer=async p=>{ await p.evaluate(()=>{ try{ closeModal(); }catch(e){} }); await p.waitForTimeout(150); };
- const dbl=async(p,id)=>{ await ligne(p,id).click(); await p.waitForTimeout(650); await ligne(p,id).dblclick(); await p.waitForTimeout(700); };
+ const dbl=async(p,id)=>{ const ev=(t)=>ligne(p,id).evaluate((e,t)=>{ e.scrollIntoView({block:'center'}); e.dispatchEvent(new MouseEvent(t,{bubbles:true,cancelable:true,view:window,detail:t==='dblclick'?2:1})); },t); await ev('click'); await p.waitForTimeout(650); await ev('dblclick'); await p.waitForTimeout(700); };
 
  /* ---------- ESPACE BE ---------- */
  for(const [w,h] of [[1180,820],[1024,800],[820,1000],[600,900],[390,844],[360,800],[844,390]].filter(x=>!process.env.W||String(x[0])===process.env.W)){
