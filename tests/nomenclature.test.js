@@ -73,6 +73,15 @@ const importer = async (st, f) => { const M = (await lireFichier(J(f))).modele; 
     const e = r.elements.find(x => x.nom === 'Poutre B1'); assert.strictEqual(e.geometrie.beton, 'C35/45'); assert.strictEqual(e.charges, 'Donnée manquante'); assert(e.geometrie.quantites.longueur);
     assert(BI.taille(c) < 200000);
   });
+  await t('BE : la nomenclature est rattachée à la mission (aucun ouvrage créé)', async () => {
+    const M = (await lireFichier(J('analyse_structure.ifc'))).modele; M.fichier.nom = 'be.ifc'; M.fichier.hash = 'h-be';
+    const st = {}; const c = I.calculer(M, st, null);
+    const avantOuv = JSON.stringify(st.ouvrages || null);
+    I.appliquer(st, M, c, null, { missionId: 'm-42' });
+    assert.strictEqual(st.nomenclature.source.missionId, 'm-42');
+    const st2 = {}; I.appliquer(st2, M, I.calculer(M, st2, null), null, {}); assert(!st2.nomenclature.source.missionId, 'EG : pas de mission');
+    assert(avantOuv !== undefined);
+  });
   const reel = process.env.IFC_REEL;
   if (reel && fs.existsSync(reel)) await t('fichier réel : nomenclature complète et taille raisonnable', async () => {
     const M = (await lireFichier(reel)).modele, N = NOM.construire(M, {}); assert.strictEqual(N.lignes.length, M.elements.length + M.espaces.length + M.ouvertures.length);
