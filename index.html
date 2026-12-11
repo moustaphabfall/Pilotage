@@ -53916,6 +53916,15 @@ td .dimIBl,th .dimIBl{overflow-wrap:normal;max-width:none}
 #modalBody .pgEspIB:focus-visible{outline:3px solid var(--ds-accent,#FFC400);outline-offset:2px}
 #modalBody .pgEspN{display:block;font:600 15px/1.2 var(--ds-font-body,system-ui,sans-serif);color:var(--ds-ink,inherit);text-align:start;overflow-wrap:anywhere;min-width:0}
 #modalBody h3:has(>.pgEspW){flex-wrap:wrap}
+#modalBody .pgBeNote{margin:8px 0 10px;padding:10px 12px;border:1.5px solid var(--ds-accent,#FFC400);border-radius:12px;background:transparent;font:500 14px/1.4 var(--ds-font-body,system-ui,sans-serif);color:var(--ds-ink,inherit);overflow-wrap:anywhere}
+#modalBody .pgBeNote b{font-weight:700}
+#modalBody .pgBeNote ul{margin:6px 0 0;padding-left:20px}
+#modalBody .pgBeNote button,#modalBody .pgBeDlg button{min-height:44px;min-width:44px;padding:8px 14px;border-radius:12px;font:600 15px/1.2 var(--ds-font-body,system-ui,sans-serif);cursor:pointer}
+#modalBody .pgBeDlg{display:flex;flex-direction:column;gap:10px;max-width:560px}
+#modalBody .pgBeDlg p{margin:0;font:500 15px/1.45 var(--ds-font-body,system-ui,sans-serif);overflow-wrap:anywhere}
+#modalBody .pgBeDlg .pgBeCh{display:flex;flex-direction:column;gap:8px;max-height:46vh;overflow:auto}
+#modalBody .pgBeDlg .pgBeCh button{text-align:start;width:100%}
+#modalBody .pgBeDlg .pgBeRow{display:flex;flex-wrap:wrap;gap:8px}
 @media (max-width:480px){#modalBody .pgEspW{flex:1 1 100%;justify-content:flex-end}}
 </style>
 <script id="pgEspacesJs">
@@ -53963,15 +53972,99 @@ td .dimIBl,th .dimIBl{overflow-wrap:normal;max-width:none}
   const mb=document.getElementById('modalBody'); const md=mb&&mb.closest('.modal'); if(md) md.classList.add('fiche-wide');
   if(!window.beFicheMount(id)){ console.warn('Fiche de dimensionnement introuvable pour',id,': ouverture de la fiche EG'); poser(id,'EG'); LS('pg_lastEspace','EG'); return chain.call(window,id); }
  }
+ /* ESPACE BE — ouvrir un ouvrage = ouvrir sa fiche de dimensionnement. Un ouvrage non rattaché à un module n'est JAMAIS rattaché en silence :
+    - ouvrage lu de la maquette dont la famille se déduit (analyse de la maquette) : on propose le module, avec les valeurs lues et les données manquantes ;
+    - élément ambigu ou ouvrage saisi sans type : on demande le choix du module ;
+    - type sans module (plafond, revêtement…) : fiche d'ouvrage + message « Pas de fiche de dimensionnement pour ce type ».
+    Les autres espaces (EG, Nettoyage…) ne passent jamais par ici (projetBE() seulement). */
+ function beNomTS(t){ try{ const L=(typeof window.L_typesStructure==='function')?window.L_typesStructure():[]; const x=L.find(q=>q.id===t.typeStructureId); return x?x.nom:''; }catch(_){ return ''; } }
+ function beResoudre(id){
+  const t=taskById(id); if(!t) return {kind:'aucun'};
+  if(t.typeStructureId) return {kind:'aucun',nom:beNomTS(t)};
+  if(t.familleTypeId) return {kind:'aucun'};
+  const AM=window.AnalyseMaquette;
+  if(t.ifcGuid&&AM&&typeof AM.analyser==='function'){
+   let res=null; try{ res=AM.analyser(state,null,{fiches:AM.fiches(window.DimProps)}); }catch(e){ console.error(e); }
+   if(res){
+    const row=res.ouvrages.find(o=>o.id===t.id); if(row) return {kind:'propose',row:row,mod:AM.MODS[row.mod]};
+    if(res.ambigus.some(a=>a.guid===t.ifcGuid)) return {kind:'choix'};
+    return {kind:'aucun'};
+   }
+  }
+  if(t.ifcGuid) return {kind:'aucun'};
+  return {kind:'choix'};
+ }
+ function beTypes(){ try{ const L=(typeof window.L_typesStructure==='function')?window.L_typesStructure():[]; return L.filter(x=>typeof window.beTypeStructureDev==='function'&&window.beTypeStructureDev(x.id)); }catch(_){ return []; } }
+ const BE_MANQ={};
+ function beOuvre(id,opts){ window.__fichePermit=true; try{ window.openTaskDetail(id,opts); }catch(e){ console.error(e); } finally{ window.__fichePermit=false; } }
+ function beFermer(){ try{ closeModal(); }catch(_){ } }
+ function beDlg(id,r){
+  const t=taskById(id); const nom=esc(t.quoi||t.id);
+  const x='';
+  const sec='<button type="button" data-be="eg">'+esc(T('Ouvrir la fiche d’ouvrage'))+'</button><button type="button" data-be="fermer">'+esc(T('Fermer'))+'</button>';
+  let h;
+  if(r.kind==='propose'){
+   const lues=r.row.params.filter(p=>p.etat==='ok'||p.etat==='confirmer').length, manq=r.row.params.filter(p=>p.etat==='manquant');
+   h=x+'<h3 style="padding-right:46px">'+esc(T('Fiche de dimensionnement'))+'</h3><div class="pgBeDlg" data-be-id="'+esc(id)+'">'
+    +'<p>« <b>'+nom+'</b> » '+esc(T('est lu dans la maquette comme'))+' : <b>'+esc(T(r.mod.nom))+'</b>. '+esc(T('Rien n’est enregistré avant votre accord.'))+'</p>'
+    +'<p>'+lues+' '+esc(T(lues>1?'valeurs lues':'valeur lue'))+' · '+manq.length+' '+esc(T(manq.length>1?'données manquantes':'donnée manquante'))+(manq.length?' ('+esc(manq.map(p=>p.lib).join(', '))+')':'')+'. '+esc(T('Les données manquantes se complètent dans la fiche.'))+'</p>'
+    +'<div class="pgBeRow"><button type="button" class="primary" data-be="ok">'+esc(T('Ouvrir la fiche'))+' '+esc(T(r.mod.nom))+'</button>'+sec+'</div></div>';
+  } else {
+   const L=beTypes();
+   h=x+'<h3 style="padding-right:46px">'+esc(T('Fiche de dimensionnement'))+'</h3><div class="pgBeDlg" data-be-id="'+esc(id)+'">'
+    +'<p>« <b>'+nom+'</b> » '+esc(T('n’est rattaché à aucun type de dimensionnement. Choisissez le type, ou ouvrez la fiche d’ouvrage.'))+'</p>'
+    +'<div class="pgBeCh">'+L.map(q=>'<button type="button" data-be="ts" data-ts="'+esc(q.id)+'">'+(q.icone?esc(q.icone)+' ':'')+esc(q.nom)+'</button>').join('')+'</div>'
+    +'<div class="pgBeRow">'+sec+'</div></div>';
+  }
+  openModal(h);
+  const d=document.querySelector('#modalBody .pgBeDlg'); if(!d) return;
+  d.addEventListener('click',function(e){ const b=e.target.closest('[data-be]'); if(!b) return; const a=b.getAttribute('data-be');
+   if(a==='fermer'){ beFermer(); return; }
+   if(a==='eg'){ beOuvre(id,{espace:'EG'}); return; }
+   if(a==='ok'){ beRattacher(id,r.row,null); return; }
+   if(a==='ts'){ beRattacher(id,null,b.getAttribute('data-ts')); return; }
+  });
+ }
+ /* rattachement après accord : valeurs lues écrites par les accès des modules (appliquer), type posé, puis fiche de dimensionnement */
+ function beRattacher(id,row,tsId){
+  const t=taskById(id); if(!t) return; const AM=window.AnalyseMaquette; let manq=[], lues=0;
+  try{
+   if(row&&AM){
+    const L=(typeof window.L_typesStructure==='function')?window.L_typesStructure():[], mod=AM.MODS[row.mod];
+    AM.appliquer({ouvrages:[row]},{DIM_DATA:window.DIM_DATA,tasks:state.tasks,typesStructure:L,persist:null});
+    const ts=L.find(x=>x&&x.nom===mod.ts); if(ts&&!t.typeStructureId) t.typeStructureId=ts.id;
+    if(mod.pieuObjet&&!t.pieuObjet) t.pieuObjet=mod.pieuObjet;
+    manq=row.params.filter(p=>p.etat==='manquant').map(p=>p.lib); lues=row.params.filter(p=>p.etat==='ok'||p.etat==='confirmer').length;
+   } else if(tsId){ t.typeStructureId=tsId; }
+   try{ if(typeof persist==='function') persist(); }catch(_){ }
+   try{ if(typeof renderAll==='function') renderAll(); }catch(_){ }
+  }catch(e){ console.error(e); }
+  BE_MANQ[id]={manq:manq,lues:lues,mod:row?row.modNom:''};
+  beFermer(); beOuvre(id,{espace:'BE'});
+ }
+ function beBandeau(id,html){
+  try{ const mb=document.getElementById('modalBody'); if(!mb) return; const o=mb.querySelector('.pgBeNote'); if(o) o.remove(); const h3=mb.querySelector('h3'); if(!h3) return;
+   const d=document.createElement('div'); d.className='pgBeNote'; d.setAttribute('role','status'); d.innerHTML=html+'<div style="margin-top:8px"><button type="button" data-be-x="1">'+esc(T('Fermer'))+'</button></div>';
+   d.querySelector('[data-be-x]').addEventListener('click',function(){ d.remove(); }); h3.insertAdjacentElement('afterend',d); }catch(e){ console.error(e); }
+ }
+ function beBandeauManq(id){
+  const m=BE_MANQ[id]; if(!m) return; delete BE_MANQ[id];
+  beBandeau(id,'<b>'+esc(T('Valeurs lues de la maquette'))+' : '+m.lues+'.</b> '+(m.manq.length?esc(T('Données manquantes à compléter dans cette fiche'))+' :<ul>'+m.manq.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':esc(T('Aucune donnée manquante.'))));
+ }
  /* PORTE UNIQUE : la fiche d'ouvrage ne s'ouvre qu'après un double-clic / double-tap / Entrée sur un ouvrage (drapeau __fichePermit posé par ficheOuvrir), ou pour revenir dans la fiche déjà ouverte (sous-fenêtre refermée, bascule EG/BE). Tout autre appel est sans effet. */
  window.openTaskDetail=function(id,opts){
   if(!window.__fichePermit&&!(memo&&memo.id===sidOf(id)&&(ouverte()||grace))) return;
+  const deja=!!(memo&&memo.id===sidOf(id)&&(ouverte()||grace));
   clearTimeout(graceT); grace=false;
-  const dim=window.pgIsDimTask(id); let esp=window.pgEspaceResolu(id,opts); if(esp==='BE'&&!dim) esp='EG';
+  const dim=window.pgIsDimTask(id); let esp=window.pgEspaceResolu(id,opts); let sansModule=false;
+  if(!dim&&!deja&&projetBE()&&!(opts&&opts.espace==='EG')&&taskById(id)){ const rs=beResoudre(id); if(rs.kind==='propose'||rs.kind==='choix'){ beDlg(id,rs); return; } sansModule=true; }
+  if(esp==='BE'&&!dim) esp='EG';
   poser(id,esp);
-  if(esp==='BE') return ouvrirBE(id);
+  if(esp==='BE'){ const ro=ouvrirBE(id); if(BE_MANQ[id]) beBandeauManq(id); return ro; }
   LS('pg_lastEspace','EG');
   const r=chain.apply(this,arguments);
+  if(sansModule&&!dim){ const msg='<b>'+esc(T('Pas de fiche de dimensionnement pour ce type'))+'.</b> '+esc(T('Voici la fiche d’ouvrage.')); const pose=()=>{ try{ const mb=document.getElementById('modalBody'); if(ouverte()&&mb&&window._ficheIaId===id&&!mb.querySelector('.pgBeNote')) beBandeau(id,msg); }catch(_){ } };
+   pose(); setTimeout(pose,150); setTimeout(pose,700); }
   if(dim){ try{ const h3=document.querySelector('#modalBody h3'); if(h3&&!h3.querySelector('.pgEspW')) h3.insertAdjacentHTML('beforeend',boutonHtml(id,'BE')); }catch(e){ console.error(e); } }
   return r;
  };
@@ -63573,7 +63666,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
   var cols=[], seen={}; L.forEach(function(o){ o.params.forEach(function(p){ if(!seen[p.k]){ seen[p.k]=1; cols.push({k:p.k,lib:p.lib,u:p.u}); } }); });
   var th='<th>'+esc(T('Ouvrage'))+'</th><th>'+esc(T('Niveau'))+'</th><th>'+esc(T('Module'))+'</th>'+cols.map(function(c){ return '<th>'+esc(c.lib)+(c.u?' <small>('+esc(c.u)+')</small>':'')+'</th>'; }).join('');
   var rows=L.map(function(o){ var by={}; o.params.forEach(function(p){ by[p.k]=p; });
-   return '<tr><td>'+esc(o.nom)+'</td><td>'+esc(o.niveau||'—')+'</td><td>'+esc(T(o.modNom))+(o.ia?' <small class="vgConf">IA</small>':'')+'</td>'+cols.map(function(c){ return '<td>'+(by[c.k]?anaCell(by[c.k]):'')+'</td>'; }).join('')+'</tr>'; }).join('');
+   return '<tr data-id="'+esc(o.id)+'" title="'+esc(T('Double-clic pour ouvrir la fiche de dimensionnement'))+'"><td>'+esc(o.nom)+'</td><td>'+esc(o.niveau||'—')+'</td><td>'+esc(T(o.modNom))+(o.ia?' <small class="vgConf">IA</small>':'')+'</td>'+cols.map(function(c){ return '<td>'+(by[c.k]?anaCell(by[c.k]):'')+'</td>'; }).join('')+'</tr>'; }).join('');
   return '<div class="vgTw"><table class="vgDt vgRt vgAnaT"><thead><tr>'+th+'</tr></thead><tbody>'+rows+'</tbody></table></div>';
  }
  function anaFold(P,key,title,n,ko,body){ var open=!!(P.anaOpen&&P.anaOpen[key]); return '<section class="vgFold'+(open?' open':'')+'" data-as="'+esc(key)+'"><button type="button" class="vgFoldH" data-af="'+esc(key)+'" aria-expanded="'+(open?'true':'false')+'"><span class="vgArr'+(ko?' ko':'')+'" aria-hidden="true"></span><b>'+esc(title)+'</b><small>'+esc(n)+'</small></button><div class="vgFoldB"'+(open?'':' hidden')+'>'+body+'</div></section>'; }
@@ -63815,7 +63908,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
   if((b=t.closest('#vgView input[data-ck]'))){ var PP=tmpUI.pend; if(cmdOn(PP)){ PP.cmdSel=PP.cmdSel||{}; PP.cmdSel[+b.dataset.ck]=b.checked; cmdRefresh(PP); } return; }
   if(t.closest('#vgView [data-lotok]')){ lotAction('ok'); return; }
   if(t.closest('#vgView [data-lotundo]')){ lotAction('undo'); return; }
-  if((b=t.closest('#vgView [data-otask]'))){ try{ if(typeof G.openTaskDetail==='function') G.openTaskDetail(b.dataset.otask); else toast(T('Bientôt disponible')); }catch(_){ toast(T('Bientôt disponible')); } return; }
+  if((b=t.closest('#vgView [data-otask]'))){ try{ if(typeof G.ficheOuvrir==='function') G.ficheOuvrir(b.dataset.otask); else if(typeof G.openTaskDetail==='function') G.openTaskDetail(b.dataset.otask); else toast(T('Bientôt disponible')); }catch(_){ toast(T('Bientôt disponible')); } return; }
   if(t.closest('#vgValid')){ valider(); return; }
   if(t.closest('#vgRej')){ modifier(); return; }
   if((b=t.closest('#vgFmts button'))){ U.f=b.dataset.f; saveUI(); sorties(); return; }
