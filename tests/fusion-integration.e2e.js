@@ -44,8 +44,8 @@ const TYPE='Élaboration des plans d’exécution – structures en béton armé
   ok(await p.evaluate(()=>{ const f=document.querySelector('#cvgP [data-cvg="fusionner"]'); return !!f&&!f.disabled; }),L+'bouton « Fusionner » actif');
   await p.evaluate(()=>document.querySelector('#cvgP [data-cvg="fusionner"]').click()); await p.waitForSelector('.cvgOv [data-d="valider"]:not([disabled])',{timeout:8000});
   await p.evaluate(()=>document.querySelector('.cvgOv [data-d="valider"]').click()); await p.waitForTimeout(1200);
-  const r=await p.evaluate(()=>{ const f=state.tasks.find(t=>t.fusion); const o=['P1','P2'].map(id=>state.tasks.find(t=>t.id===id));
-   return {f:f&&{id:f.id,bat:f.batId,mis:f.missionId,srcs:f.fusion.sources.join(),nom:f.quoi},orig:o.map(t=>t.fusionId===(f&&f.id)),nb:state.tasks.length,sans:BE?beOuvragesSansMission().map(t=>t.id).join():''}; });
+  const r=await p.evaluate(BE=>{ const f=state.tasks.find(t=>t.fusion); const o=['P1','P2'].map(id=>state.tasks.find(t=>t.id===id));
+   return {f:f&&{id:f.id,bat:f.batId,mis:f.missionId,srcs:f.fusion.sources.join(),nom:f.quoi},orig:o.map(t=>t.fusionId===(f&&f.id)),nb:state.tasks.length,sans:BE?beOuvragesSansMission().map(t=>t.id).join():''}; },BE);
   ok(!!r.f,L+'l’ouvrage fusionné est créé ('+JSON.stringify(r.f)+')');
   ok(r.f&&r.f.bat==='B1',L+'le bâtiment de l’ouvrage fusionné est celui des ouvrages d’origine (B1)');
   if(BE){ ok(r.f&&r.f.mis==='M1',L+'BE : l’ouvrage fusionné est rattaché à la mission M1 des ouvrages d’origine'); ok(!/\b(P1|P2)\b/.test(r.sans)&&r.sans.indexOf(r.f&&r.f.id)<0,L+'BE : aucun ouvrage fusionné ni d’origine « sans mission » ('+r.sans+')'); }

@@ -47,6 +47,8 @@ const WIDTHS=[[1180,820],[1024,800],[820,1000],[600,900],[390,844],[360,800],[84
   const {p,errs,ctx}=await neuf(w,h,esp[1]);
   if(esp[0]==='BE') await p.evaluate(()=>{ state.typesMission=[{id:'TM1',nom:'Études'}]; state.missions=[{id:'M1',client:'Client test',typeMissionId:'TM1',projet:'',ouvrages:[]}]; window.ifcMissionCourante='M1'; persist(); });
   await deposer(p); const T=await prep(p); const [P1,P2,P3,POT]=T;
+  /* seuls les 4 ouvrages typés forment la mission du test (comme avant) : les autres éléments importés en sont retirés */
+  if(esp[0]==='BE') await p.evaluate(ids=>{ state.tasks.forEach(t=>{ if(t.ifcGuid&&ids.indexOf(t.id)<0) delete t.missionId; }); persist(); },T.map(t=>t.id));
   if(esp[0]==='BE') ok(await p.evaluate(ids=>ids.every(id=>{ const t=state.tasks.find(x=>x.id===id); const m=beOuvrageMissionDe(t); return m&&m.id==='M1'; }),T.map(t=>t.id)),L+'BE : les ouvrages importés sont rattachés à la mission');
   await mockIA(p);
   await ouvrir(p,P1.id); let s=await etat(p);
