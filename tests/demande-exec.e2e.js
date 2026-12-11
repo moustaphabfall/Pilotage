@@ -50,7 +50,9 @@ const CORS={'access-control-allow-origin':'*','access-control-allow-headers':'*'
  const t0=await nbTasks(p);
  await faireDemande(p,'Crée 3 poteaux au niveau L2');
  ok(reqs.length===1&&reqs[0].action==='demande'&&reqs[0].mode==='action'&&/poteaux/.test(reqs[0].description),'requête : mode action, demande, description');
- ok(!JSON.stringify(reqs[0]).includes('Terrassement'),'requête : le client n’envoie pas les données du projet');
+ ok(!!reqs[0].contexte&&reqs[0].contexte.v===1&&reqs[0].tour===0,'requête : le client envoie le contexte bibliothèque (état local), tour 0');
+ ok(JSON.stringify(reqs[0].contexte).includes('Terrassement')&&reqs[0].contexte.niveaux.join()==='RDC,L2'&&reqs[0].contexte.lots.length===2,'contexte : ouvrages, niveaux et lots du projet LOCAL');
+ ok(!/token|apikey|password|@/i.test(JSON.stringify(reqs[0])),'requête : aucun secret ni courriel');
  ok(await nbTasks(p)===t0,'après la réponse : rien n’est créé avant Valider');
  ok(await p.evaluate(()=>!document.querySelector('#vgValid').hidden&&!document.querySelector('#vgRej').hidden&&!document.querySelector('#vgClose').hidden),'Valider, Modifier et Fermer sont visibles');
  ok(await p.evaluate(()=>/Valider \(3\)/.test(document.querySelector('#vgValid').textContent)),'Valider annonce 3 ouvrages');

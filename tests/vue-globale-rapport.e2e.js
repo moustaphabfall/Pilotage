@@ -69,7 +69,7 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42
  ok(reqs.length===1,'un seul appel IA ('+reqs.length+')');
  const B=reqs[0].body;
  ok(B.mode==='action'&&B.action==='rapport'&&B.type==='Rapport d’inspection'&&B.domaines.join()==='Planning,Budget,Sécurité'&&B.perimetre.lot==='Gros œuvre'&&/garde-corps/.test(B.description),'requête : mode action (rapport), type, domaines, lot, description');
- ok(!('donnees' in B)&&!JSON.stringify(B).includes('Fall Construction')&&!JSON.stringify(B).includes('Fondations'),'requête : le client n’envoie PAS les données du projet (le serveur les lit dans la base)');
+ ok(!('donnees' in B)&&!!B.contexte&&!/@[a-z0-9-]+\.[a-z]/i.test(JSON.stringify(B.contexte)),'requête : le client envoie un contexte bibliothèque local (sans email), pas de champ donnees');
  ok(B.photos&&B.photos.length===1&&B.photos[0].type==='image/jpeg'&&B.photos[0].data.length>50&&B.pieces.join()==='photo-rdc.png','requête : la photo jointe est envoyée');
  ok(!/token|secret|password|service_role/i.test(JSON.stringify(B)),'requête : aucun secret');
  ok(await p.evaluate(()=>/Rapport rédigé par l’IA/.test(document.querySelector('#vgResBox').textContent)),'Sorties : rapport de l’IA (sans bloc de résumé)');
