@@ -1,4 +1,4 @@
-/* Test navigateur de la section Consultation (dans Finance, espace EG) : menu, lots, liste, flèches, zones, fin de dépôt, fiche en haut.
+/* Test navigateur de la section Consultation (dans Budget, espace EG) : menu, lots, liste, flèches, zones, fin de dépôt, fiche en haut.
    Lancer : node tests/consultation.e2e.js   (playwright + chromium) ; variable CAPT = dossier des captures */
 const {chromium}=require('playwright'); const path=require('path');
 const URL_='file://'+path.join(__dirname,'..','index.html'); const CAPT=process.env.CAPT||''; let n=0, bad=0;
@@ -13,14 +13,14 @@ const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
   await p.evaluate(()=>{ state.niveaux=['RDC','R+1']; state.lotsProjet=[{id:'l1',nom:'Plâtrerie',famille:'',etape:''},{id:'l2',nom:'Électricité',famille:'',etape:''}]; state.zonesChantier=[{id:'Z1',nom:'Aile Nord',niveau:'R+1'},{id:'Z2',nom:'Hall',niveau:'RDC'}];
    state.consultations=[{id:'CS1',titre:'TEST QA Cloisons R+1',lot:'Plâtrerie',niveau:'R+1',zone:'',statut:'comparee',creeLe:'2026-11-01'},{id:'CS0',titre:'Ancienne sans lot',lot:'',statut:'ouverte',creeLe:'2026-10-01'}];
    finAll().push({id:'F1',type:'devis',numero:'D1',titre:'x',societe:'CERENN',montant:12000,date:'2026-11-02',consultationId:'CS1',stDevis:'recu',docs:window.consEng.docsInit()},{id:'F2',type:'devis',numero:'D2',titre:'y',societe:'MEDINGER',montant:13000,date:'2026-11-02',consultationId:'CS1',stDevis:'recu',docs:window.consEng.docsInit()}); });
-  /* menu : plus d'onglet Consultation, Finance juste après le Dashboard */
+  /* menu : plus d'onglet Consultation, Budget juste après le Dashboard */
   const menu=await p.evaluate(()=>[...document.querySelectorAll('#tabMenu .tab')].filter(t=>!t.hidden&&getComputedStyle(t).display!=='none').map(t=>t.dataset.page));
   ok(!menu.includes('consultation'),tg+' : plus d’entrée Consultation dans le menu '+menu);
-  ok(menu.indexOf('refac')===menu.indexOf('chantiers')+1,tg+' : Finance juste après le Dashboard '+menu);
+  ok(menu.indexOf('refac')===menu.indexOf('chantiers')+1,tg+' : Budget juste après le Dashboard '+menu);
   /* ancien lien */
   await p.evaluate(()=>showPage('consultation')); await p.waitForTimeout(600);
-  ok(await p.evaluate(()=>document.querySelector('.page.active').id==='page-refac'),tg+' : ancien lien mène à Finance');
-  ok(await p.evaluate(()=>document.getElementById('page-refac').firstElementChild.id==='consWrap'),tg+' : Consultation = première section de Finance');
+  ok(await p.evaluate(()=>document.querySelector('.page.active').id==='page-refac'),tg+' : ancien lien mène à Budget');
+  ok(await p.evaluate(()=>document.getElementById('page-refac').firstElementChild.id==='budBar'&&document.getElementById('budBar').nextElementSibling.id==='consWrap'),tg+' : Consultation = première section de Budget');
   ok(await p.evaluate(()=>!document.querySelector('#consWrap .dimEye')),tg+' : aucun œil dans Consultation');
   await p.waitForTimeout(1800);
   ok(await p.evaluate(()=>!document.querySelector('#consWrap details.cnR').open),tg+' : Consultation fermée à l’arrivée (règle des rubans fermés)');
