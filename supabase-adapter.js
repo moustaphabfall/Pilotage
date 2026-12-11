@@ -132,6 +132,7 @@
 
   /* Vérification de l'appareil : au premier appareil et à chaque nouvel appareil, un lien est envoyé à l'adresse e-mail de la personne ; l'accès n'est ouvert qu'après le clic. */
   async function verifAppareil(email, pw){
+    if(cfg.verifAppareil===false) return true;   /* vérification de l'appareil désactivée (config.js : verifAppareil:false) : le mot de passe suffit à chaque reconnexion */
     const {data:{session}} = await sb.auth.getSession(); const uid = session && session.user.id;
     if(cfg.verifAdmin!==true && uid){ try{ const {data:pf} = await sb.from('profiles').select('role').eq('id', uid).maybeSingle(); if(pf && pf.role==='admin') return true; }catch(e){} }   /* administrateur général exempté : évite un blocage tant que l'envoi d'e-mails n'est pas réglé */
     try{ const {data:ok} = await sb.rpc('appareil_ok', {p_email:email, p_dev:DEV}); if(ok===true) return true; }catch(e){}

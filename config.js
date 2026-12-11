@@ -12,3 +12,5 @@ window.PILOTAGE_CONFIG.inactiviteMin = 30;   // déconnexion automatique après 
 window.PILOTAGE_CONFIG.vapidPublic = '';
 /* Fonctionnalités : le module Démarches administratives est masqué par défaut (mettre true pour le réactiver ; les données déjà saisies sont conservées). */
 window.PILOTAGE_CONFIG.fonctions = { demarches: false };
+/* Vérification de l'appareil par e-mail à la reconnexion : désactivée sur demande du propriétaire (mettre true pour la réactiver : un lien est alors envoyé à chaque nouvel appareil ou appareil oublié). */
+window.PILOTAGE_CONFIG.verifAppareil = false;
