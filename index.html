@@ -8013,6 +8013,11 @@ function redoLast(){
   if(_undoLast!==null){ _undoStack.push(_undoLast); if(_undoStack.length>15) _undoStack.shift(); }
   _applySnap(snap,'↷ Action rétablie');
 }
+/* Un renommage de projet touche les missions ET les ouvrages : après Annuler / Rétablir, si les noms de projet ne concordent plus (ex. les missions ne reculent pas), on réaligne les ouvrages sur ceux des missions. Les piles Annuler / Rétablir ne sont pas touchées. */
+(function(){ const _a=_applySnap; _applySnap=function(snap,msg){ _a(snap,msg);
+  try{ if(typeof window.beProjetsReconcilier==='function'&&window.beProjetsReconcilier()){
+    /* l'enregistrement qui suit ne doit ni vider « Rétablir » ni ajouter une étape à « Annuler » : on le fait en mode « annulation en cours » */
+    _undoBusy=true; try{ try{ renderAll(); }catch(e){} persistFlush(); _undoLast=lightJSON(state); }finally{ _undoBusy=false; undoRefresh(); } } }catch(e){ console.warn('beProjetsReconcilier',e); } }; })();
 document.addEventListener('click',ev=>{ const b=ev.target.closest&&ev.target.closest('[data-undo]'); if(b){ ev.preventDefault(); undoLast(); return; } const r=ev.target.closest&&ev.target.closest('[data-redo]'); if(r){ ev.preventDefault(); redoLast(); } });
 document.addEventListener('keydown',ev=>{ if((ev.ctrlKey||ev.metaKey)&&!ev.altKey&&((ev.key==='y'||ev.key==='Y')||(ev.shiftKey&&(ev.key==='z'||ev.key==='Z')))){ const a=document.activeElement; if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)||(a&&a.isContentEditable)) return; ev.preventDefault(); redoLast(); return; } if((ev.ctrlKey||ev.metaKey)&&!ev.shiftKey&&(ev.key==='z'||ev.key==='Z')){ const a=document.activeElement; if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)||(a&&a.isContentEditable)) return; ev.preventDefault(); undoLast(); } });
 let sbVer = 0;
@@ -26585,6 +26590,8 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
  /* mode dimensionnement verrouillé : le corps d'état/métier est déjà connu, donc la création d'un
     document ne doit plus le demander (cf. window.__pgWiz, module « Gestion des lots ») */
  window.pjProjLock=function(){ return FL.projLock||''; };
+ /* renommage d'un projet de mission : le filtre verrouillé (en mémoire) suit le nouveau nom, sinon l'écran « Ouvrages du projet » se viderait */
+ window.pjProjLockRenomme=function(ancien,nouveau){ try{ if(FL.projLock===ancien){ FL.projLock=nouveau; try{ dbRender(); }catch(_){} } }catch(_){} };
  window.pjDimLock=function(){ return FL.metLock?{id:FL.metLock,nom:FL.metLockNom}:null; };
  /* ＋ Ouvrage à dimensionner : un seul formulaire (Projet, Nom, Bâtiment, Niveau, Type d'ouvrage) ;
     le métier reste verrouillé automatiquement sur FL.metLock (mode dimensionnement), sans le demander. */
@@ -30465,7 +30472,8 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
     }else{
       body='<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">'
         +'<div style="min-width:0;"><h1 style="font-size:22px;margin:0 0 2px;line-height:1.25;word-break:break-word;color:var(--ink);">'+esc(m.client||'—')+'</h1>'
-        +'<p style="margin:0;font-size:14.5px;color:var(--ink-soft);">'+(m.projet?esc(m.projet):(beMissionSansProjet(m.typeMissionId)?'':'Projet non renseigné'))+'</p></div>'
+        +'<p style="margin:0;font-size:14.5px;color:var(--ink-soft);">'+(m.projet?esc(m.projet):(beMissionSansProjet(m.typeMissionId)?'':'Projet non renseigné'))+'</p>'
+        +(m.projet?'<button type="button" class="ghost" id="be-renom-btn" style="min-height:44px;min-width:44px;margin-top:6px;padding:0 14px;" onclick="beProjetRenommerOuvrir(\''+esc(m.id)+'\')">Renommer le projet</button>':'')+'</div>'
         +'<button type="button" class="be-del be-ed" aria-label="Modifier la mission" title="Modifier la mission" style="flex:0 0 auto;" onclick="beMissionEdit(window.beMissionsAll().find(x=>x.id===\''+esc(m.id)+'\'),true)">✎</button>'
         +'</div>'
         +(window.pjMissionRubanHtml?'<div class="pjd-fiche" style="margin-top:6px;">'+window.pjMissionRubanHtml('fiche',m.id)+'</div>':'')+'<div class="be-sub" style="padding-top:8px;"><p style="margin:2px 0;font-size:14px;"><b>Type :</b> '+(esc(beTypeMissionNom(m.typeMissionId))||'—')+'</p>'
@@ -30490,6 +30498,134 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
       };
     }
   }
+  /* ================= RENOMMER LE PROJET D'UNE MISSION =================
+     Le projet est identifié PAR SON NOM : mission.projet, state.projetsMission[].nom, t.mbf.projet (ouvrages), state.documents[].projetMission,
+     state.projetAlias (noms vus dans Revit/IFC), corbeille des missions. Renommer = tout changer d'un seul bloc, sans attente ni demi-mesure.
+     Le lien avec une maquette Revit/IFC repose sur l'identifiant des éléments (mission.ouvrages[].hote.uid), jamais sur le nom du projet :
+     il ne casse donc pas ; seule la comparaison de nom à l'import suivant est mise à jour (projetAlias). */
+  const bpJournal=[]; /* renommages faits dans cette session : [{de,vers}] — sert à réaligner après Annuler / Rétablir */
+  function bpNet(s){ return String(s==null?'':s).replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim(); }
+  function bpCle(s){ return bpNet(s).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[-–—_.,;:'’()\/\s]+/g,' ').trim(); }
+  function bpPortee(ancien){
+    const ms=L_missions().filter(m=>m&&m.projet===ancien);
+    const ts=(state.tasks||[]).filter(t=>t&&t.mbf&&t.mbf.projet===ancien);
+    const ds=(state.documents||[]).filter(d=>d&&d.projetMission===ancien);
+    const hote=ts.some(t=>t.revitV1)||ms.some(m=>(m.ouvrages||[]).some(o=>o&&o.hote));
+    return {missions:ms,taches:ts,documents:ds,hote:hote};
+  }
+  /* tous les noms de projet connus (liste, missions, ouvrages, documents) */
+  function bpNomsConnus(){
+    const set=new Set();
+    L_projetsMission().forEach(p=>{ if(p&&p.nom) set.add(p.nom); });
+    L_missions().forEach(m=>{ if(m&&m.projet) set.add(m.projet); });
+    (state.tasks||[]).forEach(t=>{ if(t&&t.mbf&&t.mbf.projet) set.add(t.mbf.projet); });
+    (state.documents||[]).forEach(d=>{ if(d&&d.projetMission) set.add(d.projetMission); });
+    return Array.from(set);
+  }
+  /* contrôle du nouveau nom : {ok:true,nom} ou {ok:false,erreur} */
+  function bpVerifier(ancien,saisi){
+    const nom=bpNet(saisi);
+    if(!ancien) return {ok:false,erreur:'Cette mission n’a pas de projet à renommer.'};
+    if(!nom) return {ok:false,erreur:'Le nom du projet ne peut pas être vide.'};
+    if(nom.length>120) return {ok:false,erreur:'Le nom du projet est trop long (120 caractères au plus).'};
+    const k=bpCle(nom), pris=bpNomsConnus().find(n=>n!==ancien&&bpCle(n)===k);
+    if(pris) return {ok:false,erreur:'Le nom « '+pris+' » est déjà pris par un autre projet. Choisissez un autre nom.'};
+    return {ok:true,nom:nom};
+  }
+  /* applique le renommage partout ; renvoie le décompte. Tout est écrit d'un seul trait, sans appel asynchrone entre deux : atomique. */
+  function bpAppliquer(ancien,nouveau){
+    const P=bpPortee(ancien), cnt={missions:0,ouvrages:0,documents:0,corbeille:0};
+    const stamp=new Date().toISOString(); let par=''; try{ par=beMeNom(); }catch(_){}
+    P.missions.forEach(m=>{ m.projet=nouveau; m.modifieLe=stamp; if(par) m.modifiePar=par; cnt.missions++; });
+    P.taches.forEach(t=>{ t.mbf.projet=nouveau; cnt.ouvrages++; });
+    P.documents.forEach(d=>{ d.projetMission=nouveau; cnt.documents++; });
+    /* liste des projets : on garde l'identifiant, on change le nom (ou on l'ajoute si elle ne le portait pas) */
+    const L=L_projetsMission(); let ent=false;
+    L.forEach(p=>{ if(p&&p.nom===ancien){ p.nom=nouveau; ent=true; } });
+    if(!ent&&!L.some(p=>p&&p.nom===nouveau)) L.push({id:uid('PJM'),nom:nouveau});
+    /* corbeille des missions : une mission restaurée plus tard garde un projet cohérent */
+    (state.corbeilleMissions||[]).forEach(e=>{
+      let ch=false;
+      if(e&&e.mission&&e.mission.projet===ancien){ e.mission.projet=nouveau; ch=true; }
+      ((e&&e.taches)||[]).forEach(t=>{ if(t&&t.mbf&&t.mbf.projet===ancien){ t.mbf.projet=nouveau; ch=true; } });
+      ((e&&e.documents)||[]).forEach(d=>{ if(d&&d.projetMission===ancien){ d.projetMission=nouveau; ch=true; } });
+      if(ch) cnt.corbeille++;
+    });
+    /* noms retenus pour la comparaison avec Revit/IFC : l'ancienne réponse reste valable avec le nouveau nom, sans reposer la question */
+    try{
+      const kA=bpCle(ancien), kN=bpCle(nouveau); let AL=Array.isArray(state.projetAlias)?state.projetAlias:null;
+      const hotes=new Set(); P.taches.forEach(t=>{ const n=t.revitV1&&t.revitV1.projet; if(n) hotes.add(bpCle(n)); });
+      if(AL||hotes.size){
+        AL=AL||[]; const out=[];
+        AL.forEach(a=>{ if(!a) return; const c=Object.assign({},a); if(bpCle(c.nom)===kA&&kA!==kN) c.nom=nouveau; out.push(c); });
+        const ajoute=(revit,mission)=>{ if(!revit||revit===mission) return; const i=out.findIndex(a=>a.revit===revit&&a.mission===mission); if(i>=0) out[i].nom=nouveau; else out.push({revit:revit,mission:mission,nom:nouveau}); };
+        AL.filter(a=>a&&a.mission===kA).forEach(a=>ajoute(a.revit,kN));
+        hotes.forEach(h=>ajoute(h,kN));
+        state.projetAlias=out;
+      }
+    }catch(e){ console.warn('projetAlias',e); }
+    try{ if(typeof window.pjProjLockRenomme==='function') window.pjProjLockRenomme(ancien,nouveau); }catch(_){}
+    bpJournal.push({de:ancien,vers:nouveau}); if(bpJournal.length>50) bpJournal.shift();
+    beSave();
+    return cnt;
+  }
+  /* après Annuler / Rétablir : si des ouvrages ou documents portent encore un ancien nom alors qu'une mission porte déjà le nouveau, on les rejoint ; true si quelque chose a changé */
+  window.beProjetsReconcilier=function(){
+    let change=false;
+    for(let i=bpJournal.length-1;i>=0;i--){
+      const j=bpJournal[i], mis=L_missions();
+      const vers=mis.some(m=>m&&m.projet===j.vers), deLa=mis.some(m=>m&&m.projet===j.de);
+      if(!vers||deLa) continue;
+      const P=bpPortee(j.de), nL=L_projetsMission().filter(p=>p&&p.nom===j.de).length;
+      if(P.taches.length||P.documents.length||nL){ bpAppliquer(j.de,j.vers); change=true; }
+    }
+    return change;
+  };
+  window.beProjetsPortee=function(nom){ const P=bpPortee(nom); return {missions:P.missions.length,ouvrages:P.taches.length,documents:P.documents.length,hote:P.hote}; };
+  window.beProjetRenommer=bpAppliquer; window.beProjetVerifier=bpVerifier;
+  function bpAr(){ try{ return !!(window.dimLang&&window.dimLang()==='ar'); }catch(_){ return false; } }
+  function bpPl(n,s,p){ return n+' '+(n>1?p:s); }
+  window.beProjetRenommerOuvrir=function(missionId){
+    const m=L_missions().find(x=>x.id===missionId); if(!m||!m.projet) return;
+    const retour=()=>{ const mm=L_missions().find(x=>x.id===missionId); if(mm) beMissionEdit(mm); else closeModal(); };
+    if(bpAr()){ openModal('<button class="close-x" onclick="closeModal()" aria-label="Fermer" title="Fermer">×</button><h3>Renommer le projet</h3><p style="margin:24px 0;text-align:center;font-weight:700;font-size:20px;">Bientôt disponible — قريبًا</p><div class="modal-actions"><button type="button" class="ghost" id="bp-ferme" style="min-height:44px;min-width:44px;">Fermer</button></div>'); document.getElementById('bp-ferme').onclick=retour; return; }
+    const ancien=m.projet, P=bpPortee(ancien), nM=P.missions.length, nO=P.taches.length, nD=P.documents.length, partage=nM>1;
+    const info='Ce projet compte '+bpPl(nO,'ouvrage','ouvrages')+(nD?' et '+bpPl(nD,'document','documents'):'')+', et '+(partage?'il est partagé par '+nM+' missions':'il est utilisé par 1 mission')+'. Le nouveau nom sera appliqué partout.'
+      +(P.hote?' Ce projet vient d’un import Revit / IFC : le lien avec la maquette est conservé (il repose sur les éléments, pas sur le nom).':'');
+    openModal('<button class="close-x" onclick="closeModal()" aria-label="Fermer" title="Fermer">×</button><h3>Renommer le projet</h3>'
+      +'<div id="bp-form"><div class="field"><label for="bp-nom">Nom du projet</label><input type="text" id="bp-nom" maxlength="120" autocomplete="off" style="min-height:44px;font-size:16px;" value="'+esc(ancien)+'"></div>'
+      +'<p style="margin:4px 0 8px;font-size:13.5px;color:var(--ink-soft);">'+esc(info)+'</p>'
+      +'<p id="bp-err" role="alert" style="margin:4px 0;font-size:14px;color:var(--rust,#B4432D);"></p>'
+      +'<div class="modal-actions"><button type="button" class="ghost" id="bp-ferme" style="min-height:44px;min-width:44px;">Fermer</button><button type="button" class="primary" id="bp-ok" style="min-height:44px;min-width:44px;">Enregistrer</button></div></div>'
+      +'<div id="bp-conf" hidden><p id="bp-conf-t" style="margin:8px 0;font-size:15px;"></p><div class="modal-actions"><button type="button" class="ghost" id="bp-non" style="min-height:44px;min-width:44px;">Non, revenir</button><button type="button" class="primary" id="bp-oui" style="min-height:44px;min-width:44px;">Oui, renommer</button></div></div>');
+    const $=id=>document.getElementById(id), err=t=>{ $('bp-err').textContent=t||''; if($('bp-nom')) $('bp-nom').setAttribute('aria-invalid',t?'true':'false'); };
+    let nom='';
+    const appliquer=async()=>{
+      $('bp-oui').disabled=true; $('bp-ok').disabled=true;
+      /* copie de sécurité juste avant (comme pour toute modification importante), sans attendre plus de quelques secondes */
+      if(window.protArchiverAvant){ try{ await Promise.race([window.protArchiverAvant('avant-modification'),new Promise(r=>setTimeout(r,4000))]); }catch(_){} }
+      if(!$('bp-ok')) return; /* fenêtre fermée entre-temps */
+      const v=bpVerifier(ancien,nom); if(!v.ok){ $('bp-conf').hidden=true; $('bp-form').hidden=false; $('bp-ok').disabled=false; $('bp-oui').disabled=false; err(v.erreur); return; }
+      const c=bpAppliquer(ancien,v.nom);
+      try{ beMissionsRender(); }catch(_){} try{ if(typeof renderAll==='function') renderAll(); }catch(_){}
+      retour();
+      try{ if(typeof clipToast==='function') clipToast('Projet renommé : « '+v.nom+' » ('+bpPl(c.missions,'mission','missions')+', '+bpPl(c.ouvrages,'ouvrage','ouvrages')+')'); }catch(_){}
+    };
+    $('bp-ferme').onclick=retour;
+    $('bp-non').onclick=()=>{ $('bp-conf').hidden=true; $('bp-form').hidden=false; $('bp-ok').disabled=false; $('bp-oui').disabled=false; $('bp-nom').focus(); };
+    $('bp-oui').onclick=appliquer;
+    $('bp-nom').addEventListener('input',()=>err(''));
+    $('bp-nom').addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); $('bp-ok').click(); } });
+    $('bp-ok').onclick=()=>{
+      const v=bpVerifier(ancien,$('bp-nom').value); if(!v.ok){ err(v.erreur); $('bp-nom').focus(); return; }
+      if(v.nom===ancien){ err('Le nom n’a pas changé.'); return; }
+      err(''); nom=v.nom;
+      const Q=bpPortee(ancien);
+      if(Q.missions.length>1){ $('bp-conf-t').textContent='Le projet « '+ancien+' » est partagé par '+bpPl(Q.missions.length,'mission','missions')+' et compte '+bpPl(Q.taches.length,'ouvrage','ouvrages')+'. Tous porteront le nom « '+v.nom+' ». Continuer ?'; $('bp-form').hidden=true; $('bp-conf').hidden=false; $('bp-oui').focus(); }
+      else appliquer();
+    };
+    setTimeout(()=>{ const i=$('bp-nom'); if(i){ i.focus(); i.select(); } },0);
+  };
   window.beMissionEdit=beMissionEdit; /* exposée en global : requis par les onclick="beMissionEdit(...)" en chaîne (close-x, crayon, Annuler) */
   /* missions pour lesquelles on crée des formulaires de dimensionnement (note de calcul + plan de ferraillage) */
   const BE_DIM_MISSIONS=['Élaboration des plans d’exécution – structures en béton armé','Élaboration des plans d’exécution – structures métalliques','Élaboration des plans de pré-dimensionnement'];
