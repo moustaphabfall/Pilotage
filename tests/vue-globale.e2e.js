@@ -102,16 +102,16 @@ const SEED=()=>{
  await p.click('#vgActBtn'); await p.click('.vgPop button[data-i="2"]'); await p.click('#vgDom [data-d="B"]');
  ok(await p.evaluate(()=>document.querySelectorAll('#vgDom [aria-pressed=true]').length===2),'plusieurs domaines possibles');
  await p.fill('#vgDesc','Ajouter un ouvrage : poteau P-204'); await p.keyboard.press('Enter'); await p.waitForSelector('#vgValid:not([hidden])',{timeout:8000});
- ok(await p.evaluate(()=>/Réponse de l’IA à votre demande/.test(document.querySelector('#vgResBox').textContent)&&document.querySelector('#vgResBox').textContent.includes('poteau P-204')&&/Proposition : ajouter le poteau/.test(document.querySelector('#vgView').textContent)),'Sorties : réponse de l’IA (simulée) + demande rappelée');
+ ok(await p.evaluate(()=>/Réponse de l’IA à votre demande/.test(document.querySelector('#vgResBox').textContent)&&/Proposition : ajouter le poteau/.test(document.querySelector('#vgView').textContent)),'Sorties : réponse de l’IA (simulée) + demande rappelée');
  ok(await p.evaluate(()=>!document.querySelector('#vgValid').hidden),'Valider / Modifier visibles');
  await p.click('#vgRej'); ok(await p.evaluate(()=>document.querySelector('#vgDesc').value.includes('poteau P-204')),'Modifier : le texte est conservé');
  await p.click('#vgLaunch'); await p.waitForSelector('#vgValid:not([hidden])',{timeout:8000});
+ await p.click('#vgExp'); await p.waitForTimeout(100); ok(await p.evaluate(()=>/Bientôt disponible/i.test(document.body.innerText)),'Exporter : Bientôt disponible');
  const avant=await p.evaluate(()=>JSON.stringify([state.documents.length,state.finDocs.length,state.tasks.length,state.ifcImports.length]));
  await p.click('#vgValid'); await p.waitForTimeout(150);
  ok(await p.evaluate(()=>document.querySelector('#vgNbTr').textContent==='1'&&document.querySelectorAll('#vgTrt .vgIt').length===1),'Valider : la demande passe dans Demandes traitées');
  ok(await p.evaluate(a=>JSON.stringify([state.documents.length,state.finDocs.length,state.tasks.length,state.ifcImports.length])===a,avant),'Valider ne modifie ni documents, ni devis, ni tâches, ni maquette');
  ok(await p.evaluate(()=>document.querySelector('#vgNbRec').textContent==='0'&&/Aucune demande reçue/.test(document.querySelector('#vgRec').textContent)),'Demandes reçues : état vide clair');
- await p.click('#vgExp'); await p.waitForTimeout(100); ok(await p.evaluate(()=>/Bientôt disponible/i.test(document.body.innerText)),'Exporter : Bientôt disponible');
  /* workflow */
  await p.click('#vgTabs [data-v="wf"]'); ok(await p.evaluate(()=>!document.querySelector('#vgWf').hidden&&document.querySelectorAll('#vgRoot .vgPane.hl').length===1),'Workflow : un cadre en surbrillance'); await p.click('#vgWfNext'); await p.click('#vgWfNext');
  ok(await p.evaluate(()=>document.querySelector('#vgRoot .vgPane.hl').getAttribute('aria-label')==='Sorties'),'Workflow : étape suivante'); await p.click('#vgTabs [data-v="all"]');

@@ -99,7 +99,7 @@ const WIDTHS=[[360,800],[390,844],[600,900],[820,1000],[1024,800],[1180,820],[84
  /* 6. stabilité aux largeurs */
  for(const [w,h] of WIDTHS){ await p.setViewportSize({width:w,height:h}); await p.waitForTimeout(250);
   const m=await p.evaluate(()=>{ const de=document.documentElement; const bt=[...document.querySelectorAll('#vgBar button:not([hidden])')].map(x=>x.getBoundingClientRect()); const rows={}; bt.forEach(r=>{ const k=Math.round(r.top); rows[k]=(rows[k]||0)+1; }); return {sx:de.scrollWidth>de.clientWidth+1,small:bt.filter(r=>r.height<43.5).length,maxRow:Math.max(...Object.values(rows)),n:bt.length,vw:window.innerWidth,sorties:Math.round(document.getElementById('vgView').getBoundingClientRect().width)}; });
-  ok(!m.sx,'largeur '+w+' : pas de défilement horizontal de la page'); ok(m.small===0,'largeur '+w+' : boutons ≥ 44 px'); ok(m.maxRow<=3&&m.n===4,'largeur '+w+' : au plus 3 boutons par ligne ('+m.maxRow+'/'+m.n+')'); await shot('l'+w); }
+  ok(!m.sx,'largeur '+w+' : pas de défilement horizontal de la page'); ok(m.small===0,'largeur '+w+' : boutons ≥ 44 px'); ok(m.maxRow<=3&&m.n===3,'largeur '+w+' : au plus 3 boutons par ligne ('+m.maxRow+'/'+m.n+')'); await shot('l'+w); }
  await p.setViewportSize({width:1280,height:900}); await p.waitForTimeout(250);
  /* 7. Modifier : retour à Actions, rien d'écrit */
  await p.evaluate(()=>{ window.vgAnaEnCours().ana=AnalyseMaquette.analyser(state,null,{}); window.dimIaCall=undefined; });

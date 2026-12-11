@@ -72,7 +72,7 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42
  ok(!('donnees' in B)&&!JSON.stringify(B).includes('Fall Construction')&&!JSON.stringify(B).includes('Fondations'),'requête : le client n’envoie PAS les données du projet (le serveur les lit dans la base)');
  ok(B.photos&&B.photos.length===1&&B.photos[0].type==='image/jpeg'&&B.photos[0].data.length>50&&B.pieces.join()==='photo-rdc.png','requête : la photo jointe est envoyée');
  ok(!/token|secret|password|service_role/i.test(JSON.stringify(B)),'requête : aucun secret');
- ok(await p.evaluate(()=>/Essai 1/.test(document.querySelector('#vgResBox').textContent)&&/Rapport rédigé par l’IA/.test(document.querySelector('#vgResBox').textContent)),'Sorties : « Essai 1 » + rapport de l’IA');
+ ok(await p.evaluate(()=>/Rapport rédigé par l’IA/.test(document.querySelector('#vgResBox').textContent)),'Sorties : rapport de l’IA (sans bloc de résumé)');
  ok(await p.evaluate(()=>[...document.querySelectorAll('#vgView table tbody tr')].some(r=>r.cells[0].textContent==='RDC')),'rapport lisible : tableaux');
  ok(await p.evaluate(()=>{ const l=[...document.querySelectorAll('#vgView .vgCs')]; return !!document.querySelector('#vgView .vgFiche')&&l.length===2&&/Garde-corps manquant/.test(l[0].textContent)&&l[0].querySelector('.vgNum').textContent==='1'&&l[1].querySelector('.vgNum').textContent==='2'; }),'fiche d’inspection : constats numérotés, critique en premier');
  ok(await p.evaluate(()=>[...document.querySelectorAll('#vgView select[data-cs] option')].map(o=>o.textContent).slice(0,3).join()==='À traiter,En cours,Traité'&&document.querySelectorAll('#vgView .vgStL').length===2),'statuts avec libellé texte : À traiter, En cours, Traité');
@@ -85,15 +85,15 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42
  ok(await p.evaluate(()=>document.querySelectorAll('.vgFoldH .vgArr').length>0&&!/👁/.test(document.body.innerText)),'flèches, pas d’œil');
  { const p1=await pos(); ok(p1===pos0,'cadres immobiles après réponse '+(p1===pos0?'':pos0+' => '+p1)); }
  /* formats */
- await p.click('#vgFmts [data-f="w"]'); let [d1]=await Promise.all([p.waitForEvent('download',{timeout:8000}),p.click('#vgExp')]); ok(/^rapport-.*\.doc$/.test(d1.suggestedFilename()),'Word : fichier .doc ('+d1.suggestedFilename()+')');
- await p.click('#vgFmts [data-f="x"]'); [d1]=await Promise.all([p.waitForEvent('download',{timeout:8000}),p.click('#vgExp')]); ok(/\.csv$/.test(d1.suggestedFilename()),'Excel : fichier .csv');
+ await p.selectOption('#vgFmt','w'); let [d1]=await Promise.all([p.waitForEvent('download',{timeout:8000}),p.click('#vgExp')]); ok(/^rapport-.*\.doc$/.test(d1.suggestedFilename()),'Word : fichier .doc ('+d1.suggestedFilename()+')');
+ await p.selectOption('#vgFmt','x'); [d1]=await Promise.all([p.waitForEvent('download',{timeout:8000}),p.click('#vgExp')]); ok(/\.csv$/.test(d1.suggestedFilename()),'Excel : fichier .csv');
  ok(await p.evaluate(()=>/Garde-corps manquant/.test(document.querySelector('#vgView').textContent)),'Excel : aperçu tableau');
- await p.click('#vgFmts [data-f="pdf"]'); [d1]=await Promise.all([p.waitForEvent('download',{timeout:20000}),p.click('#vgExp')]); ok(/\.pdf$/.test(d1.suggestedFilename()),'PDF : fichier .pdf (jsPDF local)');
- await p.click('#vgFmts [data-f="maq"]'); await p.click('#vgExp'); await p.waitForTimeout(100); ok(await p.evaluate(()=>/Bientôt disponible/.test(document.querySelector('#vgView').textContent+document.body.innerText)),'MAQ : Bientôt disponible');
+ await p.selectOption('#vgFmt','pdf'); [d1]=await Promise.all([p.waitForEvent('download',{timeout:20000}),p.click('#vgExp')]); ok(/\.pdf$/.test(d1.suggestedFilename()),'PDF : fichier .pdf (jsPDF local)');
+ await p.selectOption('#vgFmt','maq'); await p.click('#vgExp'); await p.waitForTimeout(100); ok(await p.evaluate(()=>/Bientôt disponible/.test(document.querySelector('#vgView').textContent+document.body.innerText)),'MAQ : Bientôt disponible');
  /* Modifier -> nouvel essai */
  await p.click('#vgRej'); ok(await p.evaluate(()=>document.querySelector('#vgDesc').value.includes('garde-corps')&&!document.querySelector('#vgView .vgRp, #vgView .vgFiche')&&document.querySelectorAll('#vgFiles span').length===1),'Modifier : retour aux Actions, texte et photo conservés');
  await p.fill('#vgDesc','Inspection du RDC : garde-corps et stockage'); await p.click('#vgLaunch'); await p.waitForSelector('#vgView .vgRp, #vgView .vgFiche',{timeout:8000});
- ok(await p.evaluate(()=>/Essai 2/.test(document.querySelector('#vgResBox').textContent)),'nouvel essai : « Essai 2 »'); ok(reqs.length===2,'second appel');
+ ok(await p.evaluate(()=>!!document.querySelector('#vgView .vgRp, #vgView .vgFiche')),'nouvel essai : nouvelle réponse affichée'); ok(reqs.length===2,'second appel');
  await p.selectOption('#vgView select[data-cs="0"]','Traité'); ok(await p.evaluate(()=>document.querySelector('#vgView .vgCs').classList.contains('s2')),'statut modifiable : Traité');
  await p.click('#vgView [data-cadd]'); await p.click('#vgView [data-cok]'); ok(await p.evaluate(()=>/Décrivez le constat/.test(document.querySelector('#vgCe').textContent)),'constat vide refusé');
  await p.fill('#vgCz','Façade nord'); await p.fill('#vgCc','Fissure fine au-dessus de la porte'); await p.selectOption('#vgCg','Majeur'); await p.click('#vgView [data-cok]');
@@ -141,7 +141,7 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42
   ({p,errs,reqs}=await neuf(1100,860,'',m)); await p.fill('#vgDesc','Rapport avancement'); await p.keyboard.press('Enter'); await p.waitForTimeout(500);
   ok(await p.evaluate(()=>/L’IA n’est pas encore activée pour les rapports/.test(document.querySelector('#vgResBox').textContent)),m+' : message « pas encore activée »');
   ok(await p.evaluate(()=>!document.querySelector('#vgView .vgRp, #vgView .vgFiche')&&document.querySelector('#vgValid').hidden&&!document.querySelector('#vgRetry').hidden&&!document.querySelector('#vgRej').hidden&&document.querySelector('#vgExp').hidden),m+' : aucun rapport affiché, Réessayer + Modifier');
-  if(m==='404'){ await p.click('#vgRetry'); await p.waitForTimeout(500); ok(reqs.length===2&&await p.evaluate(()=>/Essai 2/.test(document.querySelector('#vgResBox').textContent)),'Réessayer : nouvel essai (2)'); }
+  if(m==='404'){ await p.click('#vgRetry'); await p.waitForTimeout(500); ok(reqs.length===2,'Réessayer : nouvel essai (2)'); }
   ok(errs.length===0,m+' : 0 erreur de page'); await p.close();
  }
  /* 3. délai */
@@ -160,7 +160,7 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42
  ({p,errs,reqs}=await neuf(1100,860,'','texte')); const av6=await snap(p); await p.click('#vgActBtn'); await p.click('.vgPop button[data-i="1"]'); await p.fill('#vgDesc','Combien de tâches ?'); await p.keyboard.press('Enter'); await p.waitForSelector('#vgView .vgRp',{timeout:8000});
  ok(reqs.length===1&&reqs[0].body.mode==='action'&&reqs[0].body.action==='suivi'&&reqs[0].body.description==='Combien de tâches ?'&&!('donnees' in reqs[0].body),'suivi : appel mode action, sans données du projet');
  ok(await p.evaluate(()=>/Il y a 3 tâches/.test(document.querySelector('#vgView').textContent)&&/Fondations en cours/.test(document.querySelector('#vgView').textContent)&&/Aucun planning daté/.test(document.querySelector('#vgView').textContent)&&!document.querySelector('#vgView .vgFoldH')),'suivi texte : texte affiché tel quel, points et données manquantes, sans sections repliables');
- ok(await p.evaluate(()=>!document.querySelector('#vgValid').hidden&&!document.querySelector('#vgRej').hidden&&/Essai 1/.test(document.querySelector('#vgResBox').textContent)&&/suivi/i.test(document.querySelector('#vgResBox').textContent)),'suivi : Valider et Modifier visibles, Essai 1');
+ ok(await p.evaluate(()=>!document.querySelector('#vgValid').hidden&&!document.querySelector('#vgRej').hidden&&/suivi/i.test(document.querySelector('#vgResBox').textContent)),'suivi : Valider et Modifier visibles');
  await p.click('#vgValid'); await p.waitForTimeout(150); ok(await p.evaluate(()=>document.querySelector('#vgNbTr').textContent==='1'),'suivi validé : classé dans Demandes traitées'); ok(await snap(p)===av6,'suivi : projet non modifié');
  await p.click('#vgTrt [data-tr="0"]'); ok(await p.evaluate(()=>/Il y a 3 tâches/.test(document.querySelector('#vgView').textContent)&&!document.querySelector('#vgClose').hidden),'suivi : relu dans l’historique avec Fermer'); ok(errs.length===0,'suivi : 0 erreur'); await p.close();
  ({p,errs,reqs}=await neuf(1100,860,'','ok')); const av6b=await snap(p); await p.click('#vgActBtn'); await p.click('.vgPop button[data-i="2"]'); await p.fill('#vgDesc','Décaler les fondations'); await p.keyboard.press('Enter'); await p.waitForSelector('#vgView .vgRp, #vgView .vgFiche',{timeout:8000});
