@@ -62835,54 +62835,111 @@ input[type="date"].ccDf:focus{background-image:none!important}
    var ecrire=o.params.filter(function(p){ return (p.etat==='ok'||p.etat==='confirmer')&&p.ecrire!==false; }); if(!ecrire.length){ bilan.ignores.push({nom:o.nom,raison:'rien à écrire'}); return; }
    if(t[mod.cle]&&t[mod.cle].resultats){ bilan.ignores.push({nom:o.nom,raison:'déjà calculé : non modifié'}); return; }
    var dp=acc(t); if(!dp){ bilan.ignores.push({nom:o.nom,raison:'module indisponible'}); return; }
-   var n=0;
+   var n=0, J=Array.isArray(H.journal)?H.journal:null, cl=function(v){ return v===undefined?null:JSON.parse(JSON.stringify(v)); };
    ecrire.forEach(function(p){
-    if(p.wk==='portee_m'){ if(!Array.isArray(dp.travees)||dp.travees.length>1) return; dp.travees[0]=Object.assign({},dp.travees[0],{portee_m:p.v}); n++; return; }
+    if(p.wk==='portee_m'){ if(!Array.isArray(dp.travees)||dp.travees.length>1) return; if(J) J.push({t:'param',id:t.id,cle:mod.cle,k:'travees.0.portee_m',avant:cl(dp.travees[0]&&dp.travees[0].portee_m),apres:p.v}); dp.travees[0]=Object.assign({},dp.travees[0],{portee_m:p.v}); n++; return; }
     if(p.k==='charges'||p.k==='couches') return;
+    if(J) J.push({t:'param',id:t.id,cle:mod.cle,k:p.k,avant:cl(dp[p.k]),apres:p.v});
     dp[p.k]=p.v; n++;
    });
-   if(mod.pieuObjet) t.pieuObjet=mod.pieuObjet;
-   var tsr=ts.filter(function(x){ return x&&x.nom===mod.ts; })[0]; if(tsr&&!t.typeStructureId){ t.typeStructureId=tsr.id; bilan.types++; }
+   if(mod.pieuObjet){ if(J) J.push({t:'champ',id:t.id,champ:'pieuObjet',avant:cl(t.pieuObjet),apres:mod.pieuObjet}); t.pieuObjet=mod.pieuObjet; }
+   var tsr=ts.filter(function(x){ return x&&x.nom===mod.ts; })[0]; if(tsr&&!t.typeStructureId){ if(J) J.push({t:'champ',id:t.id,champ:'typeStructureId',avant:null,apres:tsr.id}); t.typeStructureId=tsr.id; bilan.types++; }
    bilan.maj++; bilan.params+=n;
   });
   try{ if(typeof H.persist==='function') H.persist(); }catch(e){ }
   return bilan;
  }
 
- root.AnalyseMaquette={fiches:fiches,analyser:analyser,csv:csv,cellule:cellule,appliquer:appliquer,demandeIA:demandeIA,lireReponseIA:lireReponseIA,section:section,MODS:MODS,MANQ:MANQ,NA:NA,esc:esc,fr:fr,FAM_IA:FAM_IA};
+ root.AnalyseMaquette={elementsDe:elementsDe,famille:famille,matiere:matiere,FAM:FAM,fiches:fiches,analyser:analyser,csv:csv,cellule:cellule,appliquer:appliquer,demandeIA:demandeIA,lireReponseIA:lireReponseIA,section:section,MODS:MODS,MANQ:MANQ,NA:NA,esc:esc,fr:fr,FAM_IA:FAM_IA};
  if(typeof module!=='undefined'&&module.exports) module.exports=root.AnalyseMaquette;
 })(typeof window!=='undefined'?window:globalThis);
 /*ANALYSE-MAQUETTE-END*/
 </script>
 <script id="commandesIaJs">
-/*COMMANDES-IA-BEGIN : commandes proposées par l'IA pour une « demande » (Vue globale). Module sans réseau ni accès au DOM, testé seul (tests/commandes-ia.test.js).
+/*COMMANDES-IA-BEGIN : commandes proposées par l'IA pour une « demande » (Vue globale). Module sans réseau ni accès au DOM, testé seul (tests/commandes-ia.test.mjs).
    L'IA ne reçoit aucun accès en écriture : elle propose des commandes typées (données, jamais du code). Ce module les valide avec un schéma strict, les décrit en français, puis,
    seulement après « Valider » de l'utilisateur, les exécute avec les fonctions existantes de l'application (mêmes droits que l'utilisateur). Commande inconnue ou invalide = refusée et listée, jamais devinée.
-   Commande supportée : creer_ouvrage {nom, type, niveau, lot, nombre, quantite, unite, parametres}. Extensible : ajouter un type dans ACTIONS. */
+   Commandes supportées : creer_ouvrage {nom, type, niveau, lot, nombre, quantite, unite, parametres} ; renseigner_parametres_ouvrage {ouvrage, ouvrage_niveau, module, parametres} (même écriture que l'analyse de la maquette
+   et que le remplissage de fiche de l'assistant poutre : accès DIM_DATA du module) ; modifier_ouvrage {ouvrage, nom, niveau, lot, quantite, unite} ; lancer_analyse_maquette {niveau} ; supprimer_ouvrage {ouvrage} (seulement un ouvrage
+   créé par l'IA et encore « à valider »). Extensible : ajouter un type dans ACTIONS et CHAMPS. Annulation d'un lot : création, modifications, paramètres et suppressions sont journalisés et défaits (jamais ce que l'utilisateur a changé depuis). */
 (function(root){
  'use strict';
- var MAX=200, NB_MAX=50, NOM_MAX=120, PARAMS_MAX=12;
+ var MAX=200, NB_MAX=50, NOM_MAX=120, PARAMS_MAX=12, FICHE_MAX=40, JOURNAL_MAX=600;
  function arr(a){ return Array.isArray(a)?a:[]; }
  function nk(s){ return String(s==null?'':s).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/œ/g,'oe').replace(/æ/g,'ae').replace(/[^a-z0-9]+/g,' ').trim(); }
  function txt(x,n){ return String(x==null?'':x).replace(/[\u0000-\u001f<>]/g,' ').replace(/\s+/g,' ').trim().slice(0,n); }
  function fr(n){ try{ return n.toLocaleString('fr-FR',{maximumFractionDigits:3}); }catch(_){ return String(n); } }
  function pl(n,s,p){ return n+' '+(n>1?p:s); }
+ function clone(v){ try{ return v===undefined?null:JSON.parse(JSON.stringify(v)); }catch(_){ return v; } }
+ function egal(a,b){ try{ return JSON.stringify(a)===JSON.stringify(b); }catch(_){ return a===b; } }
+ function own(o,k){ return Object.prototype.hasOwnProperty.call(o,k); }
  /* champs permis d'une commande : tout autre champ la rend invalide (schéma strict) */
- var CHAMPS={creer_ouvrage:['action','nom','type','niveau','lot','nombre','quantite','unite','parametres']};
+ var CHAMPS={creer_ouvrage:['action','nom','type','niveau','lot','nombre','quantite','unite','parametres'],
+  renseigner_parametres_ouvrage:['action','ouvrage','ouvrage_niveau','module','parametres'],
+  modifier_ouvrage:['action','ouvrage','ouvrage_niveau','nom','niveau','lot','quantite','unite'],
+  lancer_analyse_maquette:['action','niveau'],
+  supprimer_ouvrage:['action','ouvrage','ouvrage_niveau']};
  /* ---------- lecture de la réponse du serveur : tableau « commandes » de data ---------- */
  function lire(data){
   var L=data&&Array.isArray(data.commandes)?data.commandes:[];
   return {commandes:L.slice(0,MAX+50),ignoreesServeur:arr(data&&data.commandes_ignorees).length};
  }
- /* ---------- contexte : niveaux, lots, types et ouvrages existants du projet ---------- */
- function contexte(S,lots,types){
+ /* ---------- contexte : niveaux, lots, types et ouvrages existants du projet ; `adapt` (facultatif) : accès aux modules de dimensionnement, voir adaptateur() ---------- */
+ function contexte(S,lots,types,adapt){
   var tn={}; arr(types).forEach(function(t){ if(t&&t.id) tn[t.id]=t.nom||''; });
-  return {niveaux:arr(S&&S.niveaux).map(String),lots:arr(lots).filter(function(l){ return l&&l.nom; }),types:arr(types).filter(function(t){ return t&&t.nom; }),
-   existants:arr(S&&S.tasks).filter(function(t){ return t&&!t.deleted&&t.quoi; }).map(function(t){ return {nom:t.quoi,niveau:t.niveau||'',type:(t.typeStructureId&&tn[t.typeStructureId])||(t.iaCree&&t.iaCree.type)||''}; })};
+  var vivants=arr(S&&S.tasks).filter(function(t){ return t&&!t.deleted&&t.quoi; });
+  return {niveaux:arr(S&&S.niveaux).map(String),lots:arr(lots).filter(function(l){ return l&&l.nom; }),types:arr(types).filter(function(t){ return t&&t.nom; }),tasks:vivants,adapt:adapt||null,
+   existants:vivants.map(function(t){ return {nom:t.quoi,niveau:t.niveau||'',type:(t.typeStructureId&&tn[t.typeStructureId])||(t.iaCree&&t.iaCree.type)||''}; })};
  }
  function cle(nom,niveau,type){ return nk(nom)+'|'+nk(niveau)+'|'+nk(type); }
  function trouver(L,v,get){ var k=nk(v); if(!k) return null; var i; for(i=0;i<L.length;i++) if(nk(get(L[i]))===k) return L[i];
   for(i=0;i<L.length;i++){ var c=nk(get(L[i])); if(c.indexOf(k+' ')===0) return L[i]; } return null; }
+ function typeDe(ctx,t){ var ty=ctx.types.filter(function(x){ return x.id===t.typeStructureId; })[0]; return (ty&&ty.nom)||(t.iaCree&&t.iaCree.type)||''; }
+ /* ---------- accès aux modules de dimensionnement (DimProps / DIM_DATA) : l'application les fournit ; testable avec un double ----------
+    opt : {types (liste {id,nom}), maquette (booléen), analyser(niveau) → bilan} */
+ function setChemin(o,path,v){ var p=String(path).split('.'), c=o, i; for(i=0;i<p.length-1;i++){ if(c[p[i]]===undefined||c[p[i]]===null) c[p[i]]=/^\d+$/.test(p[i+1])?[]:{}; c=c[p[i]]; } c[p[p.length-1]]=v; }
+ function getChemin(o,path){ var p=String(path).split('.'), c=o, i; for(i=0;i<p.length;i++){ if(c===undefined||c===null) return undefined; c=c[p[i]]; } return c; }
+ function adaptateur(R,opt){
+  opt=opt||{}; var DP=R.DimProps, tn={}; arr(opt.types).forEach(function(t){ if(t&&t.id) tn[t.id]=t.nom||''; });
+  function mods(){ return DP&&arr(DP.MODS)||[]; }
+  function props(prop){ try{ return arr((DP.registre().byMod||{})[prop]).filter(function(p){ return !p.hidden; }); }catch(_){ return []; } }
+  return {
+   dispo:!!(DP&&typeof DP.registre==='function'&&R.DIM_DATA),
+   maquette:!!opt.maquette,
+   mods:mods,
+   module:function(prop){ return mods().filter(function(m){ return m.prop===prop; })[0]||null; },
+   modulesDe:function(t){ var n=t&&t.typeStructureId&&tn[t.typeStructureId]; if(!n||!DP) return []; try{ return arr(DP.modsOfTs(n)); }catch(_){ return []; } },
+   props:props,
+   valeur:function(t,pr){ try{ return DP.get(t,pr); }catch(_){ return undefined; } },
+   statut:function(t,pr){ try{ return DP.status(t,pr); }catch(_){ return ''; } },
+   calcule:function(t,prop){ return !!(t&&t[prop]&&t[prop].resultats); },
+   typeDuModule:function(m){ var L=arr(opt.types), i; for(i=0;i<L.length;i++) if(L[i]&&L[i].nom===m.ts) return L[i]; return null; },
+   ecrire:function(t,pr,v){ return !!DP.set(t,pr,v,'ia'); },
+   lireChemin:function(t,cleMod,path){ var acc=R.DIM_DATA&&R.DIM_DATA[cleMod]; if(typeof acc!=='function') return undefined; var dp=acc(t); return dp?getChemin(dp,path):undefined; },
+   ecrireChemin:function(t,cleMod,path,v){ var acc=R.DIM_DATA&&R.DIM_DATA[cleMod]; if(typeof acc!=='function') return false; var dp=acc(t); if(!dp) return false; setChemin(dp,path,v); return true; },
+   analyser:typeof opt.analyser==='function'?opt.analyser:null
+  };
+ }
+ function parseNum(v){ if(typeof v==='number') return v; var s=String(v==null?'':v).replace(/\s/g,'').replace(',','.'); if(!/^-?\d+(\.\d+)?([eE][-+]?\d+)?$/.test(s)) return NaN; return parseFloat(s); }
+ /* ---------- recherche d'un ouvrage : identifiant exact, sinon nom (niveau pour lever l'ambiguïté) ---------- */
+ function trouverOuvrage(ctx,ref,niv){
+  var id=txt(ref,80), k=nk(id), L=arr(ctx.tasks), i; if(!k) return {err:'ouvrage manquant'};
+  for(i=0;i<L.length;i++) if(nk(L[i].id)===k) return {t:L[i]};
+  var m=L.filter(function(t){ return nk(t.quoi)===k&&(!niv||nk(t.niveau)===nk(niv)); });
+  if(m.length===1) return {t:m[0]};
+  if(m.length>1) return {err:'plusieurs ouvrages « '+id+' » : l’identifiant exact est nécessaire'};
+  return {err:'ouvrage « '+txt(id,40)+' » introuvable dans ce projet'};
+ }
+ /* ---------- validation d'une valeur de champ de module : même exigence que la saisie dans la fiche ---------- */
+ function valeurChamp(pr,v){
+  var lib=txt(pr.lbl||pr.path,60);
+  if(pr.edit===false||pr.type==='liste'||pr.type==='texte') return {err:'« '+lib+' » n’est pas modifiable par l’IA'};
+  if(pr.type==='nombre'){ var n=parseNum(v); if(!isFinite(n)||Math.abs(n)>1e9) return {err:'valeur illisible pour « '+lib+' »'}; if(/^(m|cm|mm|cm2|mm2|m2|m3)$/.test(pr.unit||'')&&n<0) return {err:'« '+lib+' » ne peut pas être négatif'}; return {v:n}; }
+  if(pr.type==='choix'){ var o=arr(pr.opts), k=nk(v), i; for(i=0;i<o.length;i++) if(nk(o[i][0])===k||nk(o[i][1])===k) return {v:o[i][0],aff:String(o[i][1])}; return {err:'valeur « '+txt(v,30)+' » hors des choix de « '+lib+' » ('+o.slice(0,8).map(function(x){ return x[0]; }).join(', ')+')'}; }
+  if(pr.type==='oui_non'){ if(typeof v==='boolean') return {v:v}; var s=nk(v); if(s==='oui'||s==='true'||s==='1') return {v:true}; if(s==='non'||s==='false'||s==='0') return {v:false}; return {err:'« '+lib+' » attend oui ou non'}; }
+  return {err:'type de champ non pris en charge : « '+lib+' »'};
+ }
+ function affV(pr,v,aff){ if(aff) return aff; if(typeof v==='boolean') return v?'oui':'non'; if(typeof v==='number') return fr(v)+(pr.unit?' '+pr.unit:''); return String(v); }
  /* ---------- validation d'une commande ---------- */
  function ACTION_creer(c,ctx){
   var nom=txt(c.nom,NOM_MAX); if(!nom) return {err:'nom manquant'};
@@ -62896,58 +62953,173 @@ input[type="date"].ccDf:focus{background-image:none!important}
   var params=null;
   if(c.parametres!=null){ if(typeof c.parametres!=='object'||Array.isArray(c.parametres)) return {err:'paramètres illisibles'}; var ks=Object.keys(c.parametres); if(ks.length>PARAMS_MAX) return {err:'trop de paramètres (maximum '+PARAMS_MAX+')'};
    params={}; for(var i=0;i<ks.length;i++){ var k=txt(ks[i],40), v=c.parametres[ks[i]]; if(!k) return {err:'paramètre sans nom'}; if(typeof v==='number'&&isFinite(v)) params[k]=v; else if(typeof v==='boolean') params[k]=v; else if(typeof v==='string') params[k]=txt(v,120); else return {err:'paramètre « '+k+' » illisible'}; } }
-  return {ok:{nom:nom,nombre:nb,niveau:niveau,lot:lot,lotId:lotId,type:type,typeId:typeId,typeLibre:typeLibre,quantite:q,unite:u,params:params,avert:avert}};
+  return {ok:{kind:'creer',nom:nom,nombre:nb,niveau:niveau,lot:lot,lotId:lotId,type:type,typeId:typeId,typeLibre:typeLibre,quantite:q,unite:u,params:params,avert:avert}};
  }
- var ACTIONS={creer_ouvrage:ACTION_creer};
+ /* renseigner_parametres_ouvrage : l'ouvrage doit exister, son module accepte chaque clé, chaque valeur est validée comme dans la fiche ; un ouvrage déjà calculé n'est pas touché */
+ function ACTION_params(c,ctx){
+  var ad=ctx.adapt; if(!ad||!ad.dispo) return {err:'modules de dimensionnement indisponibles'};
+  var r=trouverOuvrage(ctx,c.ouvrage,c.ouvrage_niveau); if(r.err) return r; var t=r.t;
+  if(c.parametres==null||typeof c.parametres!=='object'||Array.isArray(c.parametres)) return {err:'paramètres manquants ou illisibles'};
+  var ks=Object.keys(c.parametres); if(!ks.length) return {err:'aucun paramètre à renseigner'}; if(ks.length>FICHE_MAX) return {err:'trop de paramètres (maximum '+FICHE_MAX+')'};
+  var mods=ad.modulesDe(t), ajoutType=null, mc=txt(c.module,20);
+  if(mc){ var md=ad.module(mc); if(!md) return {err:'module « '+mc+' » inconnu'};
+   if(mods.length){ if(!mods.some(function(m){ return m.prop===mc; })) return {err:'le module « '+mc+' » ne correspond pas au type de l’ouvrage'}; mods=mods.filter(function(m){ return m.prop===mc; }); }
+   else { mods=[md]; var tt=ad.typeDuModule(md); if(!tt) return {err:'type d’ouvrage du module « '+mc+' » absent de ce projet'}; ajoutType=tt.id; } }
+  if(!mods.length) return {err:'« '+txt(t.quoi,40)+' » n’a pas de module de dimensionnement : indiquez le module'};
+  var vu=mods.some(function(m){ return ad.calcule(t,m.prop); }); if(vu) return {err:'« '+txt(t.quoi,40)+' » est déjà calculé : non modifié'};
+  var list=[], avert=[], i, j;
+  var tous=[]; mods.forEach(function(m){ ad.props(m.prop).forEach(function(p){ tous.push({m:m,p:p}); }); });
+  for(i=0;i<ks.length;i++){
+   var kk=txt(ks[i],60), v=c.parametres[ks[i]], pm=/^(dim[A-Z]{2,4})\.(.+)$/.exec(kk), chemin=pm?pm[2]:kk, cands=tous.filter(function(x){ return (!pm||x.m.prop===pm[1])&&x.p.path===chemin; });
+   if(!cands.length) cands=tous.filter(function(x){ return (!pm||x.m.prop===pm[1])&&nk(x.p.path)===nk(chemin); });
+   if(!cands.length) return {err:'paramètre « '+kk+' » inconnu pour le module '+txt(mods[0].lbl,40)};
+   if(cands.length>1) return {err:'paramètre « '+kk+' » ambigu entre plusieurs modules : préfixez par la clé du module'};
+   var pr=cands[0].p, m=cands[0].m; if(typeof v==='object'&&v!==null) return {err:'valeur illisible pour « '+kk+' »'};
+   var vv=valeurChamp(pr,v); if(vv.err) return {err:vv.err};
+   var avant=ad.valeur(t,pr), ren=ad.statut(t,pr)==='r';
+   if(ren&&egal(avant,vv.v)) { avert.push('« '+txt(pr.lbl,40)+' » a déjà cette valeur'); continue; }
+   if(ren) avert.push('remplace « '+txt(pr.lbl,40)+' » : '+affV(pr,avant)+' → '+affV(pr,vv.v,vv.aff));
+   list.push({mod:m.prop,pr:pr,path:pr.path,lib:txt(pr.lbl,60),valeur:vv.v,aff:affV(pr,vv.v,vv.aff)});
+  }
+  if(!list.length) return {err:'rien à changer : toutes les valeurs sont déjà renseignées'};
+  return {ok:{kind:'op',op:'param',id:t.id,nom:txt(t.quoi,60),niveau:t.niveau||'',list:list,ajoutType:ajoutType,avert:avert,n:list.length}};
+ }
+ function ACTION_modifier(c,ctx){
+  var r=trouverOuvrage(ctx,c.ouvrage,c.ouvrage_niveau); if(r.err) return r; var t=r.t, ch={}, avert=[];
+  if(c.nom!=null&&txt(c.nom,NOM_MAX)){ var nom=txt(c.nom,NOM_MAX); if(nom!==t.quoi) ch.nom=nom; }
+  if(c.niveau!=null&&txt(c.niveau,80)){ var n=trouver(ctx.niveaux,c.niveau,function(x){ return x; }); if(!n) return {err:'niveau « '+txt(c.niveau,40)+' » inconnu dans ce projet'};
+   if(n!==(t.niveau||'')){ if(t.ifcGuid) return {err:'« '+txt(t.quoi,40)+' » est lié à la maquette : son niveau ne se change pas ici'}; ch.niveau=n; } }
+  if(c.lot!=null&&txt(c.lot,80)){ var l=trouver(ctx.lots,c.lot,function(x){ return x.nom; }); if(!l) return {err:'lot « '+txt(c.lot,40)+' » inconnu dans ce projet'}; if((l.id||null)!==(t.lotId||null)){ ch.lot=l.nom; ch.lotId=l.id||null; } }
+  if(c.quantite!=null&&c.quantite!==''){ var q=Number(c.quantite); if(!isFinite(q)||q<=0||q>1e9) return {err:'quantité illisible'}; ch.quantite=q; ch.unite=txt(c.unite,12); }
+  if(!Object.keys(ch).length) return {err:'aucun changement : les valeurs demandées sont déjà celles de l’ouvrage'};
+  return {ok:{kind:'op',op:'modif',id:t.id,nom:txt(t.quoi,60),niveau:t.niveau||'',type:typeDe(ctx,t),ch:ch,avert:avert,n:1}};
+ }
+ function ACTION_analyse(c,ctx){
+  var ad=ctx.adapt; if(!ad||!ad.maquette) return {err:'aucune maquette dans le projet'}; if(!ad.analyser) return {err:'l’analyse de la maquette n’est pas disponible'};
+  var niv=''; if(c.niveau!=null&&txt(c.niveau,80)){ var n=trouver(ctx.niveaux,c.niveau,function(x){ return x; }); if(!n) return {err:'niveau « '+txt(c.niveau,40)+' » inconnu dans ce projet'}; niv=n; }
+  return {ok:{kind:'op',op:'analyse',niveau:niv,avert:[],n:1}};
+ }
+ function ACTION_supprimer(c,ctx){
+  var r=trouverOuvrage(ctx,c.ouvrage,c.ouvrage_niveau); if(r.err) return r; var t=r.t;
+  if(!(t.iaCree&&t.iaStatut==='a_valider')) return {err:'« '+txt(t.quoi,40)+' » n’a pas été créé par l’IA ou est déjà validé : seul un ouvrage créé par l’IA et encore « à valider » peut être supprimé'};
+  return {ok:{kind:'op',op:'suppr',id:t.id,nom:txt(t.quoi,60),niveau:t.niveau||'',type:typeDe(ctx,t),avert:[],n:1}};
+ }
+ var ACTIONS={creer_ouvrage:ACTION_creer,renseigner_parametres_ouvrage:ACTION_params,modifier_ouvrage:ACTION_modifier,lancer_analyse_maquette:ACTION_analyse,supprimer_ouvrage:ACTION_supprimer};
  function libelle(c){
-  var s='Créer '+pl(c.nombre,'ouvrage','ouvrages')+' « '+c.nom+' »'; var P=[];
-  if(c.type) P.push('type '+c.type); if(c.niveau) P.push('niveau '+c.niveau); if(c.lot) P.push('lot '+c.lot); if(c.quantite!=null) P.push('quantité '+fr(c.quantite)+(c.unite?' '+c.unite:''));
-  if(c.params){ var ks=Object.keys(c.params); if(ks.length) P.push(ks.length+' '+(ks.length>1?'paramètres':'paramètre')); }
-  return s+(P.length?' ('+P.join(', ')+')':'');
+  if(c.kind==='op'){
+   if(c.op==='param'){ var s=pl(c.list.length,'paramètre','paramètres')+' de « '+c.nom+' »'+(c.niveau?' ('+c.niveau+')':''); return 'Renseigner '+s+' : '+c.list.slice(0,6).map(function(x){ return x.lib+' = '+x.aff; }).join(', ')+(c.list.length>6?'…':''); }
+   if(c.op==='modif'){ var P=[]; if(c.ch.nom) P.push('nom → '+c.ch.nom); if(c.ch.niveau) P.push('niveau → '+c.ch.niveau); if(c.ch.lot) P.push('lot → '+c.ch.lot); if(c.ch.quantite!=null) P.push('quantité → '+fr(c.ch.quantite)+(c.ch.unite?' '+c.ch.unite:'')); return 'Modifier « '+c.nom+' »'+(c.niveau?' ('+c.niveau+')':'')+' : '+P.join(', '); }
+   if(c.op==='analyse') return 'Analyser la maquette ('+(c.niveau?'niveau '+c.niveau:'périmètre choisi')+') et enregistrer les valeurs lues dans les fiches des modules';
+   if(c.op==='suppr') return 'Supprimer l’ouvrage « '+c.nom+' »'+(c.niveau?' ('+c.niveau+')':'')+' (créé par l’IA, à valider)';
+  }
+  var s2='Créer '+pl(c.nombre,'ouvrage','ouvrages')+' « '+c.nom+' »'; var P2=[];
+  if(c.type) P2.push('type '+c.type); if(c.niveau) P2.push('niveau '+c.niveau); if(c.lot) P2.push('lot '+c.lot); if(c.quantite!=null) P2.push('quantité '+fr(c.quantite)+(c.unite?' '+c.unite:''));
+  if(c.params){ var ks=Object.keys(c.params); if(ks.length) P2.push(ks.length+' '+(ks.length>1?'paramètres':'paramètre')); }
+  return s2+(P2.length?' ('+P2.join(', ')+')':'');
  }
  function nomDe(c,i){ return c.nombre>1?c.nom+' '+(i+1):c.nom; }
- /* Valide la liste ; renvoie une ligne par commande : {i, ok, raison, texte, items[], doublons[], avert[]} + totaux. `ctx` : voir contexte(). `retenues` (facultatif) : indices à traiter ; les autres sont ignorés (non cochés). */
+ /* Valide la liste ; renvoie une ligne par commande : {i, ok, raison, texte, items[], ops[], n, doublons[], avert[]} + totaux. `ctx` : voir contexte(). `retenues` (facultatif) : indices à traiter ; les autres sont ignorés (non cochés).
+    n = nombre d'unités prévues par la ligne (ouvrages créés, paramètres écrits, modification, analyse, suppression). */
  function valider(cmds,ctx,retenues){
-  var L=arr(cmds), lignes=[], vus={}, total=0, refusees=0;
+  var L=arr(cmds), lignes=[], vus={}, total=0, refusees=0, nOps=0, pris={}, supprimes={}, analyses={};
   ctx.existants.forEach(function(e){ vus[cle(e.nom,e.niveau,e.type)]=1; });
   L.forEach(function(c,i){
-   if(retenues&&!retenues[i]){ lignes.push({i:i,ok:false,saute:true,raison:'',texte:'',items:[],doublons:[],avert:[]}); return; }
-   var ligne={i:i,ok:false,raison:'',texte:'',items:[],doublons:[],avert:[]};
+   if(retenues&&!retenues[i]){ lignes.push({i:i,ok:false,saute:true,raison:'',texte:'',items:[],ops:[],n:0,doublons:[],avert:[]}); return; }
+   var ligne={i:i,ok:false,raison:'',texte:'',items:[],ops:[],n:0,doublons:[],avert:[]};
    lignes.push(ligne);
    if(i>=MAX){ ligne.raison='au-delà du plafond de '+MAX+' commandes'; ligne.texte=typeof (c&&c.nom)==='string'?txt(c.nom,60):''; refusees++; return; }
    if(!c||typeof c!=='object'||Array.isArray(c)){ ligne.raison='commande illisible'; refusees++; return; }
    var act=ACTIONS[c.action];
-   if(!Object.prototype.hasOwnProperty.call(ACTIONS,String(c.action))||typeof act!=='function'){ ligne.raison='commande inconnue : « '+txt(c.action,40)+' »'; ligne.texte=txt(c.nom,60); refusees++; return; }
+   if(!own(ACTIONS,String(c.action))||typeof act!=='function'){ ligne.raison='commande inconnue : « '+txt(c.action,40)+' »'; ligne.texte=txt(c.nom,60); refusees++; return; }
    var perm=CHAMPS[c.action], inconnus=Object.keys(c).filter(function(k){ return perm.indexOf(k)<0; });
-   if(inconnus.length){ ligne.raison='champ inconnu : « '+txt(inconnus[0],40)+' »'; ligne.texte=txt(c.nom,60); refusees++; return; }
-   var r=act(c,ctx); if(r.err){ ligne.raison=r.err; ligne.texte=txt(c.nom,60); refusees++; return; }
+   if(inconnus.length){ ligne.raison='champ inconnu : « '+txt(inconnus[0],40)+' »'; ligne.texte=txt(c.nom||c.ouvrage,60); refusees++; return; }
+   var r=act(c,ctx); if(r.err){ ligne.raison=r.err; ligne.texte=txt(c.nom||c.ouvrage,60); refusees++; return; }
    var o=r.ok; ligne.texte=libelle(o); ligne.avert=o.avert.slice();
-   for(var k=0;k<o.nombre;k++){
-    var nom=nomDe(o,k), kk=cle(nom,o.niveau,o.type);
-    if(vus[kk]){ ligne.doublons.push(nom); continue; }
-    if(total>=MAX){ ligne.plafond=(ligne.plafond||0)+1; continue; }
-    vus[kk]=1; total++;
-    ligne.items.push({nom:nom,niveau:o.niveau,lot:o.lot,lotId:o.lotId,type:o.type,typeId:o.typeId,typeLibre:o.typeLibre,quantite:o.quantite,unite:o.unite,params:o.params});
+   if(o.kind==='op'){
+    if(o.op==='param'){
+     var dup=o.list.filter(function(x){ var k=o.id+'|'+x.mod+'|'+x.path; if(own(pris,k)){ return true; } pris[k]=x.valeur; return false; });
+     if(supprimes[o.id]){ ligne.raison='l’ouvrage « '+o.nom+' » est supprimé par une autre action'; refusees++; return; }
+     if(dup.length){ o.list=o.list.filter(function(x){ return dup.indexOf(x)<0; }); ligne.avert.push(pl(dup.length,'paramètre déjà prévu par une autre action : ignoré','paramètres déjà prévus par une autre action : ignorés')); }
+     if(!o.list.length){ ligne.raison='doublon : ces paramètres sont déjà prévus par une autre action'; refusees++; return; }
+     o.n=o.list.length; ligne.texte=libelle(o);
+    } else if(o.op==='modif'){
+     if(supprimes[o.id]){ ligne.raison='l’ouvrage « '+o.nom+' » est supprimé par une autre action'; refusees++; return; }
+     var nom=o.ch.nom||o.nom, niv=o.ch.niveau!=null?o.ch.niveau:o.niveau, kk=cle(nom,niv,o.type), k0=cle(o.nom,o.niveau,o.type);
+     if(kk!==k0){ if(vus[kk]){ ligne.raison='doublon : « '+nom+' »'+(niv?' ('+niv+')':'')+' existe déjà (même nom, niveau et type)'; refusees++; return; } delete vus[k0]; vus[kk]=1; }
+    } else if(o.op==='analyse'){
+     if(analyses['']||analyses[o.niveau]){ ligne.raison='doublon : cette analyse est déjà prévue par une autre action'; refusees++; return; } analyses[o.niveau]=1;
+    } else if(o.op==='suppr'){
+     if(supprimes[o.id]){ ligne.raison='doublon : cet ouvrage est déjà supprimé par une autre action'; refusees++; return; } supprimes[o.id]=1; delete vus[cle(o.nom,o.niveau,o.type)];
+    }
+    ligne.ok=true; ligne.ops=[o]; ligne.n=o.n; nOps+=o.n; return;
    }
-   if(ligne.items.length){ ligne.ok=true; if(ligne.doublons.length) ligne.avert.push(pl(ligne.doublons.length,'doublon ignoré','doublons ignorés')+' : '+ligne.doublons.slice(0,5).join(', ')+(ligne.doublons.length>5?'…':'')); }
+   for(var k=0;k<o.nombre;k++){
+    var nom2=nomDe(o,k), kk2=cle(nom2,o.niveau,o.type);
+    if(vus[kk2]){ ligne.doublons.push(nom2); continue; }
+    if(total>=MAX){ ligne.plafond=(ligne.plafond||0)+1; continue; }
+    vus[kk2]=1; total++;
+    ligne.items.push({nom:nom2,niveau:o.niveau,lot:o.lot,lotId:o.lotId,type:o.type,typeId:o.typeId,typeLibre:o.typeLibre,quantite:o.quantite,unite:o.unite,params:o.params});
+   }
+   if(ligne.items.length){ ligne.ok=true; ligne.n=ligne.items.length; if(ligne.doublons.length) ligne.avert.push(pl(ligne.doublons.length,'doublon ignoré','doublons ignorés')+' : '+ligne.doublons.slice(0,5).join(', ')+(ligne.doublons.length>5?'…':'')); }
    else { ligne.raison=ligne.plafond?'au-delà du plafond de '+MAX+' ouvrages':('doublon : '+(ligne.doublons.slice(0,3).join(', ')||o.nom)+' existe déjà (même nom, niveau et type)'); refusees++; }
    if(ligne.ok&&ligne.plafond) ligne.avert.push(pl(ligne.plafond,'ouvrage refusé','ouvrages refusés')+' : plafond de '+MAX+' ouvrages atteint');
   });
-  return {lignes:lignes,nItems:total,nRefusees:refusees,max:MAX};
+  return {lignes:lignes,nItems:total,nOps:nOps,nRefusees:refusees,max:MAX};
+ }
+ /* ---------- exécution d'une opération (après « Valider » seulement) ---------- */
+ function jr(bilan,e){ if(bilan.journal.length<JOURNAL_MAX) bilan.journal.push(e); else bilan.journalTronque=true; }
+ function trouverTache(env,id){ var L=arr(env.state&&env.state.tasks), i; for(i=0;i<L.length;i++) if(L[i]&&L[i].id===id) return L[i]; return null; }
+ function champ(bilan,t,nom,apres){ var av=own(t,nom)?clone(t[nom]):null; if(egal(av,apres)) return; jr(bilan,{t:'champ',id:t.id,champ:nom,avant:av,apres:clone(apres)}); t[nom]=apres; }
+ function noteQte(notes,q,u){ var lg='Quantité : '+fr(q)+(u?' '+u:''), L=String(notes||'').split('\n').filter(function(x){ return x&&!/^Quantité :/.test(x); }); L.unshift(lg); return L.join('\n'); }
+ function exOp(o,env,bilan,texte){
+  var ad=env.adapt, t=trouverTache(env,o.id||''), hist=function(champ,av,ap){ if(t&&Array.isArray(t.historique)) t.historique.push({date:env.date||'',champ:champ,ancienne:av,nouvelle:ap}); };
+  if(o.op==='analyse'){
+   if(!ad||typeof ad.analyser!=='function'){ bilan.refuses.push({texte:texte,raison:'l’analyse de la maquette n’est pas disponible'}); return; }
+   var jn=[], res; try{ res=ad.analyser(o.niveau,jn); }catch(e){ bilan.refuses.push({texte:texte,raison:'l’analyse de la maquette a échoué : rien n’a été modifié'}); return; }
+   jn.forEach(function(e){ jr(bilan,e); }); bilan.analyse={maj:res&&res.maj||0,params:res&&res.params||0,ignores:arr(res&&res.ignores).length,lecture:res&&res.lecture||0,niveau:o.niveau||''}; return;
+  }
+  if(!t){ bilan.refuses.push({texte:texte,raison:'ouvrage introuvable au moment de la validation'}); return; }
+  if(o.op==='suppr'){
+   if(!(t.iaCree&&t.iaStatut==='a_valider')){ bilan.refuses.push({texte:texte,raison:'l’ouvrage n’est plus « à valider » : non supprimé'}); return; }
+   jr(bilan,{t:'suppr',id:t.id,tache:clone(t)});
+   if(typeof env.supprimer==='function') env.supprimer([t.id]); else env.state.tasks=arr(env.state.tasks).filter(function(x){ return x.id!==t.id; });
+   bilan.supprimes.push({id:t.id,nom:o.nom}); return;
+  }
+  if(o.op==='modif'){
+   var ch=o.ch;
+   if(ch.nom){ hist('Nom (IA)',t.quoi,ch.nom); champ(bilan,t,'quoi',ch.nom); }
+   if(ch.niveau!=null){ hist('Niveau (IA)',t.niveau||'—',ch.niveau); champ(bilan,t,'niveau',ch.niveau); }
+   if(ch.lotId!==undefined){ hist('Lot (IA)',t.lotId||'—',ch.lot||'—'); if(ch.lotId==null) { champ(bilan,t,'lotId',''); } else champ(bilan,t,'lotId',ch.lotId); }
+   if(ch.quantite!=null){ hist('Quantité (IA)','—',fr(ch.quantite)+(ch.unite?' '+ch.unite:'')); champ(bilan,t,'notes',noteQte(t.notes,ch.quantite,ch.unite)); if(t.iaCree) champ(bilan,t,'iaCree',Object.assign({},t.iaCree,{quantite:ch.quantite,unite:ch.unite||''})); }
+   bilan.modifs.push({id:t.id,nom:ch.nom||o.nom,texte:texte}); return;
+  }
+  if(o.op==='param'){
+   if(!ad){ bilan.refuses.push({texte:texte,raison:'modules de dimensionnement indisponibles'}); return; }
+   if(o.ajoutType&&!t.typeStructureId){ jr(bilan,{t:'champ',id:t.id,champ:'typeStructureId',avant:null,apres:o.ajoutType}); t.typeStructureId=o.ajoutType; }
+   var n=0;
+   o.list.forEach(function(x){
+    var avant=clone(ad.lireChemin(t,x.mod,x.path)), po=t.propsOrig&&t.propsOrig[x.mod+'.'+x.path]?t.propsOrig[x.mod+'.'+x.path]:null, ok=false;
+    try{ ok=ad.ecrire(t,x.pr,x.valeur); }catch(e){ ok=false; }
+    if(!ok){ bilan.refuses.push({texte:x.lib+' de « '+o.nom+' »',raison:'écriture impossible dans le module'}); return; }
+    jr(bilan,{t:'param',id:t.id,cle:x.mod,k:x.path,avant:avant,apres:clone(x.valeur),po:po}); n++;
+   });
+   if(n){ hist('Paramètres (IA)','—',n+' valeur'+(n>1?'s':'')); bilan.params.push({id:t.id,nom:o.nom,niveau:o.niveau,n:n,texte:o.list.map(function(x){ return x.lib+' = '+x.aff; }).join(', ').slice(0,400)}); }
+  }
  }
  /* ---------- exécution (après « Valider » seulement) ----------
-    env : {state, taskBase, nextTaskId, persist, peut, lots, types, lot (identifiant du lot de création), demande, date}
-    Utilise les fonctions existantes (taskBase, nextTaskId) ; ne touche à rien d'autre que state.tasks. Les doublons et les niveaux/lots sont revérifiés sur l'état actuel. */
+    env : {state, taskBase, nextTaskId, persist, peut, lots, types, lot (identifiant du lot de création), demande, date, adapt (modules), supprimer(ids)}
+    Utilise les fonctions existantes (taskBase, nextTaskId, DimProps/DIM_DATA) ; les doublons, niveaux, lots, ouvrages et valeurs sont revérifiés sur l'état actuel. */
  function executer(cmds,coches,env){
-  var bilan={lot:env.lot||'',date:env.date||'',crees:[],refuses:[],doublons:[],avert:[]};
+  var bilan={lot:env.lot||'',date:env.date||'',crees:[],refuses:[],doublons:[],avert:[],modifs:[],params:[],supprimes:[],analyse:null,journal:[]};
   var sel={}; arr(cmds).forEach(function(c,i){ if(coches?coches[i]:true) sel[i]=1; });
-  var ctx=contexte(env.state,env.lots,env.types), V=valider(cmds,ctx,sel);
+  var ctx=contexte(env.state,env.lots,env.types,env.adapt), V=valider(cmds,ctx,sel), change=false;
   V.lignes.forEach(function(l){
    if(l.saute) return;
    if(!l.ok){ bilan.refuses.push({texte:l.texte,raison:l.raison}); return; }
    l.avert.forEach(function(a){ bilan.avert.push(l.texte+' : '+a); });
    l.doublons.forEach(function(d){ bilan.doublons.push(d); });
-   if(!env.peut){ bilan.refuses.push({texte:l.texte,raison:'droits insuffisants : votre rôle ne permet pas de créer des ouvrages'}); return; }
+   if(!env.peut){ bilan.refuses.push({texte:l.texte,raison:'droits insuffisants : votre rôle ne permet pas de modifier le projet'}); return; }
+   l.ops.forEach(function(o){ exOp(o,env,bilan,l.texte); change=true; });
    l.items.forEach(function(it){
     var id, t;
     try{
@@ -62959,23 +63131,201 @@ input[type="date"].ccDf:focus{background-image:none!important}
      if(it.typeLibre) notes.push('Type proposé : '+it.typeLibre); if(notes.length) t.notes=notes.join('\n');
      if(Array.isArray(t.historique)) t.historique.push({date:env.date||'',champ:'Création par l’IA',ancienne:'—',nouvelle:'à valider'});
      if(!Array.isArray(env.state.tasks)) env.state.tasks=[]; env.state.tasks.push(t);
-     bilan.crees.push({id:t.id,nom:it.nom,niveau:it.niveau});
+     bilan.crees.push({id:t.id,nom:it.nom,niveau:it.niveau}); change=true;
     }catch(e){ bilan.refuses.push({texte:l.texte,raison:'création impossible pour « '+it.nom+' »'}); }
    });
   });
-  if(bilan.crees.length&&env.persist){ try{ env.persist(); }catch(_){ } }
+  if((change||bilan.crees.length)&&env.persist){ try{ env.persist(); }catch(_){ } }
   return bilan;
  }
- /* annulation d'un lot : ne retire que les ouvrages encore « à valider » (jamais ceux que l'utilisateur a validés) ; `supprimer(ids)` = fonction existante de suppression d'ouvrages */
- function annulerLot(S,lot,supprimer){
+ /* annulation d'un lot : retire les ouvrages créés encore « à valider » (jamais ceux que l'utilisateur a validés) ; `supprimer(ids)` = fonction existante de suppression d'ouvrages.
+    `journal` (facultatif) : défait aussi les paramètres écrits, modifications et suppressions du lot, mais seulement ce que l'utilisateur n'a pas changé depuis (valeur actuelle = valeur écrite par l'IA). */
+ function annulerLot(S,lot,supprimer,journal,env){
   var ids=arr(S&&S.tasks).filter(function(t){ return t&&t.iaCree&&t.iaCree.lot===lot&&t.iaStatut==='a_valider'; }).map(function(t){ return t.id; });
   var tous=arr(S&&S.tasks).filter(function(t){ return t&&t.iaCree&&t.iaCree.lot===lot; }).length;
   if(ids.length&&typeof supprimer==='function') supprimer(ids);
-  return {retires:ids.length,gardes:tous-ids.length};
+  var r={retires:ids.length,gardes:tous-ids.length};
+  if(journal&&journal.length){
+   var rest=0, gar=0, ad=env&&env.adapt;
+   arr(journal).slice().reverse().forEach(function(e){
+    var t=arr(S.tasks).filter(function(x){ return x&&x.id===(e.id); })[0];
+    if(e.t==='suppr'){ if(!t&&e.tache){ S.tasks.push(clone(e.tache)); rest++; } else gar++; return; }
+    if(!t){ gar++; return; }
+    if(e.t==='champ'){ var cur=own(t,e.champ)?t[e.champ]:null; if(egal(cur,e.apres)){ if(e.avant===null) delete t[e.champ]; else t[e.champ]=clone(e.avant); rest++; } else gar++; return; }
+    if(e.t==='param'){ if(!ad){ gar++; return; } var c2=ad.lireChemin(t,e.cle,e.k); if(egal(c2,e.apres)){ ad.ecrireChemin(t,e.cle,e.k,clone(e.avant)); if(t.propsOrig){ if(e.po) t.propsOrig[e.cle+'.'+e.k]=e.po; else delete t.propsOrig[e.cle+'.'+e.k]; } rest++; } else gar++; }
+   });
+   r.restaures=rest; r.restaures_gardes=gar;
+  }
+  return r;
  }
  function validerLot(S,lot,date){ var n=0; arr(S&&S.tasks).forEach(function(t){ if(t&&t.iaCree&&t.iaCree.lot===lot&&t.iaStatut==='a_valider'){ t.iaStatut='valide'; if(Array.isArray(t.historique)) t.historique.push({date:date||'',champ:'Création par l’IA',ancienne:'à valider',nouvelle:'validé'}); n++; } }); return n; }
- root.CommandesIA={MAX:MAX,NB_MAX:NB_MAX,ACTIONS:ACTIONS,CHAMPS:CHAMPS,lire:lire,contexte:contexte,valider:valider,libelle:libelle,executer:executer,annulerLot:annulerLot,validerLot:validerLot,nk:nk};
+ root.CommandesIA={MAX:MAX,NB_MAX:NB_MAX,ACTIONS:ACTIONS,CHAMPS:CHAMPS,lire:lire,contexte:contexte,adaptateur:adaptateur,valider:valider,libelle:libelle,executer:executer,annulerLot:annulerLot,validerLot:validerLot,nk:nk};
  /*COMMANDES-IA-END*/
+})(typeof window!=='undefined'?window:globalThis);
+</script>
+<script id="biblioIaJs">
+/*BIBLIO-IA-BEGIN : « contexte bibliothèque » envoyé à l'IA avec une demande (Vue globale). Module sans réseau ni accès au DOM, testé seul (tests/biblio-ia.test.mjs).
+   Modèle : l'assistant IA de dimensionnement de la poutre (le client envoie les champs visibles, l'IA renvoie des valeurs, le client les applique). Ici le client construit, à partir de son état LOCAL
+   (donc à jour : saisies non synchronisées, propriétés IFC lues), un inventaire compact et plafonné : niveaux, lots, ouvrages (avec les paramètres déjà renseignés de leur module), éléments de la maquette
+   (agrégés par famille, avec échantillons), champs des modules, documents, budget. Le serveur ne lit JAMAIS la base. Si le contexte est trop gros, il est marqué « partiel » et l'IA peut demander une lecture
+   ciblée (lire_ouvrages, lire_maquette, lire_module) : lire() y répond depuis l'état local (3 tours au plus, pilotés par la Vue globale). Aucun secret, aucun courriel, aucun jeton n'est transmis. */
+(function(root){
+ 'use strict';
+ var LIM={ouvrages:500,ouvChars:80000,familles:60,echant:3,elementsMax:60,champs:80,modChars:30000,docs:300,fin:300,cons:100,params:40,reponse:24000};
+ function arr(a){ return Array.isArray(a)?a:[]; }
+ function nk(s){ return String(s==null?'':s).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/œ/g,'oe').replace(/æ/g,'ae').replace(/[^a-z0-9]+/g,' ').trim(); }
+ function txt(x,n){ return String(x==null?'':x).replace(/[\u0000-\u001f<>]/g,' ').replace(/\s+/g,' ').trim().slice(0,n); }
+ function num(v){ return typeof v==='number'&&isFinite(v); }
+ function rd(v,n){ var k=Math.pow(10,n==null?4:n); return Math.round(v*k)/k; }
+ function taille(x){ try{ return JSON.stringify(x).length; }catch(_){ return 1e12; } }
+ var RX_SECRET=/mail|courriel|token|secret|passw|mot ?de ?passe|apikey|api key|t[eé]l[eé]phone|phone|iban|siret|authorization/i, RX_MAIL=/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+ function propre(s,n){ return txt(s,n).replace(RX_MAIL,'[courriel retiré]'); }
+ /* valeur de champ transmissible : nombre, texte court, booléen ; sinon rien */
+ function val(v){ if(num(v)) return rd(v,4); if(typeof v==='boolean') return v; if(typeof v==='string') return propre(v,80); return undefined; }
+ /* ---------- lots, types, modules ---------- */
+ function typeNom(env,t){ var id=t&&t.typeStructureId; if(!id) return ''; var L=arr(env.types), i; for(i=0;i<L.length;i++) if(L[i]&&L[i].id===id) return L[i].nom||''; return ''; }
+ function lotNom(env,t){ var L=arr(env.lots), i; if(t&&t.lotId){ for(i=0;i<L.length;i++) if(L[i].id===t.lotId) return L[i].nom; } return (t&&t.zone)||''; }
+ function modsDe(env,t){ var DP=env.DP, n=typeNom(env,t); if(!DP||!n||typeof DP.modsOfTs!=='function') return []; try{ return arr(DP.modsOfTs(n)); }catch(_){ return []; } }
+ function propsMod(env,prop){ var DP=env.DP; if(!DP||typeof DP.registre!=='function') return []; try{ return arr((DP.registre().byMod||{})[prop]).filter(function(p){ return !p.hidden; }); }catch(_){ return []; } }
+ function champDe(p){ var o={k:p.path,lib:propre(p.lbl,80),t:p.type}; if(p.unit) o.u=p.unit; if(p.opts) o.opts=p.opts.slice(0,20).map(function(x){ return x[0]; }); if(p.edit===false||p.type==='liste') o.ro=1; return o; }
+ /* paramètres déjà renseignés d'un ouvrage : {clé:valeur} ; clé préfixée par le module quand l'ouvrage en a deux */
+ function paramsDe(env,t,mods){
+  var DP=env.DP, o={}, n=0, tot=0; if(!DP||!mods.length) return {p:o,n:0,tot:0};
+  mods.forEach(function(m){ propsMod(env,m.prop).forEach(function(pr){
+   if(pr.edit===false||pr.type==='liste') return; tot++;
+   var st; try{ st=DP.status(t,pr); }catch(_){ st=''; } if(st!=='r') return;
+   var v; try{ v=DP.get(t,pr); }catch(_){ return; } v=val(v); if(v===undefined) return;
+   if(n<LIM.params){ o[(mods.length>1?m.prop+'.':'')+pr.path]=v; n++; } }); });
+  return {p:o,n:n,tot:tot};
+ }
+ /* ---------- maquette ---------- */
+ function secTexte(AM,r){
+  var s=AM&&r.vec&&r.vec.pts&&AM.section?AM.section(r.vec.pts):null; if(!s) return '';
+  if(s.forme==='rect') return 'rect b='+rd(s.W*100,1)+' h='+rd(s.L*100,1)+' cm'; if(s.forme==='circ') return 'circ D='+rd(s.L*100,1)+' cm'; return 'autre '+rd(s.L*100,1)+'x'+rd(s.W*100,1)+' cm';
+ }
+ function dimsDe(r){ var o={}, ks=Object.keys(r.q||{}), n=0; ks.forEach(function(k){ if(n<6&&num(r.q[k])){ o[k]=rd(r.q[k],3); n++; } }); return o; }
+ function propsIFC(r,max){ var o={}, ks=Object.keys(r.props||{}), n=0; ks.forEach(function(k){ if(n>=max||RX_SECRET.test(k)) return; var x=r.props[k], v=x&&x.v; if(v==null||typeof v==='object') return; var s=typeof v==='number'?rd(v,4):propre(v,60); if(typeof s==='string'&&!s) return; o[propre(k,50)]=s+(x.u?' '+propre(x.u,10):''); n++; }); return o; }
+ function matNom(r){ return (r.materiau&&r.materiau.nom)?propre(r.materiau.nom,60):''; }
+ function elementsMaq(env){ var AM=env.AM; if(!AM||typeof AM.elementsDe!=='function') return []; try{ return AM.elementsDe(env.S||{},env.M||null); }catch(_){ return []; } }
+ function famEl(env,r){ var AM=env.AM; if(!AM||typeof AM.famille!=='function') return {fam:null}; try{ return AM.famille(r,null)||{fam:null}; }catch(_){ return {fam:null}; } }
+ function elRow(env,r,props){
+  var f=famEl(env,r), o={id:r.id,nom:propre(r.nom,70),niveau:r.niveau||'',classe:r.classe||r.cat||''}; if(f.fam) o.famille=f.fam;
+  if(r.type) o.type=propre(r.type,60); var m=matNom(r); if(m) o.materiau=m; var s=secTexte(env.AM,r); if(s) o.section=s; var d=dimsDe(r); if(Object.keys(d).length) o.dim=d;
+  if(props){ var pp=propsIFC(r,8); if(Object.keys(pp).length) o.props=pp; }
+  return o;
+ }
+ function maquetteBloc(env,opt){
+  var L=elementsMaq(env), has=!!env.maqPresente||L.length>0, out={presente:has,elements:L.length,proprietes_lues:!!env.M,familles:[]}; if(!has) return out;
+  var G={}, ordre=[]; L.forEach(function(r){
+   var f=famEl(env,r), cle=[f.fam||r.cat||'',r.classe||'',r.type||'',matNom(r),secTexte(env.AM,r)].join('|'), g=G[cle];
+   if(!g){ g=G[cle]={famille:f.fam||r.cat||'autre',classe:r.classe||'',type:propre(r.type,60),materiau:matNom(r),section:secTexte(env.AM,r),n:0,niveaux:{},echantillons:[]}; ordre.push(cle); }
+   g.n++; var nv=r.niveau||'—'; g.niveaux[nv]=(g.niveaux[nv]||0)+1; if(g.echantillons.length<LIM.echant) g.echantillons.push(elRow(env,r,!opt.sansEchantillons));
+  });
+  ordre.sort(function(a,b){ return G[b].n-G[a].n; });
+  out.familles=ordre.slice(0,LIM.familles).map(function(k){ var g=G[k]; ['type','materiau','section','classe'].forEach(function(c){ if(!g[c]) delete g[c]; }); return g; });
+  if(ordre.length>LIM.familles) out.familles_non_listees=ordre.length-LIM.familles;
+  return out;
+ }
+ /* ---------- ouvrages ---------- */
+ function ouvrageRow(env,t,elIdx,avecParams){
+  var mods=modsDe(env,t), o={id:t.id,nom:propre(t.quoi||t.id,70)}; if(t.niveau) o.niveau=t.niveau; var lot=lotNom(env,t); if(lot) o.lot=propre(lot,50); var ty=typeNom(env,t); if(ty) o.type=propre(ty,60);
+  if(t.etat) o.etat=t.etat; if(t.pct!=null&&t.pct!=='') o.pct=Math.round(+t.pct||0); if(t.quand) o.debut=txt(t.quand,10); if(t.dateFin) o.fin=txt(t.dateFin,10); if(t.lotId) o.lotId=t.lotId;
+  if(t.iaStatut) o.ia=t.iaStatut;
+  if(mods.length){ o.mod=mods.map(function(m){ return m.prop; }).join('+'); var pm=paramsDe(env,t,mods); if(avecParams&&pm.n) o.params=pm.p; o.np=pm.n+'/'+pm.tot; if(t[mods[0].prop]&&t[mods[0].prop].resultats) o.calcule=true; }
+  var r=elIdx&&elIdx[t.id]; if(r){ var e=elRow(env,r,false); delete e.id; delete e.nom; delete e.niveau; o.maq=e;
+   if(!mods.length){ var f=famEl(env,r), AM=env.AM; if(f.fam&&AM&&AM.FAM&&AM.FAM[f.fam]&&AM.MODS&&AM.MODS[AM.FAM[f.fam][0]]) o.mod_possible=AM.MODS[AM.FAM[f.fam][0]].cle; } }
+  return o;
+ }
+ function indexEl(env){ var ix={}; elementsMaq(env).forEach(function(r){ ix[r.id]=r; }); return ix; }
+ function tachesVivantes(env){ return arr((env.S||{}).tasks).filter(function(t){ return t&&t.id&&!t.deleted&&t.quoi; }); }
+ function ordreScope(env,opt,L){
+  var niv=opt&&opt.niveau, lot=opt&&opt.lot; if(!niv&&!lot) return L;
+  var dans=function(t){ return (!niv||t.niveau===niv)&&(!lot||nk(lotNom(env,t))===nk(lot)); };
+  return L.filter(dans).concat(L.filter(function(t){ return !dans(t); }));
+ }
+ function ouvragesBloc(env,opt){
+  var L=ordreScope(env,opt,tachesVivantes(env)), ix=indexEl(env), tot=L.length, pn={}, pt={};
+  L.forEach(function(t){ var n=t.niveau||'—'; pn[n]=(pn[n]||0)+1; var ty=typeNom(env,t)||'(sans type)'; pt[ty]=(pt[ty]||0)+1; });
+  var out=[], chars=0, tronque=false, sansParams=false;
+  for(var i=0;i<L.length;i++){
+   if(out.length>=LIM.ouvrages){ tronque=true; break; }
+   var row=ouvrageRow(env,L[i],ix,!sansParams), c=taille(row); if(chars+c>LIM.ouvChars){ if(!sansParams){ sansParams=true; row=ouvrageRow(env,L[i],ix,false); c=taille(row); } if(chars+c>LIM.ouvChars){ tronque=true; break; } }
+   out.push(row); chars+=c;
+  }
+  var o={total:tot,par_niveau:pn,par_type:pt,liste:out}; if(tronque) o.tronque=true; if(sansParams) o.sans_parametres_au_dela=true; return o;
+ }
+ /* ---------- modules ---------- */
+ function modulesBloc(env,utilises){
+  var DP=env.DP, out=[], chars=0, reduit=false; if(!DP||!arr(DP.MODS).length) return {liste:out,reduit:false};
+  var ordre=arr(DP.MODS).slice().sort(function(a,b){ return (utilises[b.prop]||0)-(utilises[a.prop]||0); });
+  ordre.forEach(function(m){
+   var P=propsMod(env,m.prop), o={prop:m.prop,nom:propre(m.lbl,60),type_ouvrage:propre(m.ts,60),nb_champs:P.length,ouvrages:utilises[m.prop]||0};
+   if(utilises[m.prop]){ var ch=P.slice(0,LIM.champs).map(champDe), c=taille(ch); if(chars+c<=LIM.modChars){ o.champs=ch; chars+=c; } else reduit=true; }
+   out.push(o);
+  });
+  return {liste:out,reduit:reduit||out.some(function(m){ return !m.champs&&m.ouvrages; })};
+ }
+ /* ---------- documents, budget, consultations : forme brute minimale, la synthèse est faite côté serveur sur ces champs ---------- */
+ function docsBloc(S){
+  var D=arr(S.documents).filter(function(d){ return d&&d.id; }).slice(0,LIM.docs).map(function(d){ return {id:String(d.id),nom:propre(d.nom,90),docType:propre(d.docType||d.type,50),discipline:propre(d.discipline,50),niveau:d.niveau||'',date:txt(d.date,12),indice:d.indice==null?'':txt(d.indice,6),planning:!!d.planning,nature:txt(d.nature,20),fichier:!!d.fichier,etapeTot:d.etapeTot?1:0,nv:arr(d.versions).length}; });
+  var G=arr(S.ged).filter(function(g){ return g&&g.id&&!g.snapSrc; }).slice(0,LIM.docs).map(function(g){ return {id:String(g.id),nom:propre(g.nom,90),type:propre(g.type,50),corps:propre(g.corps,50),niveau:g.niveau||'',date:txt(g.date,12),indice:g.indice==null?'':txt(g.indice,6),nv:arr(g.versions).length}; });
+  var F=arr(S.finDocs).filter(function(d){ return d&&d.id; }).slice(0,LIM.fin).map(function(d){ return {id:String(d.id),type:txt(d.type,12),numero:d.numero==null?'':txt(d.numero,12),lot:propre(d.lot,60),societe:propre(d.societe,60),montant:num(+d.montant)?+d.montant:0,date:txt(d.date,12),consultationId:d.consultationId?String(d.consultationId):'',stDevis:txt(d.stDevis,12),suivreNonRetenu:d.suivreNonRetenu===true}; });
+  var C=arr(S.consultations).filter(function(c){ return c&&c.id; }).slice(0,LIM.cons).map(function(c){ return {id:String(c.id),nom:propre(c.nom,80),titre:propre(c.titre,80),objet:propre(c.objet,80),lot:propre(c.lot,60),lotNom:propre(c.lotNom,60),creeLe:txt(c.creeLe,12),date:txt(c.date,12)}; });
+  return {documents:D,ged:G,finDocs:F,consultations:C};
+ }
+ /* ---------- contexte complet ----------
+    env : {S (état), lots [{id,nom}], types [{id,nom}], M (maquette ouverte ou null), maqPresente, AM (AnalyseMaquette), DP (DimProps), today, projet {nom,type,phase}}
+    opt : {niveau, lot} (périmètre choisi : ses ouvrages passent en premier) */
+ function contexte(env,opt){
+  opt=opt||{}; env=env||{}; var S=env.S||{}, partiel=[], limites=[];
+  var ouv=ouvragesBloc(env,opt), util={};
+  tachesVivantes(env).forEach(function(t){ modsDe(env,t).forEach(function(m){ util[m.prop]=(util[m.prop]||0)+1; }); });
+  var mq=maquetteBloc(env,opt), mod=modulesBloc(env,util), dc=docsBloc(S);
+  if(ouv.tronque){ partiel.push('ouvrages'); limites.push('Seuls '+ouv.liste.length+' ouvrages sur '+ouv.total+' sont détaillés (ceux du périmètre choisi en premier).'); }
+  if(ouv.sans_parametres_au_dela) { if(partiel.indexOf('ouvrages')<0) partiel.push('ouvrages'); limites.push('Les paramètres déjà renseignés ne sont détaillés que pour une partie des ouvrages.'); }
+  if(mod.reduit){ partiel.push('modules'); limites.push('Les champs de certains modules ne sont pas détaillés : lire_module les donne.'); }
+  if(mq.familles_non_listees){ partiel.push('maquette'); limites.push('Des familles d’éléments de la maquette ne sont pas listées : lire_maquette les donne.'); }
+  if(mq.presente&&!mq.proprietes_lues) limites.push('Propriétés détaillées de la maquette non lues (maquette non ouverte) : classes de béton et d’acier, enrobage absents.');
+  var ctx={v:1,date:env.today||'',projet:{nom:propre(env.projet&&env.projet.nom,80),type:propre(env.projet&&env.projet.type,40),phase:propre(env.projet&&env.projet.phase,20)},
+   niveaux:arr(S.niveaux).map(function(n){ return propre(n,40); }).slice(0,80),batiments:arr(S.batiments).slice(0,20).map(function(b){ return {id:String((b&&b.id)||b),nom:propre((b&&b.nom)||b,60)}; }),nivBat:S.nivBat&&typeof S.nivBat==='object'?S.nivBat:{},
+   lots:arr(env.lots).slice(0,80).map(function(l){ return {id:l.id,nom:propre(l.nom,60)}; }),types:arr(env.types).slice(0,80).map(function(t){ return {id:t.id,nom:propre(t.nom,60)}; }),
+   ouvrages:ouv,maquette:mq,modules:mod.liste,documents:dc.documents,ged:dc.ged,finDocs:dc.finDocs,consultations:dc.consultations,partiel:partiel,limites:limites};
+  /* dégradation si encore trop gros : on retire d'abord les échantillons, puis les champs des modules */
+  if(taille(ctx)>200000){ mq.familles.forEach(function(f){ delete f.echantillons; }); limites.push('Échantillons de la maquette retirés (contexte trop gros).'); if(partiel.indexOf('maquette')<0) partiel.push('maquette'); }
+  if(taille(ctx)>200000){ ctx.modules.forEach(function(m){ delete m.champs; }); limites.push('Champs des modules retirés (contexte trop gros).'); if(partiel.indexOf('modules')<0) partiel.push('modules'); }
+  return ctx;
+ }
+ /* ---------- lectures ciblées (boucle d'outils) : réponse depuis l'état local, plafonnée ---------- */
+ function rogner(o){ var t=taille(o); if(t<=LIM.reponse) return o; var L=o.ouvrages||o.elements||o.champs; if(!L) return o; var n=L.length; while(n>1&&taille(o)>LIM.reponse){ n=Math.floor(n*0.7); L.length=n; o.tronque=true; } return o; }
+ function lire(outil,f,env){
+  f=f||{}; env=env||{}; var S=env.S||{};
+  if(outil==='lire_ouvrages'){
+   var ix=indexEl(env), L=tachesVivantes(env).filter(function(t){
+    if(f.niveau&&nk(t.niveau)!==nk(f.niveau)) return false; if(f.lot&&nk(lotNom(env,t))!==nk(f.lot)) return false; if(f.type&&nk(typeNom(env,t))!==nk(f.type)) return false; if(f.texte&&nk(t.quoi).indexOf(nk(f.texte))<0) return false; return true; });
+   var dep=Math.max(0,+f.depart||0), lim=Math.max(1,Math.min(80,+f.limite||40)), part=L.slice(dep,dep+lim).map(function(t){ return ouvrageRow(env,t,ix,!!f.avec_parametres); });
+   return rogner({outil:outil,total:L.length,depart:dep,retournes:part.length,suite:dep+part.length<L.length,ouvrages:part});
+  }
+  if(outil==='lire_maquette'){
+   var E=elementsMaq(env).filter(function(r){
+    var fm=famEl(env,r).fam||r.cat||'';
+    if(f.classe&&nk(r.classe)!==nk(f.classe)&&nk(fm)!==nk(f.classe)&&nk(r.cat)!==nk(f.classe)) return false; if(f.niveau&&nk(r.niveau)!==nk(f.niveau)) return false;
+    if(f.materiau&&nk(matNom(r)).indexOf(nk(f.materiau))<0) return false; if(f.texte&&nk(r.nom+' '+r.type).indexOf(nk(f.texte))<0) return false; return true; });
+   var d2=Math.max(0,+f.depart||0), l2=Math.max(1,Math.min(60,+f.limite||30)), p2=E.slice(d2,d2+l2).map(function(r){ return elRow(env,r,true); });
+   return rogner({outil:outil,total:E.length,depart:d2,retournes:p2.length,suite:d2+p2.length<E.length,proprietes_lues:!!env.M,elements:p2});
+  }
+  if(outil==='lire_module'){
+   var prop=f.module, ouv=null, DP=env.DP;
+   if(f.ouvrage){ ouv=tachesVivantes(env).filter(function(t){ return t.id===f.ouvrage; })[0]; if(!ouv) return {outil:outil,erreur:'ouvrage introuvable : '+propre(f.ouvrage,40)}; }
+   var mods=ouv?modsDe(env,ouv):(prop?arr(DP&&DP.MODS).filter(function(m){ return m.prop===prop; }):[]);
+   if(!mods.length) return {outil:outil,erreur:ouv?'cet ouvrage n’a pas encore de module de dimensionnement':'module introuvable'};
+   var out={outil:outil,modules:mods.map(function(m){ return {prop:m.prop,nom:propre(m.lbl,60),type_ouvrage:propre(m.ts,60),champs:propsMod(env,m.prop).slice(0,LIM.champs).map(champDe)}; })};
+   if(ouv){ var pm=paramsDe(env,ouv,mods); out.ouvrage=ouv.id; out.params=pm.p; }
+   return rogner(out);
+  }
+  return {outil:String(outil),erreur:'outil inconnu'};
+ }
+ root.BiblioIA={LIM:LIM,contexte:contexte,lire:lire,taille:taille,nk:nk,ouvrageRow:ouvrageRow,indexEl:indexEl,tachesVivantes:tachesVivantes,typeNom:typeNom,lotNom:lotNom,modsDe:modsDe,propsMod:propsMod,champDe:champDe};
+ /*BIBLIO-IA-END*/
 })(typeof window!=='undefined'?window:globalThis);
 </script>
 <script id="vueGlobaleJs">
@@ -63304,8 +63654,18 @@ input[type="date"].ccDf:focus{background-image:none!important}
    im.onerror=function(){ try{ URL.revokeObjectURL(u); }catch(_){ } res(null); }; im.src=u; }catch(e){ res(null); } });
  }
  function imgsOf(P){ var fs=arr(P.fobjs).filter(function(f){ return f&&/^image\//i.test(f.type||'')||(f&&/\.(jpe?g|png|webp|gif|bmp)$/i.test(f.name||'')); }).slice(0,4); return Promise.all(fs.map(imgPrep)).then(function(a){ return a.filter(Boolean); }); }
- function rapBody(P,imgs){
-  /* Mode « action » de « fiche-ia » : le client n'envoie PAS les données du projet ; le serveur les lit lui-même dans la base avec le jeton de l'utilisateur. */
+ function BI(){ return G.BiblioIA||null; }
+ /* environnement du contexte bibliothèque : état LOCAL (à jour), maquette ouverte, modules de dimensionnement */
+ function bibEnv(){
+  var S=ST(), pj=G.PILOTAGE_PROJET||{}, pr=S.projet||{};
+  return {S:S,lots:lots(),types:cmdTypes(),M:(typeof MQ!=='undefined'&&MQ.M)||null,maqPresente:maqInfo().has,AM:G.AnalyseMaquette,DP:G.DimProps||window.DimProps,today:today(),projet:{nom:pj.nom||pr.nom||'',type:pj.type||'',phase:phase()}};
+ }
+ function bibCtx(){ try{ return BI()?BI().contexte(bibEnv(),{niveau:U.niv,lot:U.lot}):null; }catch(e){ try{ console.error('contexte-bibliotheque',e); }catch(_){ } return null; } }
+ function rapBody(P,imgs,ctx){
+  /* Mode « action » de « fiche-ia » (v601) : le CLIENT envoie un contexte bibliothèque construit à partir de son état local ; le serveur ne lit plus la base. L'IA renvoie des commandes, le client les applique après Valider. */
+  var b0=rapBody0(P,imgs); if(ctx) b0.contexte=ctx; return b0;
+ }
+ function rapBody0(P,imgs){
   return {mode:'action',action:P.kind,message:lim(P.txt||P.typ,1500)||P.typ,type:P.typ,domaines:P.doms.map(function(d){ return DOMN[d]; }),perimetre:{batiment:U.bat||batNames()[0]||'',niveau:U.niv||'Tous les niveaux',lot:U.lot||'Tous les lots'},description:lim(P.txt,4000),entree:P.en||'',pieces:P.files.slice(0,12),demande_recue:P.cur?{titre:lim(P.cur.t||P.cur.titre,200),de:lim(P.cur.de,80)}:null,photos:imgs.map(function(i){ return {nom:i.nom,type:i.type,data:i.data}; }),langue:'fr',options:{cotes:!!(U.cotes&&isInsp(P))},desordres:isInsp(P)?des().slice(0,60).map(function(x){ return {n:x.n,vue:x.vue,texte:x.texte,statut:x.statut,piece:x.pj?x.pj.nom:'',niveau:x.niveau||'',lot:x.lot||''}; }):[]};
  }
  var STAT=['À traiter','En cours','Traité'];
@@ -63336,8 +63696,24 @@ input[type="date"].ccDf:focus{background-image:none!important}
  var OKS_K={rapport:'Rien n’est modifié dans le projet : un rapport ne change jamais le projet.',suivi:'Rien n’est modifié dans le projet : un suivi ne change jamais le projet.',demande:'L’IA propose seulement : rien n’est modifié dans le projet tant que vous n’avez pas validé. Valider exécute les actions cochées.'};
  var DONE_K={rapport:'Rapport rédigé. Validez-le ou modifiez votre demande.',suivi:'Suivi rédigé. Validez-le ou modifiez votre demande.',demande:'Réponse prête. Validez-la ou modifiez votre demande.'};
  var NOK_K={rapport:'Rapport non reçu',suivi:'Suivi non reçu',demande:'Réponse non reçue'};
+ function ctxLine(P){ var c=P&&P.ctxInfo; if(!c) return ''; return '<span class="vgHint" id="vgCtxLu">'+esc(T('Lu par l’IA')+' : '+anaPl(c.ouvrages,T('ouvrage'),T('ouvrages'))+(c.total>c.ouvrages?' ('+T('sur')+' '+c.total+')':'')+', '+anaPl(c.elements,T('élément de maquette'),T('éléments de maquette'))+(P.tours?' · '+anaPl(P.tours,T('lecture ciblée'),T('lectures ciblées')):'')+'.')+'</span>'; }
  function isIa(P){ return !!(P&&(P.kind==='rapport'||P.kind==='suivi'||P.kind==='demande')); }
  function kOf(P){ return (P&&MSG_OFF_K[P.kind])?P.kind:'rapport'; }
+ /* Boucle d'outils pilotée par le client (3 tours au plus) : si le contexte est partiel, l'IA demande une lecture ciblée (lire_ouvrages, lire_maquette, lire_module) ; le serveur la renvoie ici,
+    la réponse est lue dans l'état LOCAL puis renvoyée avec la demande. Le serveur ne lit jamais la base. */
+ function appelBoucle(P,imgs,live){
+  var res=[], tour=0, ctx=bibCtx(); P.tours=0; P.ctxInfo=ctx?{ouvrages:arr(ctx.ouvrages&&ctx.ouvrages.liste).length,total:ctx.ouvrages&&ctx.ouvrages.total||0,elements:ctx.maquette&&ctx.maquette.elements||0,partiel:arr(ctx.partiel).slice()}:null;
+  function un(){
+   var body=rapBody(P,imgs,ctx); body.tour=tour; if(res.length) body.resultats_outils=res.slice(0,9);
+   return G.dimIaCall(body).then(function(x){
+    var d=x&&x.j&&x.j.data;
+    if(!live()||!(x&&x.resp&&x.resp.ok)||!d||d.type_reponse!=='outil'||tour>=3||!BI()) return x;
+    arr(d.outils).slice(0,3).forEach(function(o){ var r; try{ r=BI().lire(String(o.outil),o.filtre||{},bibEnv()); }catch(e){ r={outil:String(o.outil),erreur:'lecture impossible'}; } res.push({id:String(o.id||''),outil:String(o.outil),filtre:o.filtre||{},resultat:r}); });
+    tour=Math.max(tour+1,+d.tour||0); P.tours=tour; return un();
+   });
+  }
+  return un();
+ }
  function iaRapport(P){
   var tok=++SEQ, tmr=null; P.tok=tok; P.st='load'; P.msg=''; P.code='';
   var live=function(){ return tmpUI.pend===P&&P.tok===tok; };
@@ -63347,7 +63723,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
   imgsOf(P).then(function(imgs){
    if(!live()) return null;
    P.thumbs=imgs.map(function(i){ return {nom:i.nom,thumb:i.thumb}; }); P.bigs=imgs.map(function(i){ return 'data:'+i.type+';base64,'+i.data; }); P.sent=imgs.length;
-   return G.dimIaCall(rapBody(P,imgs));
+   return appelBoucle(P,imgs,live);
   }).then(function(x){
    if(!x||!live()) return;
    var r=x.resp, j=x.j, d=j&&j.data;
@@ -63526,7 +63902,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
   if(rap){
    var ban='';
    if(st==='load') ban='<div class="vgBanner" role="status" aria-live="polite"><b><i class="vgSpin" aria-hidden="true"></i>'+esc(T(LOAD_K[kOf(P)]))+'</b><span>'+esc(T('Cela peut prendre une minute. Vous pouvez annuler.'))+'</span></div>';
-   else if(st==='ok') ban='<div class="vgBanner" role="status"><b>'+esc(hist?T('Réponse validée (historique de cet appareil)'):T(OKB_K[kOf(P)]))+'</b><span>'+esc(T(OKS_K[kOf(P)]))+'</span></div>';
+   else if(st==='ok') ban='<div class="vgBanner" role="status"><b>'+esc(hist?T('Réponse validée (historique de cet appareil)'):T(OKB_K[kOf(P)]))+'</b><span>'+esc(T(OKS_K[kOf(P)]))+'</span>'+(hist?'':ctxLine(P))+'</div>';
    else ban='<div class="vgBanner vgErr" role="alert"><b>'+esc(st==='off'?T('IA pas encore activée'):T(NOK_K[kOf(P)]))+'</b><span>'+esc(P.msg||T(MSG_OFF_K[kOf(P)]))+'</span></div>';
    rb.innerHTML='<div class="vgRes">'+ban+head+'</div>';
    var v='';
@@ -63628,13 +64004,22 @@ input[type="date"].ccDf:focus{background-image:none!important}
  function CI(){ return G.CommandesIA||null; }
  function cmdOn(P){ return !!(P&&P.kind==='demande'&&!P.ana&&!P.hist&&P.st==='ok'&&CI()&&arr(P.cmds).length); }
  function cmdTypes(){ var S=ST(); try{ return typeof G.L_typesStructure==='function'?G.L_typesStructure():arr(S.typesStructure); }catch(_){ return arr(S.typesStructure); } }
- function cmdCtx(){ return CI().contexte(ST(),lots(),cmdTypes()); }
+ /* analyse de la maquette lancée par une commande de l'IA (après Valider) : mêmes fonctions que l'analyse manuelle (AnalyseMaquette.analyser puis appliquer) ; le journal sert à l'annulation */
+ function cmdAnalyse(niv,jn){
+  var AM=G.AnalyseMaquette, S=ST(); if(!AM||!maqInfo().has) throw new Error('maquette');
+  var nivs=niv?[niv]:(U.niv?[U.niv]:(U.bat?nivList():null));
+  var res=AM.analyser(S,(typeof MQ!=='undefined'&&MQ.M)||null,{niveaux:nivs,fiches:AM.fiches(G.DimProps||window.DimProps)});
+  var b=AM.appliquer(res,{DIM_DATA:G.DIM_DATA,tasks:S.tasks,typesStructure:(typeof G.L_typesStructure==='function'?G.L_typesStructure():S.typesStructure),persist:G.persist,journal:jn});
+  return {maj:b.maj,params:b.params,ignores:b.ignores,lecture:b.lecture};
+ }
+ function cmdAdapt(){ var C=CI(); if(!C||typeof C.adaptateur!=='function') return null; return C.adaptateur(G,{types:cmdTypes(),maquette:maqInfo().has,analyser:cmdAnalyse}); }
+ function cmdCtx(){ return CI().contexte(ST(),lots(),cmdTypes(),cmdAdapt()); }
  function cmdPeut(){ try{ var p=G.PILOTAGE_PROJET; return !(p&&p.role==='lecteur'); }catch(_){ return true; } }
- function cmdCnt(P,V){ var n=0,it=0; V.lignes.forEach(function(l){ if(l.ok&&P.cmdSel[l.i]!==false){ n++; it+=l.items.length; } }); return {n:n,it:it}; }
- function cmdCntTxt(P,V){ var c=cmdCnt(P,V); return anaPl(c.n,T('action cochée'),T('actions cochées'))+' · '+anaPl(c.it,T('ouvrage'),T('ouvrages'))+(V.nRefusees?' · '+anaPl(V.nRefusees,T('refusée'),T('refusées')):''); }
+ function cmdCnt(P,V){ var n=0,it=0,op=0; V.lignes.forEach(function(l){ if(l.ok&&P.cmdSel[l.i]!==false){ n++; it+=l.items.length; op+=(l.n||0)-l.items.length; } }); return {n:n,it:it,op:op}; }
+ function cmdCntTxt(P,V){ var c=cmdCnt(P,V); return anaPl(c.n,T('action cochée'),T('actions cochées'))+' · '+anaPl(c.it,T('ouvrage'),T('ouvrages'))+(c.op?' · '+anaPl(c.op,T('modification'),T('modifications')):'')+(V.nRefusees?' · '+anaPl(V.nRefusees,T('refusée'),T('refusées')):''); }
  function cmdRefresh(P){
   var V=CI().valider(P.cmds,cmdCtx()), c=cmdCnt(P,V), e=$('#vgCmdCnt'); if(e) e.textContent=cmdCntTxt(P,V);
-  var vb=$('#vgValid'); if(vb){ vb.textContent=T('Valider')+(c.it?' ('+c.it+')':''); vb.disabled=false; }
+  var vb=$('#vgValid'); if(vb){ vb.textContent=T('Valider')+((c.it+c.op)?' ('+(c.it+c.op)+')':''); vb.disabled=false; }
  }
  function cmdFoldHtml(open,key,title,cnt,body,ko){ return '<section class="vgFold'+(open?' open':'')+'" data-cs="'+esc(key)+'"><button type="button" class="vgFoldH" data-cf="'+esc(key)+'" aria-expanded="'+(open?'true':'false')+'"><span class="vgArr'+(ko?' ko':'')+'" aria-hidden="true"></span><b>'+esc(title)+'</b><small'+(key==='cmd'?' id="vgCmdCnt"':'')+'>'+esc(cnt)+'</small></button><div class="vgFoldB"'+(open?'':' hidden')+'>'+body+'</div></section>'; }
  function cmdTools(){ return '<div class="vgRow"><button type="button" class="vgBtn" data-cmdall="1">'+esc(T('Tout déplier'))+'</button><button type="button" class="vgBtn" data-cmdall="0">'+esc(T('Tout replier'))+'</button></div>'; }
@@ -63651,18 +64036,27 @@ input[type="date"].ccDf:focus{background-image:none!important}
    cmdFoldHtml(!!P.cmdOpen.cmd,'cmd',T('Actions prévues'),cmdCntTxt(P,V),rows,V.nRefusees>0)+
    (nIg?'<div class="vgHint vgMiss">'+esc(anaPl(nIg,T('commande ignorée par le serveur (inconnue ou illisible).'),T('commandes ignorées par le serveur (inconnues ou illisibles).')))+'</div>':'')+'</div>';
  }
+ /* paramètres écrits, ouvrages modifiés ou supprimés, analyse de la maquette : une section repliée chacun */
+ function bilanPlus(P,B){
+  var h='', L=function(a,f){ return '<div class="vgCk lst">'+a.map(f).join('')+'</div>'; };
+  if(arr(B.params).length) h+=cmdFoldHtml(!!P.cmdOpen.par,'par',T('Paramètres renseignés'),anaPl(B.params.reduce(function(s,x){ return s+(x.n||0); },0),T('valeur'),T('valeurs')),L(B.params,function(x){ return '<div><b>'+esc(x.nom+(x.niveau?' · '+x.niveau:''))+'</b><small>'+esc(x.texte)+'</small></div>'; }),false);
+  if(arr(B.modifs).length) h+=cmdFoldHtml(!!P.cmdOpen.mod,'mod',T('Ouvrages modifiés'),String(B.modifs.length),L(B.modifs,function(x){ return '<div>'+esc(x.texte||x.nom)+'</div>'; }),false);
+  if(arr(B.supprimes).length) h+=cmdFoldHtml(!!P.cmdOpen.sup,'sup',T('Ouvrages supprimés'),String(B.supprimes.length),L(B.supprimes,function(x){ return '<div>'+esc(x.nom)+'</div>'; }),false);
+  if(B.analyse) h+=cmdFoldHtml(!!P.cmdOpen.ana,'ana',T('Analyse de la maquette'),anaPl(B.analyse.maj,T('ouvrage'),T('ouvrages')),'<div class="vgCk lst"><div>'+esc(anaPl(B.analyse.maj,T('ouvrage enregistré'),T('ouvrages enregistrés'))+' ('+anaPl(B.analyse.params,T('valeur'),T('valeurs'))+') '+T('dans leurs modules')+(B.analyse.ignores?' · '+anaPl(B.analyse.ignores,T('ouvrage non modifié'),T('ouvrages non modifiés')):'')+'.')+'</div></div>',false);
+  return h;
+ }
  function bilanHtml(P){
   var B=P.bilan; if(!B) return '';
   P.cmdOpen=P.cmdOpen||{};
   var S=ST(), vivants={}; arr(S.tasks).forEach(function(t){ if(t&&t.iaCree&&t.iaCree.lot===B.lot) vivants[t.id]=t.iaStatut; });
   var crees='<div class="vgCk lst">'+(B.crees.length?B.crees.map(function(o){ var etat=vivants[o.id]; return '<div class="vgLnk"><button type="button" class="vgBtn" data-otask="'+esc(o.id)+'"'+(etat===undefined?' disabled':'')+'>'+esc(o.nom+(o.niveau?' · '+o.niveau:''))+'</button><small>'+esc(etat===undefined?T('retiré'):etat==='a_valider'?T('à valider'):T('validé'))+'</small></div>'; }).join(''):esc(T('Aucun ouvrage créé.')))+'</div>';
   var nAv=0; Object.keys(vivants).forEach(function(k){ if(vivants[k]==='a_valider') nAv++; });
-  var btns=(B.crees.length&&!P.cmdRetire?'<div class="vgRow"><button type="button" class="vgBtn" data-lotok="1"'+(nAv?'':' disabled')+'>'+esc(T('Valider les ouvrages créés'))+'</button><button type="button" class="vgBtn" data-lotundo="1"'+(nAv?'':' disabled')+'>'+esc(T('Annuler ce lot'))+'</button></div>':'');
+  var nJ=arr(B.journal).length, btns=((B.crees.length||nJ)&&!P.cmdRetire?'<div class="vgRow">'+(B.crees.length?'<button type="button" class="vgBtn" data-lotok="1"'+(nAv?'':' disabled')+'>'+esc(T('Valider les ouvrages créés'))+'</button>':'')+'<button type="button" class="vgBtn" data-lotundo="1"'+((nAv||nJ)?'':' disabled')+'>'+esc(T('Annuler ce lot'))+'</button></div>':'');
   var ref=B.refuses.length?'<div class="vgCk lst">'+B.refuses.map(function(r){ return '<div><b>'+esc(T('Refusée'))+'</b> : '+esc(r.texte||T('commande'))+'<small class="vgMiss">'+esc(r.raison)+'</small></div>'; }).join('')+'</div>':'';
   var dbl=B.doublons.length?'<div class="vgHint">'+esc(anaPl(B.doublons.length,T('doublon ignoré'),T('doublons ignorés'))+' : '+B.doublons.slice(0,8).join(', '))+'</div>':'';
   return '<div class="vgAna vgCmd"><h3>'+esc(T('Bilan des actions'))+'</h3><p class="vgAnaCnt" role="status" id="vgBilanTxt"><b>'+esc(anaPl(B.crees.length,T('ouvrage créé'),T('ouvrages créés')))+'</b>, <span class="'+(B.refuses.length?'vgMiss':'')+'">'+esc(anaPl(B.refuses.length,T('refusée'),T('refusées')))+'</span></p>'+
    '<div class="vgHint" id="vgBilanMsg">'+esc(P.cmdMsg||'')+'</div>'+cmdTools()+btns+
-   cmdFoldHtml(!!P.cmdOpen.cre,'cre',T('Ouvrages créés'),String(B.crees.length),crees,false)+(B.refuses.length?cmdFoldHtml(!!P.cmdOpen.ref,'ref',T('Actions refusées'),String(B.refuses.length),ref,true):'')+dbl+'</div>';
+   cmdFoldHtml(!!P.cmdOpen.cre,'cre',T('Ouvrages créés'),String(B.crees.length),crees,false)+bilanPlus(P,B)+(B.refuses.length?cmdFoldHtml(!!P.cmdOpen.ref,'ref',T('Actions refusées'),String(B.refuses.length),ref,true):'')+dbl+'</div>';
  }
  function cmdFoldTog(k){ var P=tmpUI.pend; if(!P) return; P.cmdOpen=P.cmdOpen||{}; P.cmdOpen[k]=!P.cmdOpen[k]; var s=$('#vgView [data-cs="'+k+'"]'); if(!s) return; s.classList.toggle('open',!!P.cmdOpen[k]); var h=$('.vgFoldH',s); if(h) h.setAttribute('aria-expanded',P.cmdOpen[k]?'true':'false'); var b=$('.vgFoldB',s); if(b) b.hidden=!P.cmdOpen[k]; }
  function cmdFoldAll(open){ var P=tmpUI.pend; if(!P) return; P.cmdOpen=P.cmdOpen||{}; $$('#vgView [data-cs]').forEach(function(s){ P.cmdOpen[s.getAttribute('data-cs')]=open; }); sorties(); }
@@ -63671,21 +64065,28 @@ input[type="date"].ccDf:focus{background-image:none!important}
   var S=ST(), sel={}; P.cmds.forEach(function(c,i){ sel[i]=P.cmdSel&&P.cmdSel[i]===false?false:true; });
   var lotId='IA-'+Date.now().toString(36)+'-'+Math.floor(Math.random()*1e4).toString(36), b;
   try{
-   b=CI().executer(P.cmds,sel,{state:S,taskBase:(typeof taskBase==='function')?taskBase:null,nextTaskId:(typeof nextTaskId==='function')?nextTaskId:null,persist:G.persist||(typeof persist==='function'?persist:null),peut:cmdPeut(),lots:lots(),types:cmdTypes(),lot:lotId,demande:lim(P.txt||P.typ,120),date:today()});
+   b=CI().executer(P.cmds,sel,{state:S,taskBase:(typeof taskBase==='function')?taskBase:null,nextTaskId:(typeof nextTaskId==='function')?nextTaskId:null,persist:G.persist||(typeof persist==='function'?persist:null),peut:cmdPeut(),lots:lots(),types:cmdTypes(),lot:lotId,demande:lim(P.txt||P.typ,120),date:today(),adapt:cmdAdapt(),supprimer:function(ids){ if(typeof G.pgSupprOuvrages==='function') G.pgSupprOuvrages(ids); else S.tasks=arr(S.tasks).filter(function(t){ return ids.indexOf(t.id)<0; }); }});
   }catch(e){ try{ console.error('commandes-valider',e); }catch(_){ } return {msg:T('L’exécution a échoué : rien n’a été créé.'),bilan:null}; }
-  try{ if(b.crees.length&&typeof G.renderAll==='function') G.renderAll(); }catch(_){ }
+  var nMod=b.modifs.length+b.params.length+b.supprimes.length+(b.analyse?1:0);
+  try{ if((b.crees.length||nMod)&&typeof G.renderAll==='function') G.renderAll(); }catch(_){ }
   var m=T('Validée')+' : '+anaPl(b.crees.length,T('ouvrage créé'),T('ouvrages créés'))+' '+T('(à valider dans la liste des ouvrages)')+'.';
+  var nP=b.params.reduce(function(s,x){ return s+x.n; },0);
+  if(b.params.length) m+=' '+anaPl(nP,T('paramètre renseigné'),T('paramètres renseignés'))+' '+T('sur')+' '+anaPl(b.params.length,T('ouvrage'),T('ouvrages'))+'.';
+  if(b.modifs.length) m+=' '+anaPl(b.modifs.length,T('ouvrage modifié'),T('ouvrages modifiés'))+'.';
+  if(b.supprimes.length) m+=' '+anaPl(b.supprimes.length,T('ouvrage supprimé'),T('ouvrages supprimés'))+'.';
+  if(b.analyse) m+=' '+T('Analyse de la maquette')+' : '+anaPl(b.analyse.maj,T('ouvrage enregistré'),T('ouvrages enregistrés'))+' ('+anaPl(b.analyse.params,T('valeur'),T('valeurs'))+').';
   if(b.refuses.length) m+=' '+anaPl(b.refuses.length,T('action refusée'),T('actions refusées'))+'.';
   if(b.doublons.length) m+=' '+anaPl(b.doublons.length,T('doublon ignoré'),T('doublons ignorés'))+'.';
-  return {msg:m,bilan:{lot:lotId,date:today(),crees:b.crees.slice(0,200),refuses:b.refuses.slice(0,200).map(function(r){ return {texte:lim(r.texte,200),raison:lim(r.raison,200)}; }),doublons:b.doublons.slice(0,200)}};
+  return {msg:m,bilan:{lot:lotId,date:today(),crees:b.crees.slice(0,200),refuses:b.refuses.slice(0,200).map(function(r){ return {texte:lim(r.texte,200),raison:lim(r.raison,200)}; }),doublons:b.doublons.slice(0,200),
+   modifs:b.modifs.slice(0,200).map(function(x){ return {id:x.id,nom:lim(x.nom,80),texte:lim(x.texte,300)}; }),params:b.params.slice(0,200).map(function(x){ return {id:x.id,nom:lim(x.nom,80),niveau:x.niveau||'',n:x.n,texte:lim(x.texte,400)}; }),supprimes:b.supprimes.slice(0,200),analyse:b.analyse,journal:b.journal.slice(0,600),journalTronque:!!b.journalTronque}};
  }
  function lotAction(kind){
   var P=tmpUI.pend; if(!P||!P.hist||!P.bilan) return; var S=ST(), CIm=CI(); if(!CIm) return;
   if(kind==='ok'){ var n=CIm.validerLot(S,P.bilan.lot,today()); try{ if(typeof G.persist==='function') G.persist(); if(typeof G.renderAll==='function') G.renderAll(); }catch(_){ } P.cmdMsg=anaPl(n,T('ouvrage validé'),T('ouvrages validés'))+'.'; sorties(); return; }
-  var go=function(){ var r=CIm.annulerLot(S,P.bilan.lot,function(ids){ if(typeof G.pgSupprOuvrages==='function') G.pgSupprOuvrages(ids); else S.tasks=arr(S.tasks).filter(function(t){ return ids.indexOf(t.id)<0; }); });
+  var go=function(){ var r=CIm.annulerLot(S,P.bilan.lot,function(ids){ if(typeof G.pgSupprOuvrages==='function') G.pgSupprOuvrages(ids); else S.tasks=arr(S.tasks).filter(function(t){ return ids.indexOf(t.id)<0; }); },arr(P.bilan.journal),{adapt:cmdAdapt()});
    try{ if(typeof G.persist==='function') G.persist(); if(typeof G.renderAll==='function') G.renderAll(); }catch(_){ }
-   P.cmdMsg=anaPl(r.retires,T('ouvrage retiré'),T('ouvrages retirés'))+(r.gardes?' · '+anaPl(r.gardes,T('gardé (déjà validé ou retiré)'),T('gardés (déjà validés ou retirés)')):'')+'.'; sorties(); };
-  try{ if(typeof miniConfirm==='function'){ miniConfirm(T('Retirer du projet les ouvrages de ce lot encore « à valider » ? Les ouvrages déjà validés sont gardés.'),go,T('Annuler ce lot'),T('Fermer')); return; } }catch(_){ }
+   P.cmdMsg=anaPl(r.retires,T('ouvrage retiré'),T('ouvrages retirés'))+(r.gardes?' · '+anaPl(r.gardes,T('gardé (déjà validé ou retiré)'),T('gardés (déjà validés ou retirés)')):'')+(r.restaures?' · '+anaPl(r.restaures,T('valeur ou ouvrage rétabli'),T('valeurs ou ouvrages rétablis')):'')+(r.restaures_gardes?' · '+anaPl(r.restaures_gardes,T('changement gardé (modifié depuis)'),T('changements gardés (modifiés depuis)')):'')+'.'; sorties(); };
+  try{ if(typeof miniConfirm==='function'){ miniConfirm(T('Annuler ce lot : retirer les ouvrages créés encore « à valider » et rétablir les valeurs, noms et ouvrages modifiés ou supprimés par l’IA, sauf ce que vous avez changé depuis ?'),go,T('Annuler ce lot'),T('Fermer')); return; } }catch(_){ }
   go();
  }
  function all(){ try{ head(); left(); center(); acts(); reqs(); sorties(); wfShow(); }catch(e){ try{ console.error('vueglobale',e); }catch(_){ } } }

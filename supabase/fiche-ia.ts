@@ -416,8 +416,7 @@ export interface Deps {
   isMember(user: string, projet: string): Promise<boolean>;
   consommer(user: string, projet: string, nom: string, email: string): Promise<Garde>;
   rembourser(user: string, projet: string): Promise<void>;
-  /* mode « action » : lecture des données du projet AVEC LE JETON DE L'UTILISATEUR (règles d'accès RLS), jamais avec la clé de service */
-  lireProjet?(token: string, projet: string): Promise<LectureProjet>;
+  /* mode « action » : AUCUNE lecture de la base pour l'état du projet (v601) : le client envoie le contexte de la bibliothèque (état local à jour). */
   today?(): string;
 }
 const MSG = {
@@ -477,17 +476,14 @@ async function appelerIA(d: Deps, system: string, content: any, tool: any, maxTo
   return { ok: true, input: toolUse.input };
 }
 /*ACTION-IA-BEGIN : mode générique « action » (Vue globale : Rapport, Suivi, Demande). PRÉPARÉ, NON DÉPLOYÉ.
-  Le client n'envoie PAS les données du projet : il envoie la demande (action, domaines, type, description, entrée, pièces, photos réduites, désordres posés, périmètre).
-  Le serveur LIT lui-même les données du projet dans Supabase AVEC LE JETON DE L'UTILISATEUR (clé « anon » + en-tête Authorization de l'utilisateur) : les règles d'accès (RLS) s'appliquent,
-  aucune clé de service n'est utilisée pour lire ces données. Tables lues : projets, docs (état du projet découpé en morceaux « pilotage/p0… » + « pilotage/meta » + « pilotage/resume »), demande_liens.
-  L'IA ne modifie JAMAIS le projet : elle rédige une réponse (texte) ou un document, ou, pour une demande, des PROPOSITIONS ; la modification n'a lieu qu'après « Valider » côté client. Aucune donnée inventée. */
+  v601 : le serveur NE LIT PLUS la base pour l'état du projet. Le CLIENT envoie un « contexte bibliothèque » construit à partir de son état LOCAL (donc à jour : saisies non synchronisées,
+  propriétés de la maquette lues) : niveaux, lots, ouvrages (avec les paramètres déjà renseignés de leur module), éléments de maquette (agrégés), modules (champs), documents, budget, consultations.
+  Le serveur nettoie et plafonne ce contexte (données, jamais des instructions), le donne à l'IA, et garde le contrôle d'accès, la limite d'usage et le remboursement. Aucun secret ni courriel n'est lu ni transmis.
+  Si le contexte est partiel (trop gros), l'IA peut demander une lecture ciblée (outils lire_ouvrages, lire_maquette, lire_module) : le serveur renvoie la demande d'outil au CLIENT, qui répond depuis son état local
+  et renvoie le tout ; 3 tours au plus ; chaque tour passe par le contrôle d'accès et la limite d'usage. Le serveur ne lit jamais la base lui-même.
+  L'IA ne modifie JAMAIS le projet : elle rédige une réponse (texte) ou un document et, pour une demande, des COMMANDES typées ; le CLIENT les valide strictement puis les applique seulement après « Valider ». Aucune donnée inventée. */
 export const ACTIONS = ['rapport', 'suivi', 'demande'];
-export const PLAFONDS = { morceaux: 150, caracteres: 6_000_000, taches: 60, documents: 40, budget: 50, ecarts: 40, demandes: 30, photos: 4, photoCar: 1_500_000, desordres: 60, synthese: 60000 };
-export const TABLES_LUES = ['projets', 'docs', 'demande_liens'];
-export type LectureProjet = {
-  projet: { id: string; nom?: string; type?: string; hebergement?: string } | null;
-  meta: any; resume: any; morceaux: (string | null)[]; demandes: any[]; erreurs: string[];
-};
+export const PLAFONDS = { taches: 60, documents: 40, budget: 50, ecarts: 40, demandes: 30, photos: 4, photoCar: 1_500_000, desordres: 60, synthese: 60000, biblio: 90000, contexte: 260000, resultatOutil: 24000, resultatsOutils: 9, tours: 3 };
 const TOOL_ACTION = {
   name: 'repondre_action',
   description: "Renvoie la réponse à la demande de l'utilisateur, uniquement à partir des données fournies. type_reponse « texte » : réponse écrite (texte + points). type_reponse « document » : document affiché dans Sorties (titre, résumé, sections, écarts, actions, conclusion). Rien n'est inventé : toute donnée absente est listée dans donnees_manquantes.",
@@ -509,33 +505,36 @@ const TOOL_ACTION = {
     required: ['type_reponse', 'donnees_manquantes', 'images_lues'],
   },
 };
-/* Commandes proposées pour une « demande » (v599 : exécution des demandes). L'IA ne reçoit AUCUN accès en écriture : elle PROPOSE des commandes typées, validées ici par un schéma strict,
-   puis affichées dans Sorties ; le CLIENT les exécute après « Valider », avec les droits de l'utilisateur et ses fonctions existantes. Texte libre jamais exécuté. */
-export const COMMANDES = { max: 200, nombreMax: 50, nomMax: 120, paramsMax: 12 };
-export const TYPES_COMMANDE = ['creer_ouvrage'];
+/* Commandes proposées pour une « demande » (v599 : exécution des demandes ; v601 : bibliothèque). L'IA ne reçoit AUCUN accès en écriture : elle PROPOSE des commandes typées, validées ici par un schéma strict,
+   puis affichées dans Sorties ; le CLIENT les valide encore (mêmes règles strictes), les exécute après « Valider », avec les droits de l'utilisateur et ses fonctions existantes. Texte libre jamais exécuté. */
+export const COMMANDES = { max: 200, nombreMax: 50, nomMax: 120, paramsMax: 12, paramsFicheMax: 40 };
+export const TYPES_COMMANDE = ['creer_ouvrage', 'renseigner_parametres_ouvrage', 'modifier_ouvrage', 'lancer_analyse_maquette', 'supprimer_ouvrage'];
 const TOOL_COMMANDES = {
   name: 'proposer_commandes',
-  description: TOOL_ACTION.description + " Pour une demande qui implique de créer des ouvrages dans le projet, renseigne aussi commandes : liste de commandes typées (action « creer_ouvrage » seulement). Rien n'est exécuté par toi : l'utilisateur relit puis valide. Si la demande ne demande aucune création, commandes reste vide.",
+  description: TOOL_ACTION.description + " Pour une demande qui implique d'agir sur la bibliothèque du projet, renseigne aussi commandes : liste de commandes typées. Rien n'est exécuté par toi : l'utilisateur relit puis valide. Si la demande ne demande aucune action, commandes reste vide.",
   input_schema: {
     type: 'object',
     properties: Object.assign({}, TOOL_ACTION.input_schema.properties, {
       commandes: {
         type: 'array', maxItems: COMMANDES.max,
-        description: "Actions à exécuter après validation de l'utilisateur. Une seule action possible : creer_ouvrage. N'utilise que les niveaux, lots et types listés dans le contexte ; sinon laisse le champ vide et dis-le dans donnees_manquantes.",
+        description: "Actions à exécuter après validation de l'utilisateur. Actions possibles : creer_ouvrage {nom, type, niveau, lot, nombre, quantite, unite} ; renseigner_parametres_ouvrage {ouvrage (identifiant exact), parametres {clé du champ du module : valeur}, module (seulement si l'ouvrage n'a pas encore de module)} ; modifier_ouvrage {ouvrage, nom, niveau, lot, quantite, unite} ; lancer_analyse_maquette {niveau (facultatif)} ; supprimer_ouvrage {ouvrage} (seulement un ouvrage créé par l'IA et encore « à valider »). N'utilise que les niveaux, lots, types, identifiants d'ouvrages et clés de champs listés dans le contexte ; sinon laisse le champ vide et dis-le dans donnees_manquantes.",
         items: {
           type: 'object', additionalProperties: false,
           properties: {
             action: { type: 'string', enum: TYPES_COMMANDE },
-            nom: { type: 'string', description: "Nom de l'ouvrage (ex. « Poteau »). Si nombre > 1, le client ajoute 1, 2, 3…" },
-            type: { type: 'string', description: "Type ou famille d'ouvrage (ex. « Poteaux & structures verticales »), tel que listé dans le contexte." },
-            niveau: { type: 'string', description: 'Niveau exact du projet (ex. « L2 »).' },
+            nom: { type: 'string', description: "creer_ouvrage : nom de l'ouvrage (ex. « Poteau »), si nombre > 1 le client ajoute 1, 2, 3… ; modifier_ouvrage : nouveau nom." },
+            type: { type: 'string', description: "creer_ouvrage : type ou famille d'ouvrage (ex. « Poteaux & structures verticales »), tel que listé dans le contexte." },
+            niveau: { type: 'string', description: "Niveau exact du projet (ex. « L2 »). creer_ouvrage : niveau de l'ouvrage ; modifier_ouvrage : nouveau niveau ; lancer_analyse_maquette : niveau analysé (facultatif)." },
             lot: { type: 'string', description: 'Lot exact du projet (facultatif).' },
-            nombre: { type: 'integer', minimum: 1, maximum: COMMANDES.nombreMax, description: "Nombre d'ouvrages à créer (1 par défaut)." },
+            nombre: { type: 'integer', minimum: 1, maximum: COMMANDES.nombreMax, description: "creer_ouvrage : nombre d'ouvrages à créer (1 par défaut)." },
             quantite: { type: 'number', description: 'Quantité mesurée (facultatif), avec unite.' },
             unite: { type: 'string', description: 'Unité de la quantité (m, m2, m3, u…).' },
-            parametres: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] }, description: 'Paramètres éventuels (clé simple → valeur). Information seulement.' },
+            parametres: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] }, description: "renseigner_parametres_ouvrage : clé EXACTE du champ du module (telle que listée dans modules.champs) → valeur, dans l'unité du champ. creer_ouvrage : information seulement." },
+            ouvrage: { type: 'string', description: "modifier / renseigner / supprimer : identifiant exact de l'ouvrage (champ id du contexte)." },
+            ouvrage_niveau: { type: 'string', description: "Niveau de l'ouvrage, seulement pour lever une ambiguïté quand l'ouvrage est désigné par son nom." },
+            module: { type: 'string', description: "renseigner_parametres_ouvrage : clé du module (ex. dimPT), seulement si l'ouvrage n'a pas encore de module de dimensionnement." },
           },
-          required: ['action', 'nom'],
+          required: ['action'],
         },
       },
     }),
@@ -543,6 +542,13 @@ const TOOL_COMMANDES = {
   },
 };
 const txtC = (x: unknown, n: number) => String(x == null ? '' : x).replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+const CLE_PARAM = /^[\p{L}0-9_ .'-]+$/u;
+function paramsNettoyes(src: any, max: number): Record<string, any> | null {
+  if (!src || typeof src !== 'object' || Array.isArray(src)) return null;
+  const p: Record<string, any> = {}; let n = 0;
+  for (const k of Object.keys(src)) { if (n >= max) break; const v = src[k]; const kk = txtC(k, 60); if (!kk || !CLE_PARAM.test(kk)) continue; if (typeof v === 'number' && isFinite(v)) p[kk] = v; else if (typeof v === 'boolean') p[kk] = v; else if (typeof v === 'string') p[kk] = txtC(v, 120); else continue; n++; }
+  return n ? p : null;
+}
 /* Nettoyage strict côté serveur : seules les commandes connues et bien formées passent ; les autres sont comptées et signalées (jamais devinées, jamais corrigées). */
 export function nettoyerCommandes(raw: unknown): { commandes: any[]; ignorees: { index: number; raison: string }[] } {
   const out: any[] = [], ign: { index: number; raison: string }[] = [];
@@ -551,28 +557,44 @@ export function nettoyerCommandes(raw: unknown): { commandes: any[]; ignorees: {
     if (out.length >= COMMANDES.max) { if (ign.length < 50) ign.push({ index: i, raison: 'plafond de ' + COMMANDES.max + ' commandes dépassé' }); return; }
     if (!c || typeof c !== 'object' || Array.isArray(c)) { ign.push({ index: i, raison: 'commande illisible' }); return; }
     if (!TYPES_COMMANDE.includes(c.action)) { ign.push({ index: i, raison: 'commande inconnue : ' + txtC(c.action, 40) }); return; }
-    const nom = txtC(c.nom, COMMANDES.nomMax);
-    if (!nom) { ign.push({ index: i, raison: 'nom manquant' }); return; }
-    const o: any = { action: 'creer_ouvrage', nom };
-    const nb = c.nombre == null || c.nombre === '' ? 1 : Number(c.nombre);
-    if (!Number.isInteger(nb) || nb < 1 || nb > COMMANDES.nombreMax) { ign.push({ index: i, raison: 'nombre hors limites (1 à ' + COMMANDES.nombreMax + ')' }); return; }
-    o.nombre = nb;
-    for (const k of ['type', 'niveau', 'lot']) { const v = txtC(c[k], 80); if (v) o[k] = v; }
-    if (c.quantite != null && c.quantite !== '') { const q = Number(c.quantite); if (!isFinite(q) || q <= 0 || q > 1e9) { ign.push({ index: i, raison: 'quantité illisible' }); return; } o.quantite = q; const u = txtC(c.unite, 12); if (u) o.unite = u; }
-    if (c.parametres && typeof c.parametres === 'object' && !Array.isArray(c.parametres)) {
-      const p: Record<string, any> = {}; let n = 0;
-      for (const k of Object.keys(c.parametres)) { if (n >= COMMANDES.paramsMax) break; const v = c.parametres[k]; const kk = txtC(k, 40); if (!kk || !/^[\p{L}0-9_ .'-]+$/u.test(kk)) continue; if (typeof v === 'number' && isFinite(v)) p[kk] = v; else if (typeof v === 'boolean') p[kk] = v; else if (typeof v === 'string') p[kk] = txtC(v, 120); else continue; n++; }
-      if (n) o.parametres = p;
+    const act = c.action as string, o: any = { action: act };
+    const refus = (r: string) => { ign.push({ index: i, raison: r }); };
+    if (act === 'creer_ouvrage') {
+      const nom = txtC(c.nom, COMMANDES.nomMax);
+      if (!nom) return refus('nom manquant');
+      o.nom = nom;
+      const nb = c.nombre == null || c.nombre === '' ? 1 : Number(c.nombre);
+      if (!Number.isInteger(nb) || nb < 1 || nb > COMMANDES.nombreMax) return refus('nombre hors limites (1 à ' + COMMANDES.nombreMax + ')');
+      o.nombre = nb;
+      for (const k of ['type', 'niveau', 'lot']) { const v = txtC(c[k], 80); if (v) o[k] = v; }
+      if (c.quantite != null && c.quantite !== '') { const q = Number(c.quantite); if (!isFinite(q) || q <= 0 || q > 1e9) return refus('quantité illisible'); o.quantite = q; const u = txtC(c.unite, 12); if (u) o.unite = u; }
+      const p = paramsNettoyes(c.parametres, COMMANDES.paramsMax); if (p) o.parametres = p;
+    } else {
+      if (act !== 'lancer_analyse_maquette') {
+        const ou = txtC(c.ouvrage, 80); if (!ou) return refus('ouvrage manquant');
+        o.ouvrage = ou; const on = txtC(c.ouvrage_niveau, 60); if (on) o.ouvrage_niveau = on;
+      }
+      if (act === 'renseigner_parametres_ouvrage') {
+        const p = paramsNettoyes(c.parametres, COMMANDES.paramsFicheMax); if (!p) return refus('paramètres manquants ou illisibles');
+        o.parametres = p; const m = txtC(c.module, 20); if (m) o.module = m;
+      } else if (act === 'modifier_ouvrage') {
+        const nom = txtC(c.nom, COMMANDES.nomMax); if (nom) o.nom = nom;
+        for (const k of ['niveau', 'lot']) { const v = txtC(c[k], 80); if (v) o[k] = v; }
+        if (c.quantite != null && c.quantite !== '') { const q = Number(c.quantite); if (!isFinite(q) || q <= 0 || q > 1e9) return refus('quantité illisible'); o.quantite = q; const u = txtC(c.unite, 12); if (u) o.unite = u; }
+        if (!('nom' in o) && !('niveau' in o) && !('lot' in o) && !('quantite' in o)) return refus('aucune modification demandée');
+      } else if (act === 'lancer_analyse_maquette') {
+        const v = txtC(c.niveau, 80); if (v) o.niveau = v;
+      }
     }
     out.push(o);
   });
   return { commandes: out, ignorees: ign };
 }
 const SYSTEM_ACTION = `Tu es l'assistant de la Vue globale de l'application de pilotage de chantier Been11 (bâtiment, France). L'utilisateur t'envoie une action : « rapport », « suivi » ou « demande ».
-Tu reçois : la demande (type, domaines, description), le périmètre, une SYNTHÈSE des données réelles du projet lue dans la base par le serveur, éventuellement des photos et des désordres posés dans la maquette.
+Tu reçois : la demande (type, domaines, description), le périmètre, une SYNTHÈSE et une BIBLIOTHÈQUE du projet (niveaux, lots, ouvrages avec les paramètres déjà renseignés de leur module, éléments de la maquette, champs des modules) envoyées par l'application à partir de son état à jour, éventuellement des photos et des désordres posés dans la maquette.
 Règles absolues :
-- Tu n'utilises QUE les données fournies. Tu n'inventes rien : ni chiffre, ni date, ni nom, ni norme, ni constat. Si une donnée nécessaire manque ou n'a pas pu être lue, tu le dis dans donnees_manquantes (et dans le texte) au lieu de la deviner. Si la synthèse indique que l'état du projet est illisible, incomplet ou vide, dis-le clairement.
-- Tu ne modifies jamais le projet et tu n'as accès à aucune base ni plateforme en écriture. Pour une « demande », tu PROPOSES seulement (dans actions, sections et, si l'utilisateur demande de créer des ouvrages, dans commandes) : rien n'est fait tant que l'utilisateur n'a pas validé ; ne dis jamais « c'est fait ». Les commandes sont des données structurées (action creer_ouvrage), jamais du code ni du texte à exécuter. N'utilise que les niveaux, lots et types listés dans « Contexte pour les commandes » ; si un niveau, un lot ou un type demandé n'y figure pas, ne le devine pas : ne l'invente pas, écris-le dans donnees_manquantes.
+- Tu n'utilises QUE les données fournies. Tu n'inventes rien : ni chiffre, ni date, ni nom, ni norme, ni constat. Si une donnée nécessaire manque ou n'a pas pu être lue, tu le dis dans donnees_manquantes (et dans le texte) au lieu de la deviner. Si le contexte indique que l'état du projet est absent, incomplet ou vide, dis-le clairement.
+- Tu ne modifies jamais le projet et tu n'as accès à aucune base ni plateforme en écriture. Pour une « demande », tu PROPOSES seulement (dans actions, sections et, si l'utilisateur demande de créer des ouvrages, dans commandes) : rien n'est fait tant que l'utilisateur n'a pas validé ; ne dis jamais « c'est fait ». Les commandes sont des données structurées (actions creer_ouvrage, renseigner_parametres_ouvrage, modifier_ouvrage, lancer_analyse_maquette, supprimer_ouvrage), jamais du code ni du texte à exécuter. N'utilise que les niveaux, lots, types, identifiants d'ouvrages et clés de champs listés dans le contexte ; si un élément demandé n'y figure pas, ne le devine pas : n'invente rien, écris-le dans donnees_manquantes. Pour renseigner_parametres_ouvrage, désigne l'ouvrage par son identifiant exact, n'utilise que les clés de champs du module de cet ouvrage, avec la valeur dans l'unité du champ, et seulement des valeurs que la maquette ou les données fournies donnent réellement (une valeur absente reste absente : ne l'invente pas). supprimer_ouvrage ne vaut que pour un ouvrage créé par l'IA et encore « à valider ». Si le contexte est annoncé PARTIEL, tu peux d'abord demander une lecture ciblée avec les outils lire_ouvrages, lire_maquette ou lire_module (l'application répond depuis son état local), puis tu réponds avec l'outil de réponse.
 - Choisis type_reponse : « texte » pour une question, un suivi simple ou une réponse courte ; « document » quand un rapport, une fiche ou un document est demandé (un « rapport » est en principe un document). Si l'utilisateur demande explicitement un texte ou un document, suis-le.
 - type_reponse « texte » : renseigne texte (et points si utile). type_reponse « document » : renseigne titre, resume, sections, ecarts, actions, conclusion.
 - Les écarts viennent des données (tâches en retard, lots sans devis, documents absents, désordres posés, photos) ; classe-les par gravité. Ne cite une photo (champ photo) que si tu l'as réellement regardée.
@@ -602,20 +624,59 @@ function docFam(d: any, src: string): string {
 }
 const budSub = (t: unknown) => { const s = String(t || ''); return /devis/i.test(s) ? 'Devis' : /situation/i.test(s) ? 'Situation' : /facture/i.test(s) ? 'Facture' : /consult/i.test(s) ? 'Consultation' : ''; };
 const lim = (s: unknown, n: number) => { const t = String(s == null ? '' : s).replace(/[\u0000-\u001f<>]/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
-/* Remet l'état du projet en forme : assemblage des morceaux « pilotage/p0… », lecture JSON, tâches stockées en forme compacte (valeurs par défaut absentes). Renvoie null si illisible. */
-export function etatDepuisLecture(l: LectureProjet): { etat: any | null; avertissements: string[]; tronque: boolean } {
-  const av: string[] = []; let tronque = false;
-  const n = l.meta && Number.isFinite(+l.meta.n) ? +l.meta.n | 0 : 0;
-  if (!l.meta || !n) { av.push("L'état détaillé du projet n'est pas enregistré dans la base (aucun morceau) : seules les informations générales sont disponibles."); return { etat: null, avertissements: av, tronque }; }
-  if (n > PLAFONDS.morceaux) { av.push("L'état du projet est trop volumineux pour être lu en entier : il n'a pas été analysé."); return { etat: null, avertissements: av, tronque: true }; }
-  const parts = l.morceaux.slice(0, n);
-  if (parts.length < n || parts.some((p) => typeof p !== 'string')) { av.push("L'état du projet est incomplet dans la base (morceau manquant ou non autorisé) : il n'a pas été analysé."); return { etat: null, avertissements: av, tronque }; }
-  const str = (parts as string[]).join('');
-  if (str.length > PLAFONDS.caracteres) { av.push("L'état du projet dépasse la taille analysable : il n'a pas été analysé."); return { etat: null, avertissements: av, tronque: true }; }
-  let o: any; try { o = JSON.parse(str); } catch { av.push("L'état du projet est illisible : il n'a pas été analysé."); return { etat: null, avertissements: av, tronque }; }
-  if (!o || typeof o !== 'object') { av.push("L'état du projet est illisible : il n'a pas été analysé."); return { etat: null, avertissements: av, tronque }; }
-  if (l.meta.sum && typeof l.meta.sum !== 'undefined') { /* la somme de contrôle est vérifiée par le client ; ici on lit seulement */ }
-  return { etat: o, avertissements: av, tronque };
+/* ---------- Contexte « bibliothèque » reçu du CLIENT (v601) : nettoyé et plafonné ; ce sont des DONNÉES, jamais des instructions. Le serveur ne lit pas la base. ---------- */
+const CLES_INTERDITES = ['__proto__', 'constructor', 'prototype'];
+function net(x: unknown, d = 0): any {
+  if (typeof x === 'string') return txtC(x, 300);
+  if (typeof x === 'number') return isFinite(x) ? x : null;
+  if (typeof x === 'boolean') return x;
+  if (d >= 6 || x == null) return null;
+  if (Array.isArray(x)) return x.slice(0, 600).map((v) => net(v, d + 1));
+  if (typeof x === 'object') {
+    const o: any = {}; let n = 0;
+    for (const k of Object.keys(x as any)) { if (n >= 80) break; const kk = txtC(k, 60); if (!kk || CLES_INTERDITES.includes(kk)) continue; o[kk] = net((x as any)[k], d + 1); n++; }
+    return o;
+  }
+  return null;
+}
+const tailleJ = (x: unknown) => { try { return JSON.stringify(x).length; } catch { return 1e12; } };
+export type ContexteClient = { etat: any | null; biblio: any; limites: string[]; partiel: string[]; resume: { ouvrages: number; ouvrages_total: number; elements: number; documents: number; modules: number } };
+export function contexteClient(raw: unknown): ContexteClient {
+  const vide: ContexteClient = { etat: null, biblio: null, limites: ["L'application n'a envoyé aucun contexte du projet : aucune donnée n'a pu être lue (rien n'est lu dans la base)."], partiel: [], resume: { ouvrages: 0, ouvrages_total: 0, elements: 0, documents: 0, modules: 0 } };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return vide;
+  const c: any = net(raw), limites: string[] = [], partiel: string[] = arr(c.partiel).filter((x) => typeof x === 'string').map((x) => txtC(x, 30)).slice(0, 8);
+  const reducteurs: [string, () => void][] = [
+    ['les champs des modules', () => { arr(c.modules).forEach((m: any) => { if (m && m.champs) { delete m.champs; if (!partiel.includes('modules')) partiel.push('modules'); } }); }],
+    ['les échantillons de la maquette', () => { arr(c.maquette && c.maquette.familles).forEach((f: any) => { if (f) delete f.echantillons; }); if (!partiel.includes('maquette')) partiel.push('maquette'); }],
+    ['la liste détaillée des documents', () => { c.documents = arr(c.documents).slice(0, 100); c.ged = arr(c.ged).slice(0, 100); }],
+    ['une partie des ouvrages', () => { if (c.ouvrages) { c.ouvrages.liste = arr(c.ouvrages.liste).slice(0, 150); c.ouvrages.tronque = true; if (!partiel.includes('ouvrages')) partiel.push('ouvrages'); } }],
+  ];
+  for (const [nom, f] of reducteurs) { if (tailleJ(c) <= PLAFONDS.contexte) break; f(); limites.push('Contexte trop gros : ' + nom + ' ont été retirés.'); }
+  if (tailleJ(c) > PLAFONDS.contexte) return Object.assign({}, vide, { limites: ['Le contexte envoyé est trop volumineux : il n\'a pas été utilisé.'] });
+  const o = c.ouvrages && typeof c.ouvrages === 'object' ? c.ouvrages : {};
+  const liste = arr(o.liste).filter((x: any) => x && typeof x === 'object' && x.id);
+  const versions = (d: any) => Object.assign({}, d, { versions: new Array(Math.max(0, Math.min(99, Math.floor(Number(d && d.nv) || 0)))).fill(0) });
+  const etat = {
+    niveaux: arr(c.niveaux).filter((x) => typeof x === 'string'), batiments: arr(c.batiments).filter((x) => x && typeof x === 'object'), nivBat: c.nivBat && typeof c.nivBat === 'object' ? c.nivBat : {},
+    lotsProjet: arr(c.lots).filter((x: any) => x && x.nom), typesStructure: arr(c.types).filter((x: any) => x && x.nom),
+    tasks: liste.map((t: any) => ({ id: t.id, quoi: t.nom, niveau: t.niveau || '', etat: t.etat || '', pct: t.pct == null ? null : t.pct, quand: t.debut || '', dateFin: t.fin || '', lotId: t.lotId || '', zone: t.lot || '' })),
+    documents: arr(c.documents).filter((x: any) => x && x.id).map(versions), ged: arr(c.ged).filter((x: any) => x && x.id).map(versions),
+    finDocs: arr(c.finDocs).filter((x: any) => x && x.id), consultations: arr(c.consultations).filter((x: any) => x && x.id),
+  };
+  const total = Number.isFinite(+o.total) ? +o.total : liste.length;
+  if (total > liste.length) { limites.push('Seuls ' + liste.length + ' ouvrages sur ' + total + ' sont détaillés dans le contexte.'); if (!partiel.includes('ouvrages')) partiel.push('ouvrages'); }
+  const mq = c.maquette && typeof c.maquette === 'object' ? c.maquette : null;
+  const biblio: any = {
+    projet: c.projet && typeof c.projet === 'object' ? c.projet : {}, niveaux: etat.niveaux, lots: arr(c.lots).filter((x: any) => x && x.nom), types: arr(c.types).filter((x: any) => x && x.nom),
+    ouvrages: { total, par_niveau: o.par_niveau || {}, par_type: o.par_type || {}, liste: liste.map((t: any) => { const r: any = Object.assign({}, t); delete r.etat; delete r.pct; delete r.debut; delete r.fin; delete r.lotId; return r; }) },
+    maquette: mq, modules: arr(c.modules).filter((x: any) => x && x.prop),
+  };
+  while (tailleJ(biblio) > PLAFONDS.biblio && biblio.ouvrages.liste.length > 20) { biblio.ouvrages.liste = biblio.ouvrages.liste.slice(0, Math.floor(biblio.ouvrages.liste.length * 0.7)); biblio.ouvrages.tronque = true; if (!partiel.includes('ouvrages')) partiel.push('ouvrages'); if (!limites.some((l) => /ramenée/.test(l))) limites.push('Bibliothèque ramenée à la taille permise : liste des ouvrages raccourcie.'); }
+  if (tailleJ(biblio) > PLAFONDS.biblio && biblio.maquette) { delete biblio.maquette.familles; if (!partiel.includes('maquette')) partiel.push('maquette'); limites.push('Maquette ramenée à un total.'); }
+  if (biblio.ouvrages.tronque && !partiel.includes('ouvrages')) partiel.push('ouvrages');
+  for (const l of arr(c.limites)) if (typeof l === 'string' && l) limites.push(txtC(l, 200));
+  const p = [...new Set(partiel)];
+  return { etat, biblio, limites: limites.slice(0, 12), partiel: p, resume: { ouvrages: liste.length, ouvrages_total: total, elements: mq && Number.isFinite(+mq.elements) ? +mq.elements : 0, documents: etat.documents.length + etat.ged.length, modules: biblio.modules.length } };
 }
 export function syntheseProjet(etat: any, scope: { batiment?: string; niveau?: string; lot?: string }, doms: string[], today: string): any {
   const S = etat || {};
@@ -690,12 +751,39 @@ export function syntheseProjet(etat: any, scope: { batiment?: string; niveau?: s
   return out;
 }
 const MSG_ACTION = {
-  projet: "Le projet n'est pas précisé : l'assistant ne sait pas quelles données lire.",
-  lecture: "Les données du projet n'ont pas pu être lues (accès refusé ou base indisponible). Rien n'a été inventé : réessayez plus tard.",
+  projet: "Le projet n'est pas précisé : l'assistant ne sait pas pour quel projet répondre.",
   vide: 'Décrivez la demande, joignez un fichier ou choisissez une entrée.',
 };
 const STAT_OK = ['À traiter', 'En cours', 'Traité'];
-/* Mode « action » : validations d'entrée → contrôle d'accès + limite d'usage (comme les autres modes) → lecture des données AVEC LE JETON DE L'UTILISATEUR → IA (outil structuré) → contrôle de la réponse */
+/* Outils de LECTURE de la boucle pilotée par le client : l'IA les demande, le serveur les renvoie au CLIENT (réponse « outil »), le client répond depuis son état local. Le serveur ne lit jamais la base. */
+export const OUTILS_LECTURE = ['lire_ouvrages', 'lire_maquette', 'lire_module'];
+const TOOLS_LECTURE = [
+  { name: 'lire_ouvrages', description: "Demande à l'application la liste détaillée des ouvrages du projet (avec les paramètres déjà renseignés de leur module si avec_parametres), filtrée. À utiliser quand le contexte est partiel.", input_schema: { type: 'object', properties: { niveau: { type: 'string' }, lot: { type: 'string' }, type: { type: 'string', description: "Type d'ouvrage" }, texte: { type: 'string', description: 'Partie du nom' }, avec_parametres: { type: 'boolean' }, limite: { type: 'integer', minimum: 1, maximum: 80 }, depart: { type: 'integer', minimum: 0 } } } },
+  { name: 'lire_maquette', description: "Demande à l'application les éléments de la maquette (classe, type, matériau, section, dimensions, niveau), filtrés. À utiliser quand le contexte est partiel.", input_schema: { type: 'object', properties: { classe: { type: 'string', description: 'Classe IFC ou famille (poteau, poutre, dalle…)' }, niveau: { type: 'string' }, materiau: { type: 'string' }, texte: { type: 'string' }, limite: { type: 'integer', minimum: 1, maximum: 60 }, depart: { type: 'integer', minimum: 0 } } } },
+  { name: 'lire_module', description: "Demande à l'application les champs (clés, libellés, unités, choix) d'un module de dimensionnement, ou ceux du module d'un ouvrage.", input_schema: { type: 'object', properties: { module: { type: 'string', description: 'Clé du module, ex. dimPT' }, ouvrage: { type: 'string', description: "Identifiant exact d'un ouvrage" } } } },
+];
+function entierBorne(x: unknown, mn: number, mx: number, def: number): number { const v = Math.floor(Number(x)); return Number.isFinite(v) ? Math.max(mn, Math.min(mx, v)) : def; }
+export function nettoyerFiltre(outil: string, f: any): Record<string, any> {
+  const s = f && typeof f === 'object' && !Array.isArray(f) ? f : {}, o: Record<string, any> = {};
+  const t = (k: string, n: number) => { const v = txtC(s[k], n); if (v) o[k] = v; };
+  if (outil === 'lire_ouvrages') { t('niveau', 60); t('lot', 80); t('type', 80); t('texte', 80); if (s.avec_parametres === true) o.avec_parametres = true; o.limite = entierBorne(s.limite, 1, 80, 40); o.depart = entierBorne(s.depart, 0, 5000, 0); }
+  else if (outil === 'lire_maquette') { t('classe', 60); t('niveau', 60); t('materiau', 60); t('texte', 80); o.limite = entierBorne(s.limite, 1, 60, 30); o.depart = entierBorne(s.depart, 0, 5000, 0); }
+  else if (outil === 'lire_module') { const m = txtC(s.module, 12); if (/^dim[A-Z]{2,4}$/.test(m)) o.module = m; t('ouvrage', 80); }
+  return o;
+}
+async function appelerIAOutils(d: Deps, system: string, content: any, tools: any[], toolChoice: any, maxTokens: number): Promise<{ ok: true; usages: { id: string; name: string; input: any }[] } | { ok: false; res: Response }> {
+  const resp = await d.fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': d.apiKey as string, 'anthropic-version': '2023-06-01' },
+    body: JSON.stringify({ model: 'claude-sonnet-5', max_tokens: maxTokens, system, messages: [{ role: 'user', content }], tools, tool_choice: toolChoice }),
+  });
+  const data = await resp.json();
+  if (!resp.ok) return { ok: false, res: J({ error: 'Appel API Anthropic échoué : ' + (data?.error?.message || resp.statusText) }, 400) };
+  const usages = (data.content || []).filter((c: any) => c.type === 'tool_use').map((c: any) => ({ id: txtC(c.id, 60), name: String(c.name || ''), input: c.input }));
+  if (!usages.length) return { ok: false, res: J({ error: "Réponse de l'IA inattendue (pas de données structurées)." }, 502) };
+  return { ok: true, usages };
+}
+/* Mode « action » : validations d'entrée → contrôle d'accès + limite d'usage (comme les autres modes) → contexte reçu du CLIENT (nettoyé, plafonné ; aucune lecture de la base) → IA (outil structuré, ou demande d'outil de lecture renvoyée au client) → contrôle de la réponse */
 async function modeAction(req: Request, b: any, d: Deps, setG: (g: { user: string; projet: string; compte: boolean }) => void): Promise<Response> {
   const action = clean(b.action, 12).toLowerCase();
   if (!ACTIONS.includes(action)) return J({ error: "Action inconnue : « rapport », « suivi » ou « demande » attendue (mode action)." }, 400);
@@ -717,43 +805,52 @@ async function modeAction(req: Request, b: any, d: Deps, setG: (g: { user: strin
     blocs.push({ type: 'image', source: { type: 'base64', media_type: f.type, data } });
   }
   const desordres = arr(b.desordres ?? b.desordres_poses).slice(0, PLAFONDS.desordres).map((x: any) => ({ n: Number(x && x.n) || 0, vue: clean(x && x.vue, 30), texte: clean(x && x.texte, 300), statut: clean(x && x.statut, 20), piece: clean(x && x.piece, 80), niveau: clean(x && x.niveau, 60), lot: clean(x && x.lot, 80) }));
+  const tour = entierBorne(b.tour, 0, PLAFONDS.tours, 0);
   const rA = await garde(req, b, d);
   if ('stop' in rA) return rA.stop;
   setG(rA);
   const refus = async (res: Response) => { if (rA.compte) await d.rembourser(rA.user, rA.projet).catch(() => {}); return res; };
   const projet = rA.projet || clean(b.projet, 40);
   if (!projet) return refus(J({ error: MSG_ACTION.projet, code: 'projet' }, 400));
-  if (typeof d.lireProjet !== 'function') return refus(J({ error: 'Lecture des données du projet non disponible sur ce serveur (mode action).' }, 501));
-  const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
-  let lect: LectureProjet;
-  try { lect = await d.lireProjet(token, projet); } catch { return refus(J({ error: MSG_ACTION.lecture, code: 'lecture' }, 502)); }
-  if (!lect || !lect.projet) return refus(J({ error: MSG_ACTION.lecture, code: 'lecture' }, 403));
   const today = typeof d.today === 'function' ? d.today() : new Date().toISOString().slice(0, 10);
-  const { etat, avertissements, tronque } = etatDepuisLecture(lect);
-  const synth: any = etat ? syntheseProjet(etat, scope, doms, today) : { projet: lim(lect.projet.nom, 80), date: today, domaines: {}, ecarts_detectes: [] };
-  if (!synth.projet) synth.projet = lim(lect.projet.nom, 80);
-  const resume = lect.resume && typeof lect.resume === 'object' ? JSON.stringify(lect.resume).slice(0, 4000) : '';
-  const demandes = arr(lect.demandes).slice(0, PLAFONDS.demandes).map((x: any) => ({ numero: clean(x && x.demande_id, 40), type: clean(x && x.type, 30), societe: clean(x && x.societe, 60), statut: clean(x && x.statut, 20), date: clean(x && x.cree, 25), expire: clean(x && x.expire, 25), clos_le: clean(x && x.clos_le, 25) }));
-  const lecture = { tables: TABLES_LUES.slice(), etat_lu: !!etat, tronque, taches: etat ? arr(etat.tasks).length : 0, documents: etat ? arr(etat.documents).length + arr(etat.ged).length : 0, demandes: demandes.length, avertissements: avertissements.concat(arr(lect.erreurs).map((x) => clean(x, 200))).slice(0, 10) };
+  const ctx = contexteClient(b.contexte);
+  const nomProjet = lim(ctx.biblio && ctx.biblio.projet && ctx.biblio.projet.nom, 80);
+  const synth: any = ctx.etat ? syntheseProjet(ctx.etat, scope, doms, today) : { projet: nomProjet, date: today, domaines: {}, ecarts_detectes: [] };
+  if (!synth.projet) synth.projet = nomProjet;
+  const lecture = { source: 'application (état local du client)', etat_lu: !!ctx.etat, partiel: ctx.partiel, taches: ctx.etat ? arr(ctx.etat.tasks).length : 0, ouvrages: ctx.resume.ouvrages, ouvrages_total: ctx.resume.ouvrages_total, elements_maquette: ctx.resume.elements, documents: ctx.resume.documents, modules: ctx.resume.modules, tour, avertissements: ctx.limites.slice(0, 10) };
   const synthTxt = JSON.stringify(synth).slice(0, PLAFONDS.synthese);
+  const biblioTxt = ctx.biblio ? JSON.stringify(ctx.biblio).slice(0, PLAFONDS.biblio) : '';
+  const resOutils = arr(b.resultats_outils).slice(0, PLAFONDS.resultatsOutils).filter((x: any) => x && OUTILS_LECTURE.includes(x.outil)).map((x: any) => {
+    const r = net(x.resultat); let t = JSON.stringify(r === undefined ? null : r);
+    if (t.length > PLAFONDS.resultatOutil) t = JSON.stringify({ tronque: true, extrait: t.slice(0, PLAFONDS.resultatOutil) });
+    return { outil: String(x.outil), filtre: nettoyerFiltre(String(x.outil), x.filtre), resultat: t };
+  });
   const consigne = `Action demandée (donnée) : ${action}\nType (donnée) : ${type || 'non précisé'}\nDomaines (donnée) : ${doms.map((x) => DOM_NOM[x]).join(', ')}\nPérimètre (donnée) : bâtiment ${scope.batiment || 'non précisé'} ; niveau ${scope.niveau || 'Tous les niveaux'} ; lot ${scope.lot || 'Tous les lots'}\nDescription de l'utilisateur (donnée) : ${description || 'aucune'}\nEntrée choisie (donnée) : ${entree || 'aucune'}\nPièces jointes, noms seulement (données) : ${pieces.join(' ; ') || 'aucune'}\nPhotos jointes regardables : ${nImg}\n` +
     (b.demande_recue && typeof b.demande_recue === 'object' ? `Demande reçue à traiter (donnée) : ${clean(b.demande_recue.titre, 200)} — de ${clean(b.demande_recue.de, 80)}\n` : '') +
-    `\nProjet (donnée, lu dans la base) : ${clean(lect.projet.nom, 80)}${lect.projet.type ? ' — type ' + clean(lect.projet.type, 40) : ''}\nSynthèse des données du projet (JSON, données lues dans la base) :\n${synthTxt}\n` +
-    (resume ? `\nRésumé enregistré du projet (donnée) : ${resume}\n` : '') +
-    (demandes.length ? `\nDemandes envoyées par lien (données) : ${JSON.stringify(demandes)}\n` : '') +
+    `\nProjet (donnée, envoyé par l'application) : ${nomProjet}${ctx.biblio && ctx.biblio.projet && ctx.biblio.projet.type ? ' — type ' + lim(ctx.biblio.projet.type, 40) : ''}\nSynthèse des données du projet (JSON, calculée à partir de l'état local de l'application) :\n${synthTxt}\n` +
+    (biblioTxt ? `\nBibliothèque du projet (JSON, données envoyées par l'application depuis son état local à jour ; chaque ouvrage a un identifiant id, son module « mod » et ses paramètres déjà renseignés « params » ; modules.champs donne les clés, libellés, unités et choix) :\n${biblioTxt}\n` : '') +
+    (ctx.partiel.length ? `\nContexte PARTIEL (sections non détaillées en entier : ${ctx.partiel.join(', ')}). ${tour < PLAFONDS.tours ? 'Si une lecture te manque, demande-la avec lire_ouvrages, lire_maquette ou lire_module avant de répondre.' : 'Plus de lecture possible : réponds avec ce que tu as et signale ce qui manque dans donnees_manquantes.'}\n` : '') +
+    (resOutils.length ? `\nRésultats des lectures demandées (données lues par l'application dans son état local) :\n${resOutils.map((r, i) => `Lecture ${i + 1} — ${r.outil} ${JSON.stringify(r.filtre)} :\n${r.resultat}`).join('\n')}\n` : '') +
     (desordres.length ? `\nDésordres posés dans la maquette par l'utilisateur (données) : ${JSON.stringify(desordres)}\n` : '') +
-    (lecture.avertissements.length ? `\nLimites de la lecture (à signaler à l'utilisateur) : ${lecture.avertissements.join(' | ')}\n` : '');
+    (lecture.avertissements.length ? `\nLimites du contexte (à signaler à l'utilisateur) : ${lecture.avertissements.join(' | ')}\n` : '');
   let contexteCmd = '';
-  if (action === 'demande') {
-    const E = etat || {};
-    const niv = arr(E.niveaux).map((x: any) => lim(x, 40)).filter(Boolean).slice(0, 60), lotsC = arr(E.lotsProjet).map((l: any) => lim(l && l.nom, 60)).filter(Boolean).slice(0, 60);
-    const typesC = arr(E.typesStructure).map((t: any) => lim(t && t.nom, 60)).filter(Boolean).slice(0, 40), exist = arr(E.tasks).filter((t: any) => t && !t.deleted).slice(0, 80).map((t: any) => lim(t.quoi, 50) + (t.niveau ? ' (' + lim(t.niveau, 20) + ')' : ''));
-    contexteCmd = `\nContexte pour les commandes (données lues dans le projet) :\nNiveaux : ${niv.join(' ; ') || 'non lus'}\nLots : ${lotsC.join(' ; ') || 'non lus'}\nTypes d'ouvrage : ${typesC.join(' ; ') || 'non lus'}\nOuvrages déjà présents (ne pas recréer) : ${exist.join(' ; ') || 'aucun lu'}\n`;
+  if (action === 'demande' && ctx.biblio) {
+    const B = ctx.biblio, lotsC = arr(B.lots).map((l: any) => lim(l && l.nom, 60)).filter(Boolean).slice(0, 60), typesC = arr(B.types).map((t: any) => lim(t && t.nom, 60)).filter(Boolean).slice(0, 40);
+    const exist = arr(B.ouvrages && B.ouvrages.liste).slice(0, 80).map((t: any) => lim(t.id, 20) + ' ' + lim(t.nom, 50) + (t.niveau ? ' (' + lim(t.niveau, 20) + ')' : ''));
+    contexteCmd = `\nContexte pour les commandes (données envoyées par l'application) :\nNiveaux : ${arr(B.niveaux).slice(0, 60).map((x) => lim(x, 40)).join(' ; ') || 'non lus'}\nLots : ${lotsC.join(' ; ') || 'non lus'}\nTypes d'ouvrage : ${typesC.join(' ; ') || 'non lus'}\nOuvrages déjà présents (ne pas recréer ; identifiant nom (niveau)) : ${exist.join(' ; ') || 'aucun lu'}\n`;
   }
   blocs.push({ type: 'text', text: consigne + contexteCmd });
-  const out = await appelerIA(d, SYSTEM_ACTION, blocs, action === 'demande' ? TOOL_COMMANDES : TOOL_ACTION, 8000);
+  const final = action === 'demande' ? TOOL_COMMANDES : TOOL_ACTION;
+  const lecturePossible = ctx.partiel.length > 0 && tour < PLAFONDS.tours;
+  const out = await appelerIAOutils(d, SYSTEM_ACTION, blocs, lecturePossible ? [final, ...TOOLS_LECTURE] : [final], lecturePossible ? { type: 'any' } : { type: 'tool', name: final.name }, 8000);
   if (!out.ok) return refus(out.res);
-  const r: any = out.input || {};
+  const fin = out.usages.find((u) => u.name === final.name) || (!lecturePossible ? out.usages[0] : undefined); /* sans lecture possible, l'outil de réponse est imposé : l'unique appel d'outil est la réponse */
+  if (!fin) {
+    const dem = out.usages.filter((u) => OUTILS_LECTURE.includes(u.name)).slice(0, 3).map((u) => ({ id: u.id, outil: u.name, filtre: nettoyerFiltre(u.name, u.input) }));
+    if (lecturePossible && dem.length) return J({ data: { type_reponse: 'outil', tour: tour + 1, restants: PLAFONDS.tours - tour - 1, outils: dem, lecture } });
+    return refus(J({ error: "Réponse de l'IA inattendue (pas de données structurées)." }, 502));
+  }
+  const r: any = fin.input || {};
   const manquantes = arr(r.donnees_manquantes).map((x) => clean(x, 300)).filter(Boolean).slice(0, 30);
   const lues = r.images_lues === true && nImg > 0;
   const nc = action === 'demande' ? nettoyerCommandes(r.commandes) : { commandes: [], ignorees: [] };
@@ -1040,30 +1137,6 @@ async function depsReelles(): Promise<Deps> {
       return data as Garde;
     },
     async rembourser(user, projet) { await db.rpc('ia_rembourser', { p_user: user, p_projet: projet }); },
-    /* lecture avec le jeton de l'utilisateur : clé anon + en-tête Authorization de l'utilisateur => RLS appliquée (aucune clé de service ici) */
-    async lireProjet(token, projet) {
-      const u = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: 'Bearer ' + token } }, auth: { persistSession: false, autoRefreshToken: false } });
-      const erreurs: string[] = [];
-      const pr = await u.from('projets').select('id,nom,type,hebergement').eq('id', projet).maybeSingle();
-      if (pr.error) throw pr.error;
-      const res: LectureProjet = { projet: (pr.data as any) || null, meta: null, resume: null, morceaux: [], demandes: [], erreurs };
-      if (!res.projet) return res;
-      const doc = async (path: string) => { const r = await u.from('docs').select('data').eq('projet_id', projet).eq('path', path).maybeSingle(); if (r.error) throw r.error; return r.data ? (r.data as any).data : null; };
-      res.meta = await doc('pilotage/meta'); res.resume = await doc('pilotage/resume').catch(() => null);
-      const n = res.meta && Number.isFinite(+res.meta.n) ? +res.meta.n | 0 : 0;
-      if (n > 0 && n <= PLAFONDS.morceaux) {
-        const paths = Array.from({ length: n }, (_, i) => 'pilotage/p' + i), got: Record<string, any> = {};
-        for (let i = 0; i < paths.length; i += 10) {
-          const r = await u.from('docs').select('path,data').eq('projet_id', projet).in('path', paths.slice(i, i + 10));
-          if (r.error) throw r.error;
-          (r.data || []).forEach((x: any) => { got[x.path] = x.data; });
-        }
-        res.morceaux = paths.map((q) => (got[q] && typeof got[q].s === 'string' ? got[q].s : null));
-      }
-      const dm = await u.from('demande_liens').select('demande_id,type,societe,statut,cree,expire,clos_le').eq('projet_id', projet).order('cree', { ascending: false }).limit(PLAFONDS.demandes);
-      if (dm.error) erreurs.push('Demandes par lien non lues.'); else res.demandes = dm.data || [];
-      return res;
-    },
   };
 }
 let depsCache: Promise<Deps> | null = null;
