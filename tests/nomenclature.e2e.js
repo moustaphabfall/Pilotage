@@ -25,7 +25,7 @@ const WIDTHS=[[360,800],[390,844],[600,900],[820,1000],[1024,800],[1180,820],[84
  const dx=(p,a,v)=>p.click('#vgDlg [data-dx="'+a+'"]'+(v!==undefined?'[data-v="'+v+'"]':''));
  const etape=p=>p.evaluate(()=>(document.querySelector('#vgDlg .vgDlgH small')||{}).textContent||'');
  const cnt=(p,e)=>p.evaluate(e=>+document.querySelector('#vgFam [data-e="'+e+'"] .vgN').textContent,e);
- const deposer=async(p,f,lot)=>{ await choisir(p,f); await dx(p,'next'); await dx(p,'ent','mai'); await dx(p,'typ','Maquette IFC'); await dx(p,'lot',lot||''); await dx(p,'ok'); };
+ const deposer=async(p,f,lot)=>{ await choisir(p,f); await dx(p,'next'); await p.click('#vgDlg [data-dx="prj"]'); await dx(p,'ent','mai'); await dx(p,'typ','Maquette IFC'); await dx(p,'lot',lot||''); await dx(p,'ok'); };
  const fin=p=>p.waitForFunction(()=>document.querySelector('#vgDlg .vgDlgOk, #vgDlg .vgDlgMsg, #vgDlg [data-dx="mq-oui"]'),null,{timeout:60000});
  const sel3=async(p,k,i)=>{ await p.locator('#vgSel3 [data-k="'+k+'"]').scrollIntoViewIfNeeded(); await p.click('#vgSel3 [data-k="'+k+'"]'); await p.waitForSelector('.vgPop button[data-i="'+i+'"]'); await p.evaluate(i=>document.querySelector('.vgPop button[data-i="'+i+'"]').click(),i); await p.waitForTimeout(500); };
  const cadre=p=>p.evaluate(()=>{ const r=document.querySelector('#vgBody').getBoundingClientRect(); const m=document.querySelector('#vgMq'); const q=m&&m.getBoundingClientRect(); return [Math.round(r.left),Math.round(r.top+scrollY),Math.round(r.width),Math.round(r.height)].concat(q?[Math.round(q.width),Math.round(q.height)]:[]).join(','); });

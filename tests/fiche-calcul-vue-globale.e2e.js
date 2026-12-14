@@ -23,7 +23,7 @@ const WIDTHS=[[1180,820],[1024,800],[820,1000],[600,900],[390,844],[360,800],[84
  async function deposer(p){
   await p.evaluate(()=>{ state.batiments=[]; state.niveaux=state.niveaux||[]; showPage('vueglobale'); }); await p.waitForTimeout(400);
   const [fc]=await Promise.all([p.waitForEvent('filechooser',{timeout:5000}),p.click('#vgDep')]); await fc.setFiles({name:'analyse_structure.ifc',mimeType:'application/octet-stream',buffer:fs.readFileSync(path.join(JEU,'analyse_structure.ifc'))});
-  await p.waitForSelector('#vgDlg .vgDlgC',{timeout:8000}); await dx(p,'next'); await dx(p,'ent','mai'); await dx(p,'typ','Maquette IFC'); await dx(p,'lot',''); await dx(p,'ok'); await fin(p); await dx(p,'close');
+  await p.waitForSelector('#vgDlg .vgDlgC',{timeout:8000}); await dx(p,'next'); await p.click('#vgDlg [data-dx="prj"]'); await dx(p,'ent','mai'); await dx(p,'typ','Maquette IFC'); await dx(p,'lot',''); await dx(p,'ok'); await fin(p); await dx(p,'close');
  }
  const prep=p=>p.evaluate(()=>{
   const TS=L_typesStructure(), poutre=TS.find(x=>x.nom==='Poutres & éléments horizontaux'), poteau=TS.find(x=>x.nom==='Poteaux & structures verticales');

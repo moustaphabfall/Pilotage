@@ -45,11 +45,12 @@ const CMDS=[
   await p.goto(URL_); await p.waitForTimeout(1800); await p.evaluate(SEED);
   await p.evaluate(()=>showPage('vueglobale')); await p.waitForTimeout(400); await p.evaluate(()=>{ window.__vgIaDelai=0; });
   await p.click('#vgActBtn'); await p.waitForTimeout(300); await p.evaluate(()=>{ const x=document.querySelector('.vgPopX'); if(x) x.click(); }); await p.waitForTimeout(300);
+  if(!opt.sansSel){ await p.click('#vgFam .vgEnt[data-e="mai"]'); await p.waitForTimeout(600); } /* v610 : éléments traités choisis dans l'Entrée (départ vide) */
   return {p,errs,reqs,autres};
  }
  const sansDefil=p=>p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1&&document.body.scrollWidth<=window.innerWidth+1);
  const bornes=p=>p.evaluate(()=>{ const bad=[]; document.querySelectorAll('#vgRoot button,#vgRoot select,#vgRoot textarea,#vgRoot input[type=checkbox]').forEach(e=>{ if(e.hidden||e.closest('[hidden]')) return; let t=e; if(e.type==='checkbox'&&e.closest('label')) t=e.closest('label'); const r=t.getBoundingClientRect(); if(!r.width||!r.height) return; if(r.height<43.5||r.width<43.5) bad.push((e.id||e.textContent||e.className).toString().slice(0,30)+' '+Math.round(r.width)+'x'+Math.round(r.height)); }); return bad; });
- const faireDemande=async(p,txt,sans)=>{ if(await p.evaluate(()=>document.querySelector('#vgActLbl').textContent!=='Faire une demande')){ await p.click('#vgActBtn'); await p.click('.vgPop button:has-text("Faire une demande")'); } await p.selectOption('#vgTyp','Ajouter un ouvrage'); await p.fill('#vgDesc',txt); await p.keyboard.press('Enter'); await p.waitForSelector('#vgView .vgCmd, #vgView .vgPaper',{timeout:(sans?1500:8000)}).catch(e=>{ if(!sans) throw e; }); };
+ const faireDemande=async(p,txt,sans)=>{ if(await p.evaluate(()=>document.querySelector('#vgActLbl').textContent!=='Faire une demande')){ await p.click('#vgActBtn'); await p.click('.vgPop button:has-text("Faire une demande")'); } await p.selectOption('#vgTyp','Ajouter un ouvrage'); await p.click('#vgFam .vgEnt[data-e="mai"]'); await p.fill('#vgDesc',txt); await p.keyboard.press('Enter'); await p.waitForSelector('#vgView .vgCmd, #vgView .vgPaper',{timeout:(sans?1500:8000)}).catch(e=>{ if(!sans) throw e; }); };
  const snap=p=>p.evaluate(()=>JSON.stringify(state.tasks));
  const TXT='renseigne les paramètres des poteaux du niveau L2 à partir de la maquette';
 
@@ -134,7 +135,7 @@ const CMDS=[
 
  /* 5. largeurs : pas de défilement horizontal, cibles ≥ 44 px, cadres immobiles */
  for(const th of ['','sombre']) for(const [w,h] of WIDTHS){
-  const r=await neuf(w,h), q=r.p; if(th) await q.evaluate(()=>document.documentElement.setAttribute('data-theme','dark'));
+  const r=await neuf(w,h,{sansSel:true}), q=r.p; if(th) await q.evaluate(()=>document.documentElement.setAttribute('data-theme','dark'));
   const geo=()=>q.evaluate(()=>[...document.querySelectorAll('#vgRoot .vgPane')].map(e=>{ const x=e.getBoundingClientRect(); return [Math.round(x.left),Math.round(x.top+window.pageYOffset),Math.round(x.width),Math.round(x.height)].join(','); }).join('|'));
   const p0=await geo(); await faireDemande(q,TXT); const lab=w+'×'+h+(th?' sombre':'');
   ok(await sansDefil(q),lab+' : pas de défilement horizontal'); await q.click('#vgView [data-cmdall="1"]'); ok(await sansDefil(q),lab+' : déplié, pas de défilement horizontal');

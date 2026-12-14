@@ -57,13 +57,13 @@ const SEED=()=>{
   ok(e0.sec>=1&&e0.tec>=1,E+' : documents existants dans l’Entrée ('+JSON.stringify(e0)+')');
   ok(await nb(p,'sec')===0&&await nb(p,'tec')===0,E+' : la Sortie n’affiche aucun document du dossier projet');
   /* --- action → Valider → Exporter dans… → rubrique --- */
-  await p.click('#vgActBtn'); await p.click('.vgPop button[data-i="1"]'); await p.fill('#vgDesc','Combien de tâches ?'); await p.keyboard.press('Enter');
+  await p.click('#vgActBtn'); await p.click('.vgPop button[data-i="1"]'); await p.click('#vgFam .vgEnt[data-e="pla"]'); await p.fill('#vgDesc','Combien de tâches ?'); await p.keyboard.press('Enter');
   await p.waitForSelector('#vgView .vgRp, #vgView .vgPaper',{timeout:8000}); await p.waitForTimeout(150);
   ok(await p.evaluate(()=>!document.querySelector('#vgActResB').hidden&&!document.querySelector('#vgValid').hidden&&/Il y a 3 tâches/.test(document.querySelector('#vgView').textContent)),E+' : la réponse de l’IA s’affiche dans Actions');
   ok(await p.evaluate(()=>document.querySelector('#vgExpBox').hidden),E+' : pas d’export avant Valider');
   await p.click('#vgValid'); await p.waitForTimeout(150);
-  ok(await p.evaluate(()=>!document.querySelector('#vgExpBox').hidden&&!!document.querySelector('#vgExpFmt')&&!!document.querySelector('#vgExpRub')),E+' : après Valider, « Exporter dans… » et « Ranger dans la rubrique »');
-  ok(await p.evaluate(()=>[...document.querySelectorAll('#vgExpFmt option')].map(o=>o.value+(o.disabled?'!':'')).join()==='PDF,Word,Excel,Maquette!,ar!'&&[...document.querySelectorAll('#vgExpRub option')].map(o=>o.value).join()==='org,mai,sec,pla,tec,bud'),E+' : formats et rubriques proposés');
+  ok(await p.evaluate(()=>!document.querySelector('#vgExpBox').hidden&&!!document.querySelector('#vgExpFmt')&&!!document.querySelector('#vgExpRub')),E+' : après Valider, « Exporter dans… » et « Dans quel dossier ranger ce document ? »');
+  ok(await p.evaluate(()=>[...document.querySelectorAll('#vgExpFmt option')].map(o=>o.value+(o.disabled?'!':'')).join()==='PDF,Word,Excel,ar!'&&[...document.querySelectorAll('#vgExpRub option')].map(o=>o.value).join()==='org,mai,sec,pla,tec,bud'),E+' : formats et rubriques proposés');
   await p.selectOption('#vgExpFmt','Word'); await p.selectOption('#vgExpRub','sec'); await p.click('#vgExpGo');
   await p.waitForFunction(()=>(state.ged||[]).some(g=>g.dossier==='travail'),null,{timeout:8000}); await p.waitForTimeout(200);
   ok(await nb(p,'sec')===1,E+' : le document est dans la rubrique Sécurité de la Sortie');

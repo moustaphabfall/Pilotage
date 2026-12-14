@@ -24,7 +24,7 @@ const WIDTHS=[[360,800],[390,844],[600,900],[820,1000],[1024,800],[1180,820],[84
  const dx=(p,a,v)=>p.click('#vgDlg [data-dx="'+a+'"]'+(v!==undefined?'[data-v="'+v+'"]':''));
  const etape=p=>p.evaluate(()=>(document.querySelector('#vgDlg .vgDlgH small')||{}).textContent||'');
  const cnt=(p,e)=>p.evaluate(e=>+document.querySelector('#vgFam [data-e="'+e+'"] .vgN').textContent,e);
- const deposer=async(p,f,lot)=>{ await choisir(p,f); await dx(p,'next'); await dx(p,'ent','mai'); await dx(p,'typ','Maquette IFC'); await dx(p,'lot',lot||''); await dx(p,'ok'); };
+ const deposer=async(p,f,lot)=>{ await choisir(p,f); await dx(p,'next'); await p.click('#vgDlg [data-dx="prj"]'); await dx(p,'ent','mai'); await dx(p,'typ','Maquette IFC'); await dx(p,'lot',lot||''); await dx(p,'ok'); };
  const fin=p=>p.waitForFunction(()=>document.querySelector('#vgDlg .vgDlgOk, #vgDlg .vgDlgMsg, #vgDlg [data-dx="mq-oui"]'),null,{timeout:60000});
  const sel3=async(p,k,i)=>{ await p.locator('#vgSel3 [data-k="'+k+'"]').scrollIntoViewIfNeeded(); await p.click('#vgSel3 [data-k="'+k+'"]'); await p.waitForSelector('.vgPop button[data-i="'+i+'"]'); await p.evaluate(i=>document.querySelector('.vgPop button[data-i="'+i+'"]').click(),i); await p.waitForTimeout(500); };
  const cadre=p=>p.evaluate(()=>{ const r=document.querySelector('#vgBody').getBoundingClientRect(); const m=document.querySelector('#vgMq'); const q=m&&m.getBoundingClientRect(); return [Math.round(r.left),Math.round(r.top+scrollY),Math.round(r.width),Math.round(r.height)].concat(q?[Math.round(q.width),Math.round(q.height)]:[]).join(','); });
@@ -107,9 +107,9 @@ const WIDTHS=[[360,800],[390,844],[600,900],[820,1000],[1024,800],[1180,820],[84
  /* 3. annulation de la lecture */
  await p.evaluate(()=>{ const v=ifcUi.vg, o=v.lire; window.__lire0=o; v.lire=function(f,h){ let c=false, hh=null; const t=setTimeout(()=>{ if(!c) hh=o.call(v,f,h); },2500); return {annuler(){ c=true; clearTimeout(t); if(hh) hh.annuler(); }}; }; });
  const imp0=await p.evaluate(()=>state.ifcImports.length);
- await choisir(p,fich('maison_ifc4_mm_v2.ifc')); await dx(p,'next'); await dx(p,'ent','mai'); await dx(p,'typ','Maquette IFC'); await dx(p,'lot',''); await dx(p,'ok');
+ await choisir(p,fich('maison_ifc4_mm_v2.ifc')); await dx(p,'next'); await p.click('#vgDlg [data-dx="prj"]'); await dx(p,'ent','mai'); await dx(p,'typ','Maquette IFC'); await dx(p,'lot',''); await dx(p,'ok');
  ok(await p.evaluate(()=>/Remplacer la maquette V1 \?/.test(document.querySelector('#vgDlg h3').textContent)),'redépôt : confirmation « Remplacer la maquette V1 ? »');
- await dx(p,'mq-non'); ok(/5 sur 5/.test(await etape(p)),'Annuler revient à la confirmation du dépôt'); await dx(p,'ok'); await dx(p,'mq-oui');
+ await dx(p,'mq-non'); ok(/6 sur 6/.test(await etape(p)),'Annuler revient à la confirmation du dépôt'); await dx(p,'ok'); await dx(p,'mq-oui');
  ok(await p.evaluate(()=>!!document.querySelector('#vgDlg [role=progressbar]')&&!!document.querySelector('#vgDlg [data-dx="mq-stop"]')&&!!document.querySelector('#vgDlg [data-dx="close"]')),'pendant la lecture : barre, Annuler et Fermer');
  await dx(p,'mq-stop'); await p.waitForTimeout(300); ok(await p.evaluate(()=>state.ifcImports.length)===imp0&&await p.evaluate(()=>/Lecture annulée/.test(document.querySelector('#vgDlg [role=alert]').textContent)),'annulation : rien enregistré, message clair');
  /* 4. redépôt confirmé */
@@ -121,11 +121,11 @@ const WIDTHS=[[360,800],[390,844],[600,900],[820,1000],[1024,800],[1180,820],[84
  ok(await p.evaluate(()=>/V2/.test(document.querySelector('#vgVbtn').textContent)||true),'badge projet');
  await p.waitForSelector('#vgMq canvas:not(#ifcC2)',{timeout:15000}); ok(await p.evaluate(()=>ifcUi._etat().M.fichier.nom==='maison_ifc4_mm_v2.ifc'),'le centre affiche la nouvelle maquette');
  /* 5. fichier invalide */
- await choisir(p,fich('faux.ifc',Buffer.from('ceci n’est pas un IFC, juste du texte\n'))); await dx(p,'next'); await dx(p,'ent','mai'); await dx(p,'typ','Maquette IFC'); await dx(p,'lot',''); await dx(p,'ok'); await dx(p,'mq-oui'); await fin(p);
+ await choisir(p,fich('faux.ifc',Buffer.from('ceci n’est pas un IFC, juste du texte\n'))); await dx(p,'next'); await p.click('#vgDlg [data-dx="prj"]'); await dx(p,'ent','mai'); await dx(p,'typ','Maquette IFC'); await dx(p,'lot',''); await dx(p,'ok'); await dx(p,'mq-oui'); await fin(p);
  ok(await p.evaluate(()=>/n’est pas un IFC lisible/.test(document.querySelector('#vgDlg [role=alert]').textContent)&&!!document.querySelector('#vgDlg [data-dx="close"]')),'fichier non IFC : refusé avec message clair + Fermer'); ok(await p.evaluate(()=>state.ifcImports.length)===2,'rien enregistré'); await dx(p,'close');
- await choisir(p,fich('vide.ifc',Buffer.alloc(0))); await dx(p,'next'); await dx(p,'ent','mai'); await dx(p,'typ','Maquette IFC'); await dx(p,'lot',''); await dx(p,'ok'); await dx(p,'mq-oui'); await fin(p); ok(await p.evaluate(()=>/vide/.test(document.querySelector('#vgDlg [role=alert]').textContent)),'fichier vide : message clair'); await dx(p,'close');
+ await choisir(p,fich('vide.ifc',Buffer.alloc(0))); await dx(p,'next'); await p.click('#vgDlg [data-dx="prj"]'); await dx(p,'ent','mai'); await dx(p,'typ','Maquette IFC'); await dx(p,'lot',''); await dx(p,'ok'); await dx(p,'mq-oui'); await fin(p); ok(await p.evaluate(()=>/vide/.test(document.querySelector('#vgDlg [role=alert]').textContent)),'fichier vide : message clair'); await dx(p,'close');
  const trop=Buffer.from('ISO-10303-21;\nHEADER;\nFILE_SCHEMA((\'IFC4\'));\nENDSEC;\nDATA;\n#1=IFCPROJECT(\'0\',$,\'x\',$,$,$,$,$,$);\n');
- await choisir(p,fich('corrompu.ifc',trop)); await dx(p,'next'); await dx(p,'ent','mai'); await dx(p,'typ','Maquette IFC'); await dx(p,'lot',''); await dx(p,'ok'); await dx(p,'mq-oui'); await fin(p); ok(await p.evaluate(()=>/(corrompu|incomplet|illisible|ni élément ni pièce|vide)/.test(document.querySelector('#vgDlg [role=alert]').textContent)),'fichier IFC tronqué ou vide de contenu : message clair'); await dx(p,'close');
+ await choisir(p,fich('corrompu.ifc',trop)); await dx(p,'next'); await p.click('#vgDlg [data-dx="prj"]'); await dx(p,'ent','mai'); await dx(p,'typ','Maquette IFC'); await dx(p,'lot',''); await dx(p,'ok'); await dx(p,'mq-oui'); await fin(p); ok(await p.evaluate(()=>/(corrompu|incomplet|illisible|ni élément ni pièce|vide)/.test(document.querySelector('#vgDlg [role=alert]').textContent)),'fichier IFC tronqué ou vide de contenu : message clair'); await dx(p,'close');
  ok(await p.evaluate(()=>state.ifcImports.length)===2,'toujours 2 imports'); ok(errs.length===0,'dépôt : 0 erreur de page '+errs.slice(0,3).join('|')); await p.context().close();
 
  /* 6. les autres fichiers du jeu */

@@ -99,8 +99,8 @@ const SEED=()=>{
  /* version : fenêtre avec Fermer */
  await p.click('#vgVbtn'); ok(await p.evaluate(()=>document.querySelectorAll('.vgPop .vgVerR').length>=3&&!!document.querySelector('.vgPop .vgPopX')),'historique des versions avec Fermer'); await p.click('.vgPop .vgPopX');
  /* actions → sorties → traitées */
- await p.click('#vgActBtn'); await p.click('.vgPop button[data-i="2"]'); await p.click('#vgDom [data-d="B"]');
- ok(await p.evaluate(()=>document.querySelectorAll('#vgDom [aria-pressed=true]').length===2),'plusieurs domaines possibles');
+ await p.click('#vgActBtn'); await p.click('.vgPop button[data-i="2"]'); await p.click('#vgFam .vgEnt[data-e="pla"]'); await p.click('#vgFam .vgEnt[data-e="bud"]',{modifiers:['Control']});
+ ok(await p.evaluate(()=>document.querySelectorAll('#vgDosChips .vgChip').length===2),'plusieurs éléments choisis possibles');
  await p.fill('#vgDesc','Ajouter un ouvrage : poteau P-204'); await p.keyboard.press('Enter'); await p.waitForSelector('#vgValid:not([hidden])',{timeout:8000});
  ok(await p.evaluate(()=>/Réponse de l’IA à votre demande/.test(document.querySelector('#vgResBox').textContent)&&/Proposition : ajouter le poteau/.test(document.querySelector('#vgView').textContent)),'Sorties : réponse de l’IA (simulée) + demande rappelée');
  ok(await p.evaluate(()=>!document.querySelector('#vgValid').hidden),'Valider / Modifier visibles');

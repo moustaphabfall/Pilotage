@@ -55,7 +55,7 @@ const WIDTHS=[[360,800],[390,844],[600,900],[820,1000],[1024,800],[1180,820],[84
    ok(g.filSansCadre,tag+' : fil IA sans bordure, sans remplissage (style calculé)');
    ok(await p.evaluate(()=>document.querySelector('#vgExp').hidden),tag+' : pas d’export sans réponse');
    /* une réponse de l'IA */
-   await p.click('#vgActBtn'); await p.click('.vgPop button[data-i="1"]'); await p.fill('#vgDesc','Combien de tâches ?'); await p.keyboard.press('Enter');
+   await p.click('#vgActBtn'); await p.click('.vgPop button[data-i="1"]'); await p.click('#vgFam .vgEnt[data-e="pla"]'); await p.fill('#vgDesc','Combien de tâches ?'); await p.keyboard.press('Enter');
    await p.waitForSelector('#vgView .vgRp, #vgView .vgPaper',{timeout:8000}); await p.waitForTimeout(150);
    g=await geo(p);
    ok(g.filSansCadre,tag+' : réponse affichée, fil toujours sans cadre ni fond');
