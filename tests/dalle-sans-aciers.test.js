@@ -10,6 +10,7 @@ for(const mat of ['beton_arme','acier','bois','beton_precontraint','aluminium','
  const out=f({h_cm:20,enrobage_cm:2},0,0,DC,FL,add,[],mat);
  ok((out.match(/<circle/g)||[]).length===0,mat+' : aucun point d’acier dans la coupe');
  ok(!/pcm-rebar/.test(out),mat+' : aucune couleur d’armature dans la coupe');
+ ok(!/dl-c/.test(out)&&!/enrobage_cm/.test(out),mat+' : plus de cote d\u2019enrobage dans la coupe');
  ok((out.match(/<rect/g)||[]).length===1,mat+' : la coupe du matériau reste dessinée');
 }
 ok(!s.includes('dessinées après le calcul'),'phrase « Armatures de la bande dessinées après le calcul » retirée');
