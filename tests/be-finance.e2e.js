@@ -15,7 +15,7 @@ const vis=p=>p.evaluate(()=>[...document.querySelectorAll('#tabMenu .tab')].filt
   const menu=await vis(p);
   if(type==='bureau_etudes'){
    ok(!menu.includes('plans')&&!menu.includes('chantiers')&&!menu.includes('dashboard'),tg+' : Études, Dashboard et Tableau de bord absents du menu '+menu);
-   ok(['vueglobale','missions','formation','planif','refac','rex'].every(k=>menu.includes(k)),tg+' : les autres entrées restent '+menu);
+   ok(['vueglobale','missions','formation','planif','refac','rapports'].every(k=>menu.includes(k)),tg+' : les autres entrées restent '+menu);
    for(const pg of ['plans','chantiers','travaux']){ await p.evaluate(x=>showPage(x),pg); await p.waitForTimeout(300);
     ok(await p.evaluate(()=>document.querySelector('.page.active').id==='page-vueglobale'),tg+' : ancien lien '+pg+' mène à la Vue globale'); }
   } else {

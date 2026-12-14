@@ -1595,7 +1595,7 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
     <button class="tab" data-page="plans" id="tabPlan" onclick="showPage('plans')">🗺️ Plan</button>
     <button class="tab" data-page="planif" onclick="showPage('planif')">🗓️ Planification</button>
     <button class="tab" data-page="chantier" onclick="showPage('chantier')" hidden style="display:none">🦺 Mode chantier</button>
-    <button class="tab" data-page="rex" onclick="showPage('rex')">🧠 Retours d’expérience</button>
+    <button class="tab" data-page="rapports" onclick="showPage('rapports')">📄 Rapports</button>
     <button class="tab" type="button" onclick="closeTabMenu(); projParamEdit()">⚙ Paramètres (niveaux, phase)</button>
 </nav></div>
     <input type="text" id="cartoucheResp" hidden style="display:none">
@@ -1855,7 +1855,8 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
     <input type="file" id="planFileInput" accept="image/*,application/pdf" style="display:none" onchange="planFileChosen(this)">
   </div>
 
-  <div class="page" id="page-rex"><div id="rexWrap"></div></div>
+  <div class="page" id="page-rapports"><div id="rapWrap"></div></div>
+  <div class="page" id="page-rex" hidden style="display:none"><div id="rexWrap"></div></div>
   <div class="page" id="page-chantier"><div id="chantierWrap"></div></div>
   <div class="page" id="page-tours">
     <div id="toursWrap"></div>
@@ -8367,6 +8368,7 @@ function tabHome(p){ try{ if(p==='travaux') travauxNiveauActif=null; }catch(e){}
 function tabMarque(k,slot){ try{ slot='_tabAvant_'+(slot||'x'); const cur=document.querySelector('#tabMenu .tab.active'); if(k){ if(cur&&cur.dataset.page!==k&&!window[slot]) window[slot]=cur.dataset.page; document.querySelectorAll('#tabMenu .tab').forEach(t=>t.classList.toggle('active',t.dataset.page===k)); } else if(window[slot]){ const q=window[slot]; window[slot]=null; document.querySelectorAll('#tabMenu .tab').forEach(t=>t.classList.toggle('active',t.dataset.page===q)); } }catch(e){} }
 function planVersNiveau(n){ try{ if(n){ travauxNiveauActif=n; const L=(state.plans||[]).filter(p=>p.niveau===n), cur=(state.repPlanParNiv||{})[n], pl=L.find(p=>p.id===cur)||L[0]; planEspaceOuvrir(pl&&pl.id); return; } }catch(e){ console.error(e); } planEspaceOuvrir(); }
 function showPage(p){
+  if(p==='rex') p='rapports'; /* l'ancien espace « Retours d’expérience » est devenu « Rapports » (données state.rex conservées, sans onglet) */
   try{ if(p!=='refac'&&p!=='budget'&&p!=='finance'&&window.sitPageClose) sitPageClose(); }catch(_){}
   if(p==='budget'||p==='finance') p='refac'; /* ancien nom de la page : Finance devient Budget (même page) */
   if(p==='travaux'){ if(window.__pjKeep||window.__etGo) return; /* appel interne de la bibliothèque (mode dimensionnement) : aucune page à afficher */ let n=null; try{ n=travauxNiveauActif; }catch(e){} planVersNiveau(n); return; }
@@ -8385,7 +8387,7 @@ function showPage(p){
   if(p==='refac'){ renderRefac(); renderFinDocs(); }
   if(p==='plans') renderPlans();
   if(p==='tours') renderTours();
-  if(p==='rex') renderRex();
+  if(p==='rapports') renderRapports();
   if(p==='dashboard'){ dashCollapse(); setTimeout(dashCollapse,0); }
 }
 function dashCollapse(){
@@ -16281,6 +16283,60 @@ function ordoHtml(){
 function ordoAdd(){ const i=document.getElementById('ordoIn'); const v=(i&&i.value||'').trim(); if(!v) return; state.ordoPrincipes=state.ordoPrincipes||[]; const n=state.ordoPrincipes.reduce((m,o)=>Math.max(m,parseInt((o.id||'').replace(/\D/g,''))||0),0)+1; state.ordoPrincipes.push({id:'ORD-'+n, txt:v, date:todayISO()}); persist(); renderRex(); }
 function ordoEdit(i){ const o=(state.ordoPrincipes||[])[i]; if(!o) return; miniPrompt('Principe d’ordonnancement :', o.txt, v=>{ v=(v||'').trim(); if(v){ o.txt=v; persist(); renderRex(); } }); }
 function ordoDel(i){ miniConfirm('Supprimer ce principe ?', ()=>{ state.ordoPrincipes.splice(i,1); persist(); renderRex(); }); }
+/* ===================== RAPPORTS (ex-espace Retours d'expérience) =====================
+   Liste les rapports déposés dans le projet : documents de la bibliothèque du projet (state.documents)
+   dont le type ou le nom contient « rapport » (ex. « Rapport de sol (G1, G2) »). Les données state.rex et
+   state.ordoPrincipes restent en place, sans onglet. En BE le rapport se rattache à sa mission (projetMission). */
+let rapQ = '', rapOpen = {}, rapTout = false;
+function rapDocs(){ try{ if(window.pjDocsList) return window.pjDocsList()||[]; }catch(e){} return state.documents||[]; }
+function rapExt(d){ const f=d.fichier, n=(f&&typeof f==='object'?f.name:f)||(d.fichierRef&&d.fichierRef.name)||''; const m=/\.([A-Za-z0-9]{2,5})$/.exec(String(n)); return m?m[1].toUpperCase():(d.format||''); }
+function rapMission(d){
+  let ms=[]; try{ ms=(window.beMissionsAll&&window.beMissionsAll())||[]; }catch(e){}
+  if(!ms.length) return null;
+  let pr=d.projetMission||'';
+  if(!pr&&d.ouvrageTaskId){ const t=(state.tasks||[]).find(x=>x.id===d.ouvrageTaskId); if(t&&t.mbf&&t.mbf.projet) pr=t.mbf.projet; }
+  const k=rexNorm(pr).trim(); if(!k) return null;
+  return ms.find(m=>rexNorm(m.projet||'').trim()===k)||null;
+}
+function rapList(){
+  return rapDocs().filter(d=>d&&!d.planning&&/rapport/.test(rexNorm((d.docType||'')+' '+(d.nom||'')))).map(d=>{
+    const m=rapMission(d); let lot=''; try{ lot=d.discipline||''; }catch(e){}
+    const t=d.ouvrageTaskId?(state.tasks||[]).find(x=>x.id===d.ouvrageTaskId):null;
+    return {id:d.id, nom:d.nom||'Rapport', type:d.docType||'', indice:d.indice||'', date:d.date||'', emetteur:d.emetteur||d.deposePar||lot||'', format:rapExt(d), mission:m, missionNom:m?(m.client||m.projet||''):(d.projetMission||''), ouvrage:t?(t.quoi||t.id):(d.ouvrage||''), lot:lot};
+  }).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+}
+function rapOuvrir(id){ try{ if(window.pjOpenDocContenu) window.pjOpenDocContenu(id); else if(window.pjOpenDoc) window.pjOpenDoc(id); }catch(e){ console.error(e); } }
+function rapMissionOuvrir(id){ const r=rapList().find(x=>x.id===id); if(r&&r.mission&&window.beMissionOpen){ try{ window.beMissionOpen(r.mission); }catch(e){ console.error(e); } } }
+function rapRender(){ const w=document.getElementById('rapWrap'); if(!w) return; renderRapports(); const i=document.getElementById('rapQ'); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } }
+function rapToggle(id){ rapOpen[id]=!rapOpen[id]; renderRapports(); }
+function rapToutSet(v){ rapTout=v; rapList().forEach(r=>{ rapOpen[r.id]=v; }); renderRapports(); }
+function rapFermer(){ rapQ=''; rapOpen={}; try{ showPage('dashboard'); }catch(e){} }
+function renderRapports(){
+  const w=document.getElementById('rapWrap'); if(!w) return;
+  const all=rapList(), terms=rexNorm(rapQ).split(/\s+/).filter(Boolean);
+  const L=all.filter(r=>terms.every(t=>rexNorm([r.nom,r.type,r.indice,r.emetteur,r.format,r.missionNom,r.ouvrage,r.lot,r.date].join(' ')).includes(t)));
+  const btn='min-height:44px;min-width:44px;';
+  const card=r=>{
+    const op=!!rapOpen[r.id];
+    return `<div class="rex-card rap-card" data-rap="${esc(r.id)}">
+      <button type="button" class="rex-head rap-head" style="${btn}width:100%;text-align:left;background:none;border:0;padding:0;cursor:pointer" aria-expanded="${op}" onclick="rapToggle('${esc(r.id)}')">
+        <span style="flex:1"><span class="rex-meta">${esc(r.type||'Rapport')}${r.indice?' · ind. '+esc(r.indice):''}${r.date?' · '+fmtDate(r.date):''}</span><br><strong>${esc(r.nom)}</strong></span><span class="rex-car">${op?'▾':'▸'}</span></button>
+      ${op?`<dl class="rex-dl">
+        ${r.emetteur?`<dt>Auteur / émetteur</dt><dd>${esc(r.emetteur)}</dd>`:''}
+        <dt>Version</dt><dd>${esc(r.indice||'—')}</dd>
+        <dt>Date</dt><dd>${r.date?fmtDate(r.date):'—'}</dd>
+        <dt>Format</dt><dd>${esc(r.format||'—')}</dd>
+        ${r.missionNom?`<dt>Mission</dt><dd>${esc(r.missionNom)}</dd>`:''}
+        ${r.ouvrage?`<dt>Ouvrage</dt><dd>${esc(r.ouvrage)}</dd>`:''}</dl>
+        <div class="mat-act"><button type="button" class="primary" style="${btn}" onclick="rapOuvrir('${esc(r.id)}')">Ouvrir le document</button>${r.mission?`<button type="button" class="ghost" style="${btn}" onclick="rapMissionOuvrir('${esc(r.id)}')">Ouvrir la mission</button>`:''}</div>`:''}
+    </div>`;
+  };
+  w.innerHTML=`<div class="section-head"><h2>📄 Rapports</h2><button type="button" class="ghost" style="${btn}" onclick="rapFermer()">Fermer</button></div>
+    <p class="empty-note" style="font-style:normal;margin:0 0 8px">Rapports déposés dans le projet (${all.length}).</p>
+    <div class="rex-bar"><input type="search" id="rapQ" style="min-height:44px" placeholder="Rechercher (titre, auteur, mission, ouvrage…)" aria-label="Rechercher un rapport" value="${esc(rapQ)}" oninput="rapQ=this.value; clearTimeout(window._rapT); window._rapT=setTimeout(rapRender,250)">
+      <button type="button" class="ghost" style="${btn}" onclick="rapToutSet(true)">Tout déplier</button><button type="button" class="ghost" style="${btn}" onclick="rapToutSet(false)">Tout replier</button></div>
+    ${L.length?L.map(card).join(''):'<p class="empty-note">'+(all.length?'Aucun rapport ne correspond.':'Aucun rapport déposé dans ce projet.')+'</p>'}`;
+}
 function renderRex(){
   const w = document.getElementById('rexWrap'); if(!w) return;
   state.rex = state.rex || [];
@@ -16415,12 +16471,12 @@ function gsSearch(){
   const niv=n=>/^r\+?0$/i.test(n||'')?'RDC':(n||'');
   const T=(state.tasks||[]).filter(t=>ok([t.id,t.quoi,t.zone,t.niveau,niv(t.niveau),t.notes].join(' '))).slice(0,12);
   const Z=(state.zonesChantier||[]).filter(z=>ok([z.nom,z.niveau,niv(z.niveau)].join(' '))).slice(0,6);
-  const R=(state.rex||[]).filter(r=>ok([r.id,r.titre,r.qui,r.tags,r.lecon].join(' '))).slice(0,4);
+  const R=rapList().filter(r=>ok([r.nom,r.type,r.emetteur,r.missionNom].join(' '))).slice(0,4);
   const et={afaire:'à faire',encours:'en cours',fait:'fait'};
   let html='';
   if(T.length) html+=`<div class="gs-h">Ouvrages</div>`+T.map(t=>`<button type="button" onclick="gsGoTask('${t.id}')"><b>${esc(t.id)}</b> ${esc(t.quoi||'')}<small>${esc(niv(t.niveau))}${t.zone?' · '+esc(t.zone):''}${t.etat?' · '+(et[t.etat]||t.etat):''}</small></button>`).join('');
   if(Z.length) html+=`<div class="gs-h">Pièces / zones</div>`+Z.map(z=>`<button type="button" onclick="gsGoPiece('${z.id}')">▣ ${esc(z.nom)}<small>${esc(niv(z.niveau))}${z.poly?'':' · non tracée'}</small></button>`).join('');
-  if(R.length) html+=`<div class="gs-h">Retours d’expérience</div>`+R.map(r=>`<button type="button" onclick="gsGoRex('${r.id}')">🧠 ${esc(r.titre||r.id)}<small>${esc(r.id)}</small></button>`).join('');
+  if(R.length) html+=`<div class="gs-h">Rapports</div>`+R.map(r=>`<button type="button" onclick="gsGoRapport('${esc(r.id)}')">📄 ${esc(r.nom||r.id)}<small>${esc(r.type||'')}${r.indice?' · ind. '+esc(r.indice):''}</small></button>`).join('');
   box.innerHTML=html||'<div class="gs-none">Aucun résultat</div>'; box.classList.add('open');
 }
 function gsKey(e){ if(e.key==='Escape'){ e.target.value=''; gsSearch(); e.target.blur(); } if(e.key==='Enter'){ const b=document.querySelector('#gsRes button'); if(b){ e.preventDefault(); b.click(); } } }
@@ -16428,7 +16484,8 @@ function gsClose(){ const b=document.getElementById('gsRes'); if(b){ b.classList
 document.addEventListener('click', e=>{ if(!e.target.closest || !e.target.closest('.gs-wrap')) gsClose(); });
 function gsGoTask(id){ gsClose(); openTaskDetail(id); }
 function gsGoPiece(id){ gsClose(); const z=zoneById(id); if(!z) return; lvOpen(z.niveau,'travaux'); setTimeout(()=>{ try{ if(window.rtSelect) window.rtSelect(null,z.id); }catch(e){} },300); }
-function gsGoRex(id){ gsClose(); try{ rexOpen[id]=true; }catch(e){} showPage('rex'); setTimeout(()=>{ try{ renderRex(); }catch(e){} },50); }
+function gsGoRapport(id){ gsClose(); try{ rapOpen[id]=true; }catch(e){} showPage('rapports'); }
+function gsGoRex(id){ gsGoRapport(id); } /* ancien nom, gardé pour les liens existants */
 
 /* ===== Fenêtre « niveau » : clic sur un niveau du tableau de bord → vue Travaux ou Études de ce niveau, avec bascule ===== */
 let lvState = null;
@@ -19603,7 +19660,7 @@ const PG_FEATS=[
     {k:'planif',l:'🗓️ Planification',subs:[]},
     {k:'refac',l:'💶 Budget',subs:[{k:'refac.situation',l:'Créer et ajuster les situations',sel:'#sitWrap [data-sa=new],#sitWrap [data-sa=nouveau]'},{k:'refac.valider',l:'Valider les situations',sel:'.sitNone'},{k:'refac.emettre',l:'Émettre les factures',sel:'.sitNone'}]},
     {k:'demarches',l:'📑 Démarches administratives',subs:[{k:'demarches.edit',l:'Créer et modifier les démarches',sel:'#demWrap [data-dm-top=new]'}]},
-    {k:'rex',l:'🧠 Retours d’expérience',subs:[]},
+    {k:'rapports',l:'📄 Rapports',subs:[]},
     {k:'parametres',l:'⚙ Autres paramètres',subs:[],sel:'.tab[onclick*="projParamEdit"]'},
     {k:'vue',l:'👁 Vue',subs:[{k:'vue.lib',l:'Bibliothèque du projet',sel:'#pjLibBtn'},{k:'vue.plan',l:'Plan',sel:'#pjPlanBtn'}],sel:'#pjViewBtn'},
     /* spécifiques au type Bureau d’études (onglets créés par beSetup()) */
@@ -19729,8 +19786,8 @@ const PG_FEATS=[
     'Directeur de travaux':{no:['travaux.cloisons','travaux.journal']},
     'Conducteur de travaux':{no:['refac.emettre']},
     'Chef de chantier':{no:['demarches.edit','interloc','refac','parametres','cadre.ing','consultation.gerer','consultation.retenir']},
-    'Chef d’équipe':{no:['consultation','consultation.gerer','consultation.retenir','consultation.concurrents','demarches.edit','interloc','refac','parametres','rex','planif','travaux.journal','cadre.ing','cadre.plan']},
-    'Poseur':{no:['consultation','consultation.gerer','consultation.retenir','consultation.concurrents','demarches','demarches.edit','interloc','refac','parametres','rex','planif','travaux.journal','travaux.pieces','travaux.cloisons','cadre.ing','cadre.plan','vue.lib']},
+    'Chef d’équipe':{no:['consultation','consultation.gerer','consultation.retenir','consultation.concurrents','demarches.edit','interloc','refac','parametres','rapports','planif','travaux.journal','cadre.ing','cadre.plan']},
+    'Poseur':{no:['consultation','consultation.gerer','consultation.retenir','consultation.concurrents','demarches','demarches.edit','interloc','refac','parametres','rapports','planif','travaux.journal','travaux.pieces','travaux.cloisons','cadre.ing','cadre.plan','vue.lib']},
     'Administrateur':{no:[]},
     'Manager':{no:['net-rh','parametres','refac','demarches','demarches.edit']},
     'Agent':{no:['net-demandes','net-clients','net-rh','net-affect','net-pointage','net-rapports','parametres','refac','demarches','demarches.edit']},
@@ -19778,7 +19835,7 @@ const PG_FEATS=[
   const PG_TREE=[
     {t:'🏗 Construction',top:['travaux'],c:[
       {t:'A · Architecture',it:[['vue','vue.lib','vue.plan'],'travaux.plan','travaux.pieces','travaux.cloisons',['cadre.arch','*']]},
-      {t:'E · Ingénierie',it:['travaux.ouvrages','rex',['cadre.ing','*']]}]},
+      {t:'E · Ingénierie',it:['travaux.ouvrages','rapports',['cadre.ing','*']]}]},
     {t:'🧭 Gestion de projet',top:['dashboard','interloc','parametres'],c:[
       {t:'T · Planning',it:['planif','travaux.avancement','travaux.journal',['cadre.plan','*']]},
       {t:'C · Devis',it:['refac']},
@@ -22165,7 +22222,7 @@ textarea.dvlIn{min-height:64px;resize:vertical}
   const URG = ['Normale','Haute','Urgente'];
   const MODES = {chef:'Chef d’équipe', resp:'Responsable opérationnel', confiance:'L’agent lui-même'};
   const PAGES = [['net-demandes','📥 Demandes'],['net-clients','🏢 Sociétés'],['net-rh','🧑‍🤝‍🧑 Personnel'],['net-affect','👥 Affectations'],['net-pointage','⏱ Pointage'],['net-moi','🙋 Mon espace'],['net-notifs','🔔 Notifications'],['net-rapports','📊 Rapports']];
-  const HIDE = ['dashboard','interloc','travaux','planif','plans','refac','rex'];
+  const HIDE = ['dashboard','interloc','travaux','planif','plans','refac','rapports'];
   const esc = t=>String(t==null?'':t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const uid = ()=>'n'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   const today = ()=>{ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
@@ -23242,7 +23299,7 @@ textarea.dvlIn{min-height:64px;resize:vertical}
     if(done) return; done = true;
     document.body.classList.add('net-mode');
     const st=document.createElement('style'); st.textContent=`
-    body.net-mode .tab[data-page="dashboard"],body.net-mode .tab[data-page="interloc"],body.net-mode .tab[data-page="travaux"],body.net-mode .tab[data-page="planif"],body.net-mode .tab[data-page="plans"],body.net-mode .tab[data-page="refac"],body.net-mode .tab[data-page="rex"],body.net-mode .tab[onclick*="projParamEdit"]{display:none !important}
+    body.net-mode .tab[data-page="dashboard"],body.net-mode .tab[data-page="interloc"],body.net-mode .tab[data-page="travaux"],body.net-mode .tab[data-page="planif"],body.net-mode .tab[data-page="plans"],body.net-mode .tab[data-page="refac"],body.net-mode .tab[data-page="rapports"],body.net-mode .tab[onclick*="projParamEdit"]{display:none !important}
     body.net-mode .gs-wrap,body.net-mode #chOpenBtn,body.net-mode .date-etat,body.net-mode #tvWrap{display:none !important}
     .nt{max-width:1100px;margin:0 auto;padding:12px;font-size:14px;color:var(--ink,#16232B)} .nt h2{margin:0} .nt h3{margin:18px 0 6px}
     .nt-h{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
@@ -23408,7 +23465,7 @@ textarea.dvlIn{min-height:64px;resize:vertical}
     if(done) return; done=true;
     document.body.classList.add('log-mode');
     const st=document.createElement('style'); st.textContent=`
-    body.log-mode .tab[data-page="dashboard"],body.log-mode .tab[data-page="chantiers"],body.log-mode .tab[data-page="interloc"],body.log-mode .tab[data-page="travaux"],body.log-mode .tab[data-page="planif"],body.log-mode .tab[data-page="plans"],body.log-mode .tab[data-page="refac"],body.log-mode .tab[data-page="rex"],body.log-mode .tab[onclick*="projParamEdit"]{display:none !important}
+    body.log-mode .tab[data-page="dashboard"],body.log-mode .tab[data-page="chantiers"],body.log-mode .tab[data-page="interloc"],body.log-mode .tab[data-page="travaux"],body.log-mode .tab[data-page="planif"],body.log-mode .tab[data-page="plans"],body.log-mode .tab[data-page="refac"],body.log-mode .tab[data-page="rapports"],body.log-mode .tab[onclick*="projParamEdit"]{display:none !important}
     body.log-mode .gs-wrap,body.log-mode #chOpenBtn,body.log-mode .date-etat,body.log-mode #tvWrap{display:none !important}
     #page-log-materiel{padding:0 !important}
     #logFrame{display:block;width:100%;height:80vh;border:0;border-radius:10px;background:#fff}`;
@@ -28666,7 +28723,7 @@ html body.plan-fs-on .rt-root.rt-fs .rt-planrow>.fp-btn[data-k=taches]::after{co
 })();
 </script>
 <style id="matCss">
-body.mat-mode .tab[data-page="dashboard"],body.mat-mode .tab[data-page="interloc"],body.mat-mode .tab[data-page="travaux"],body.mat-mode .tab[data-page="planif"],body.mat-mode .tab[data-page="plans"],body.mat-mode .tab[data-page="refac"],body.mat-mode .tab[data-page="rex"],body.mat-mode .tab[onclick*="projParamEdit"]{display:none !important}
+body.mat-mode .tab[data-page="dashboard"],body.mat-mode .tab[data-page="interloc"],body.mat-mode .tab[data-page="travaux"],body.mat-mode .tab[data-page="planif"],body.mat-mode .tab[data-page="plans"],body.mat-mode .tab[data-page="refac"],body.mat-mode .tab[data-page="rapports"],body.mat-mode .tab[onclick*="projParamEdit"]{display:none !important}
 /* BE (bureau d'études) : seul l'onglet Travaux est retiré pour l'instant, les autres onglets standards restent */
 body.be-mode .tab[data-page="travaux"],body.be-mode .tab[data-page="plans"],body.be-mode .tab[data-page="chantiers"]{display:none !important}
 /* BE : pas de bibliothèque du projet ni de page « Ouvrages du projet » ; les ouvrages s'ouvrent à travers leur mission */
@@ -30167,7 +30224,7 @@ window.createInterloc=function(returnTaskId){
 .be-ev-st-envoyee{border-color:#E8AA3A;color:#E8AA3A;}
 .be-ev-st-cloturee{opacity:.7;}
 .be-ev-st{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:11px;color:var(--ink-soft);}
-body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page="missions"],body.be-eleve-mode .tab[data-page="travaux"],body.be-eleve-mode .tab[data-page="planif"],body.be-eleve-mode .tab[data-page="plans"],body.be-eleve-mode .tab[data-page="refac"],body.be-eleve-mode .tab[data-page="rex"],body.be-eleve-mode .tab[onclick*="projParamEdit"]{display:none !important}
+body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page="missions"],body.be-eleve-mode .tab[data-page="travaux"],body.be-eleve-mode .tab[data-page="planif"],body.be-eleve-mode .tab[data-page="plans"],body.be-eleve-mode .tab[data-page="refac"],body.be-eleve-mode .tab[data-page="rapports"],body.be-eleve-mode .tab[onclick*="projParamEdit"]{display:none !important}
 </style>
 <script id="beJs">
 (function(){

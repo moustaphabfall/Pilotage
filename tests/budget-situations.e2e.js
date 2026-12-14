@@ -40,7 +40,7 @@ const SIZES=[[360,800],[390,800],[600,900],[820,1000],[1024,800],[1180,820],[844
   ok(!(await vis('#sitPage')),tg+' : Fermer ferme la page');
   ok(await vis('#budBar'),tg+' : retour au Budget');
   /* quitter la page budget ferme aussi la page Situations */
-  await p.evaluate(()=>sitPageOpen()); await p.evaluate(()=>showPage('rex')); await p.evaluate(()=>showPage('refac')); await p.waitForTimeout(400);
+  await p.evaluate(()=>sitPageOpen()); await p.evaluate(()=>showPage('rapports')); await p.evaluate(()=>showPage('refac')); await p.waitForTimeout(400);
   ok(!(await vis('#sitPage')),tg+' : page Situations refermée après navigation');
   /* pas d'icône œil dans la page */
   await p.evaluate(()=>sitPageOpen());

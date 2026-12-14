@@ -92,7 +92,7 @@ const ANCIEN=process.env.FERME_ANCIEN==='1';
   ok(await p.evaluate(()=>document.getElementById('tArB').getAttribute('aria-expanded')==='false'&&document.activeElement===document.getElementById('tArB')),T+'à Échap : aria-expanded=false et focus rendu au déclencheur');
   /* 5. changement de page ferme les éléments ouverts */
   await p.evaluate(()=>{ document.querySelector('#pjDb .pjd-mrib').open=true; }); await p.waitForTimeout(200);
-  await p.evaluate(()=>{ showPage('rex'); }); await p.waitForTimeout(500);
+  await p.evaluate(()=>{ showPage('rapports'); }); await p.waitForTimeout(500);
   ok(await p.evaluate(()=>!document.querySelector('#pjDb .pjd-mrib[open]')),T+'au changement de page, la liste se ferme');
   ok(errs.length===0,T+'aucune erreur de page '+errs.join('|'));
   await ctx.close();
