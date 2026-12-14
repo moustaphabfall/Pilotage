@@ -63894,7 +63894,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
  if(!Array.isArray(U.doms)||!U.doms.length) U.doms=['P'];
  var tmpUI={rev:0,pend:null,cur:null,sel:null,files:[],fobjs:[],doc:null,done:''};
  var FOLD=lsGet(KEY_FOLD,{});
- function saveUI(){ lsSet(KEY_UI,{view:U.view,ent:U.ent,pv:U.pv,sub:U.sub,bat:U.bat,niv:U.niv,vue:U.vue,f:U.f,lot:U.lot,pt:U.pt,cols:U.cols,kind:U.kind,doms:U.doms,typ:U.typ,des:U.des,cotes:U.cotes}); }
+ function saveUI(){ lsSet(KEY_UI,{view:U.view,ent:U.ent,pv:U.pv,sub:U.sub,bat:U.bat,mis:U.mis,niv:U.niv,vue:U.vue,f:U.f,lot:U.lot,pt:U.pt,cols:U.cols,kind:U.kind,doms:U.doms,typ:U.typ,des:U.des,cotes:U.cotes}); }
 
  /* ---------- données réelles (lecture seule) ---------- */
  var RE_SEC=/\b(PGC|PPSPS|PPS|SPS|DIUO|PIC)\b|s[ée]curit|pr[ée]vention|hygi[eè]ne/i;
@@ -63906,6 +63906,32 @@ input[type="date"].ccDf:focus{background-image:none!important}
  function batNames(){ var S=ST(); return arr(S.batiments).map(function(b){ return (b&&b.nom)||String(b); }).filter(Boolean); }
  function batId(nom){ var b=arr(ST().batiments).filter(function(x){ return ((x&&x.nom)||String(x))===nom; })[0]; return b&&b.id; }
  function nivList(){ var S=ST(), all=arr(S.niveaux), nb=S.nivBat||{}; if(!U.bat||!arr(S.batiments).length||!Object.keys(nb).length) return all.slice(); var id=batId(U.bat); if(id==null) return all.slice(); var r=all.filter(function(n){ return nb[n]===id; }); return r.length?r:all.slice(); }
+ /* ---------- BE : le « bâtiment » de l'Entrée est la MISSION (choix mémorisé dans U.mis ; EG et autres espaces : inchangé) ----------
+    U.mis = identifiant de mission, '__none__' = « Sans mission », '' = pas encore choisi (défaut : mission courante de la maquette, sinon la première, sinon « Sans mission »). */
+ function misAll(){ if(!isBE()) return []; try{ return typeof G.beMissionsAll==='function'?arr(G.beMissionsAll()).filter(function(m){ return m&&m.id; }):[]; }catch(_){ return []; } }
+ function misLib(m){ return (m.client||T('(Sans nom)'))+(m.projet?' — '+m.projet:''); }
+ function misCur(){
+  if(!isBE()) return null; var L=misAll(), id=U.mis, m;
+  if(id==='__none__') return {none:true,id:'',nom:T('Sans mission')};
+  m=L.filter(function(x){ return x.id===id; })[0];
+  if(!m&&G.ifcMissionCourante) m=L.filter(function(x){ return x.id===G.ifcMissionCourante; })[0];
+  if(!m) m=L[0];
+  return m?{none:false,id:m.id,nom:misLib(m),m:m}:{none:true,id:'',nom:T('Aucune mission'),vide:true};
+ }
+ /* EG : le « bâtiment » de l'Entrée est le PROJET ; le choix existe déjà (barre des projets : window.pilotageSwitchProjet), il est réutilisé, pas dupliqué */
+ function isEG(){ try{ return !!(G.pilotageType&&G.pilotageType()==='entreprise_generale'); }catch(_){ return false; } }
+ function projCur(){ var P=G.PILOTAGE_PROJET||{}, S=ST(); return {id:P.id||'',nom:P.nom||(S.projet&&S.projet.nom)||T('Projet')}; }
+ function projListe(){ var P=G.PILOTAGE_PROJET||{}, c=projCur(); var L=arr(P.projets).filter(function(x){ return x&&x.id&&(!x.archive||x.id===c.id); }); if(!L.some(function(x){ return x.id===c.id; })) L.unshift({id:c.id,nom:c.nom}); return L; }
+ function misDe(t){ try{ var m=typeof G.beOuvrageMissionDe==='function'?G.beOuvrageMissionDe(t):null; return m?m.id:''; }catch(_){ return ''; } }
+ /* missions d'un document : missionId, sinon mission de son ouvrage, sinon missions portant le nom de projet du document ; [] = sans mission */
+ function misDoc(d){
+  if(!d) return []; var L=misAll();
+  if(d.missionId&&L.some(function(m){ return m.id===d.missionId; })) return [d.missionId];
+  if(d.ouvrageTaskId){ var t=arr(ST().tasks).filter(function(x){ return x&&x.id===d.ouvrageTaskId; })[0]; var id=t?misDe(t):''; if(id) return [id]; }
+  var p=nk(d.projetMission); if(p) return L.filter(function(m){ return nk(m.projet)===p; }).map(function(m){ return m.id; });
+  return [];
+ }
+ function misOk(ids){ var c=misCur(); if(!c) return true; ids=ids||[]; return c.none?ids.length===0:ids.indexOf(c.id)>=0; }
  function docFam(d,src){
   var typ=src==='ged'?d.type:d.docType, nom=d.nom||'';
   if(/^organigramme/i.test(typ||'')) return 'org';
@@ -63920,24 +63946,24 @@ input[type="date"].ccDf:focus{background-image:none!important}
  function allDocs(){
   var S=ST(), out=[], seen={};
   arr(S.documents).forEach(function(d){ if(!d||!d.id) return; if(d.planning&&!d.fichier&&!d.date&&(!d.etapeTot)) { /* ouvrage « Planning » vide créé par défaut : pas un document déposé */ return; } seen[d.id]=1;
-   out.push({id:d.id,nom:d.nom||'(sans nom)',type:d.docType||d.type||'',lot:d.discipline||'',niveau:d.niveau||'',date:iso(d.date),ind:d.indice==null?'':String(d.indice),fmt:(d.format||'').toUpperCase(),fam:docFam(d,'doc'),src:'doc',versions:arr(d.versions),fichier:!!d.fichier}); });
+   out.push({id:d.id,nom:d.nom||'(sans nom)',type:d.docType||d.type||'',lot:d.discipline||'',niveau:d.niveau||'',date:iso(d.date),ind:d.indice==null?'':String(d.indice),fmt:(d.format||'').toUpperCase(),fam:docFam(d,'doc'),src:'doc',mis:misDoc(d),versions:arr(d.versions),fichier:!!d.fichier}); });
   arr(S.ged).forEach(function(g){ if(!g||!g.id||seen[g.id]||g.snapSrc) return; if(g.corps==='Maquette numérique'||/^Maquette/i.test(g.type||'')) return; seen[g.id]=1;
-   out.push({id:g.id,nom:g.nom||'(sans nom)',type:g.type||'',lot:g.corps||'',niveau:g.niveau||'',date:iso(g.date),ind:g.indice==null?'':String(g.indice),fmt:'',fam:docFam(g,'ged'),src:'ged',versions:arr(g.versions),fichier:!!(g.planId||g.lien)}); });
+   out.push({id:g.id,nom:g.nom||'(sans nom)',type:g.type||'',lot:g.corps||'',niveau:g.niveau||'',date:iso(g.date),ind:g.indice==null?'':String(g.indice),fmt:'',fam:docFam(g,'ged'),src:'ged',mis:misDoc(g),versions:arr(g.versions),fichier:!!(g.planId||g.lien)}); });
   return out;
  }
  function finRows(){
   var S=ST(), out=[];
   arr(S.finDocs).forEach(function(d){ if(!d||!d.id) return; if(d.consultationId&&d.stDevis&&d.stDevis!=='retenu'&&d.suivreNonRetenu!==true) return;
    var lab=d.type==='devis'?'Devis':d.type==='situation'?'Situation':d.type==='facture'?'Facture':'Devis'; var nom=lab+' '+(d.numero||''); try{ if(typeof finLabel==='function') nom=finLabel(d); }catch(_){ }
-   out.push({id:d.id,nom:nom,type:lab,lot:d.lot||'',niveau:'',date:iso(d.date),ind:'',fmt:'',fam:'bud',src:'fin',societe:d.societe||'',montant:+d.montant||0,versions:[],fichier:true,sub:lab}); });
-  arr(S.consultations).forEach(function(c){ if(!c||!c.id) return; out.push({id:c.id,nom:c.nom||c.titre||c.objet||('Consultation '+(c.lot||c.id)),type:'Consultation',lot:c.lot||c.lotNom||'',niveau:'',date:iso(c.creeLe||c.date),ind:'',fmt:'',fam:'bud',src:'cons',societe:'',montant:0,versions:[],fichier:false,sub:'Consultation',statut:c.statut||''}); });
+   out.push({id:d.id,nom:nom,type:lab,lot:d.lot||'',niveau:'',date:iso(d.date),ind:'',fmt:'',fam:'bud',src:'fin',mis:misDoc(d),societe:d.societe||'',montant:+d.montant||0,versions:[],fichier:true,sub:lab}); });
+  arr(S.consultations).forEach(function(c){ if(!c||!c.id) return; out.push({id:c.id,nom:c.nom||c.titre||c.objet||('Consultation '+(c.lot||c.id)),type:'Consultation',lot:c.lot||c.lotNom||'',niveau:'',date:iso(c.creeLe||c.date),ind:'',fmt:'',fam:'bud',src:'cons',mis:misDoc(c),societe:'',montant:0,versions:[],fichier:false,sub:'Consultation',statut:c.statut||''}); });
   return out;
  }
  function famRows(fam){
   var r;
   if(fam==='bud'){ r=finRows(); allDocs().forEach(function(d){ if(d.fam==='bud'){ var s=budSub(d.type); if(s){ d.sub=s; d.societe=''; d.montant=0; r.push(d); } } }); }
   else r=allDocs().filter(function(d){ return d.fam===fam; });
-  return r.filter(function(d){ return lotOk(d.lot)&&nivOk(d.niveau); });
+  return r.filter(function(d){ return lotOk(d.lot)&&nivOk(d.niveau)&&misOk(d.mis); });
  }
  function famAllRows(fam){ var keep=[U.lot,U.niv]; U.lot=''; U.niv=''; var r=famRows(fam); U.lot=keep[0]; U.niv=keep[1]; return r; }
  function imports(){ return arr(ST().ifcImports); }
@@ -63945,9 +63971,9 @@ input[type="date"].ccDf:focus{background-image:none!important}
  function maqInfo(){ var im=imports(), g=maqGed(), has=im.length>0||g.length>0, last=im[im.length-1]; return {has:has,imports:im,ged:g,last:last,n:Math.max(im.length,g.length)}; }
  function maqVec(niv){ var im=imports(); for(var i=im.length-1;i>=0;i--){ var r=im[i], nm=r.niveaux||{}, pv=r.plansVec||{}; for(var g in nm){ if(nm[g]===niv&&pv[g]) return pv[g]; } } return null; }
  function maqVecNames(){ var im=imports(), out=[]; im.forEach(function(r){ var nm=r.niveaux||{}, pv=r.plansVec||{}; for(var g in nm){ if(pv[g]&&out.indexOf(nm[g])<0) out.push(nm[g]); } }); return out; }
- function missionsBE(){ if(!isBE()) return []; return arr(ST().missions).filter(function(m){ return m&&m.id&&iso(m.dateDebut); }).map(function(m){ return {id:m.id,quoi:'Mission '+(m.projet||m.client||m.id),quand:m.dateDebut,dateFin:m.dateFin||'',etat:'',dependances:[],mission:true}; }); }
- function tasks(){ var S=ST(), L=lotSel(); return arr(S.tasks).concat(missionsBE()).filter(function(t){ if(!t) return false; if(U.niv&&t.niveau&&t.niveau!==U.niv) return false; if(L&&(t.lotId||t.zone)){ if(t.lotId&&L.id&&t.lotId!==L.id&&nk(t.zone)!==nk(L.nom)) return false; } return true; }); }
- function maqTasks(){ return arr(ST().tasks).filter(function(t){ return t&&t.ifcGuid&&!(t.ifc&&t.ifc.retire); }); }
+ function missionsBE(){ if(!isBE()) return []; return arr(ST().missions).filter(function(m){ return m&&m.id&&iso(m.dateDebut)&&misOk([m.id]); }).map(function(m){ return {id:m.id,quoi:'Mission '+(m.projet||m.client||m.id),quand:m.dateDebut,dateFin:m.dateFin||'',etat:'',dependances:[],mission:true}; }); }
+ function tasks(){ var S=ST(), L=lotSel(); return arr(S.tasks).filter(function(t){ return !t||!isBE()||misOk(misDe(t)?[misDe(t)]:[]); }).concat(missionsBE()).filter(function(t){ if(!t) return false; if(U.niv&&t.niveau&&t.niveau!==U.niv) return false; if(L&&(t.lotId||t.zone)){ if(t.lotId&&L.id&&t.lotId!==L.id&&nk(t.zone)!==nk(L.nom)) return false; } return true; }); }
+ function maqTasks(){ return arr(ST().tasks).filter(function(t){ return t&&t.ifcGuid&&!(t.ifc&&t.ifc.retire)&&(!isBE()||misOk(misDe(t)?[misDe(t)]:[])); }); }
  /* versions du projet : une version par élément daté (document, devis, maquette…), dans l'ordre des dates ; seulement quand l'information existe */
  function versions(){
   var ev=[];
@@ -64105,7 +64131,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
  }
 
  /* ---------- en-tête, colonne Entrée ---------- */
- function scopeName(){ var b=U.bat||batNames()[0]||'Projet'; return b+(U.niv?' › '+U.niv:' › Tous les niveaux')+(U.ent==='mai'?' › '+U.vue:''); }
+ function scopeName(){ var mc=misCur(), b=mc?mc.nom:(isEG()?projCur().nom:(U.bat||batNames()[0]||'Projet')); return b+(U.niv?' › '+U.niv:' › Tous les niveaux')+(U.ent==='mai'?' › '+U.vue:''); }
  function head(){
   var V=versions(), last=V[V.length-1], vb=$('#vgVbtn');
   vb.textContent=last?('V'+last.v):'V—'; vb.disabled=!last; $('#vgMv').textContent=last?('V'+last.v):'V—';
@@ -64115,7 +64141,10 @@ input[type="date"].ccDf:focus{background-image:none!important}
   var sel=$('#vgLot'), cur=U.lot; sel.innerHTML='<option value="">'+esc(T('Tous les lots'))+'</option>'+lots().map(function(l){ return '<option value="'+esc(l.nom)+'"'+(l.nom===cur?' selected':'')+'>'+esc(l.nom)+'</option>'; }).join('');
   if(cur&&lots().every(function(l){ return l.nom!==cur; })){ U.lot=''; sel.value=''; }
   $$('#vgPh button').forEach(function(b){ b.setAttribute('aria-pressed',b.dataset.ph===phase()); });
-  $('#vgScopeT').textContent=(U.bat||batNames()[0]||'Projet')+(U.niv?' · '+U.niv:'');
+  var h2=$('#vgScopeT'), mc=misCur();
+  if(mc){ h2.innerHTML='<button type="button" class="vgMisBtn" id="vgMisBtn" aria-haspopup="true" aria-expanded="false" aria-label="'+esc(T('Mission')+' : '+mc.nom)+'"><span>'+esc(mc.nom)+(U.niv?' · '+esc(U.niv):'')+'</span><i aria-hidden="true">▾</i></button>'; }
+  else if(isEG()){ var pc=projCur(); h2.innerHTML='<button type="button" class="vgMisBtn" id="vgProjBtn" aria-haspopup="true" aria-expanded="false" aria-label="'+esc(T('Projet')+' : '+pc.nom)+'"><span>'+esc(pc.nom)+(U.niv?' · '+esc(U.niv):'')+'</span><i aria-hidden="true">▾</i></button>'; }
+  else h2.textContent=(U.bat||batNames()[0]||'Projet')+(U.niv?' · '+U.niv:'');
  }
  function left(){
   var m=maqInfo(), mt=maqTasks(), S=ST();
@@ -64824,6 +64853,8 @@ input[type="date"].ccDf:focus{background-image:none!important}
   if((b=t.closest('.vgEnt'))){ U.ent=b.dataset.e; U.doc=''; U.sub=''; saveUI(); left(); center(); return; }
   if(t.closest('#vgVbtn')){ var V=versions(); if(!V.length) return; tipHide(); popOpen($('#vgVbtn'),T('Versions du projet'),'<div class="vgHist">'+V.slice().reverse().map(function(v){ return '<div class="vgVerR"><b class="vgVt">V'+v.v+'</b><span>'+esc(v.t)+'<small>'+esc(fd(v.d))+'</small></span></div>'; }).join('')+'</div>'); return; }
   if(t.closest('#vgObsBtn')){ obsToggle(); return; }
+  if((b=t.closest('#vgMisBtn'))){ if(AR()){ toast(T('Bientôt disponible')); return; } var mcu=misCur(), mit=misAll().map(function(m){ return {l:misLib(m),v:m.id,on:!!mcu&&!mcu.none&&mcu.id===m.id}; }); mit.push({l:T('Sans mission'),v:'__none__',on:!!mcu&&mcu.none}); menu(b,T('Mission'),mit,function(v){ U.mis=v; U.doc=''; U.sub=''; saveUI(); all(); }); return; }
+  if((b=t.closest('#vgProjBtn'))){ if(AR()){ toast(T('Bientôt disponible')); return; } var pcu=projCur(), pit=projListe().map(function(x){ return {l:x.nom||x.id,v:x.id,on:x.id===pcu.id}; }); menu(b,T('Projet'),pit,function(v){ if(v===pcu.id) return; try{ sessionStorage.setItem('ch_page',PAGE); }catch(_){ } if(typeof G.pilotageSwitchProjet==='function') G.pilotageSwitchProjet(v); else toast(T('Bientôt disponible')); }); return; }
   if((b=t.closest('#vgSel3 .vgSbtn'))){ var key=b.dataset.k, bats=batNames(), it;
    if(key==='bat') it=(bats.length?bats:['—']).map(function(n){ return {l:n,v:n,on:(U.bat||bats[0])===n}; });
    else if(key==='niv') it=[{l:T('Tous les niveaux'),v:'',on:!U.niv}].concat(nivList().map(function(n){ return {l:n,v:n,on:U.niv===n}; }));
@@ -64902,6 +64933,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
  +'.vgTop{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:6px 0 10px}'
  +'.vgTop h2{font-size:18px;margin:0;font-family:var(--font-titre,inherit)}'
  +'.vgEsp{font-size:13px;font-weight:600;padding:4px 12px;border-radius:999px;background:var(--vg-soft);white-space:nowrap}'
+ +'.vgMisBtn{display:flex;align-items:center;gap:6px;min-height:44px;max-width:100%;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:start;cursor:pointer}.vgMisBtn span{min-width:0;overflow:hidden;text-overflow:ellipsis}.vgMisBtn i{font-style:normal;flex:none}'
  +'.vgWhere{flex:1 1 220px;color:var(--vg-mut);font-size:14px}.vgWhere b{color:var(--vg-ink)}'
  +'.vgLot{display:flex;gap:8px;align-items:center;color:var(--vg-mut);font-size:14px;margin:0}.vgLot select{max-width:200px}'
  +'.vgTabs{display:flex;gap:2px;border-bottom:1px solid var(--vg-line);margin-bottom:10px}'
