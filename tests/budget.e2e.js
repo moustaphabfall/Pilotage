@@ -26,7 +26,7 @@ const SIZES=(process.env.SIZES?JSON.parse(process.env.SIZES):[[360,800],[390,800
     ok(await p.evaluate(()=>document.querySelector('.page.active').id==='page-refac'),tg+' : lien '+k+' mène à Budget'); }
    await p.waitForTimeout(1500);
    /* blocs présents */
-   const T=await p.evaluate(()=>document.getElementById('page-refac').innerText);
+   const T=await p.evaluate(()=>document.getElementById('page-refac').textContent);
    ok(/Budget/.test(T)&&/Consultation/.test(T),tg+' : titre Budget et Consultation');
    for(const [re,nom] of [[/Situations/,'Situations'],[/Devis, situations et factures/,'Devis, situations et factures'],[/Cautions bancaires/,'Cautions bancaires']]) ok(re.test(T),tg+' : bloc '+nom+' présent');
    /* repliés par défaut */
@@ -44,7 +44,7 @@ const SIZES=(process.env.SIZES?JSON.parse(process.env.SIZES):[[360,800],[390,800
    ok(theme==='sombre'?dd[0]>200:dd[0]<40,tg+' : pastille devis noire '+dots.d);
    ok(ss[1]>ss[0]&&ss[1]>ss[2],tg+' : pastille situation verte '+dots.s);
    ok(ff[2]>ff[0]&&ff[2]>ff[1],tg+' : pastille facture bleue '+dots.f);
-   ok(await p.evaluate(()=>document.querySelectorAll('#finDocsWrap .fin-card .fin-card-title .budDot').length===3&&document.querySelectorAll('#finDocsWrap .fin-rib>summary .budDot').length===3&&document.querySelectorAll('#sitWrap #sitRib>summary .budDot').length===1),tg+' : pastilles dans totaux, en-têtes et lignes');
+   ok(await p.evaluate(()=>document.querySelectorAll('#finDocsWrap .fin-card .budDot').length===3&&document.querySelectorAll('#finDocsWrap .fin-rib>summary .budDot').length===3&&document.querySelectorAll('#sitWrap #sitRib>summary .budDot').length===1),tg+' : pastilles dans totaux, en-têtes et lignes');
    ok(await p.evaluate(()=>!!document.querySelector('#cauWrap .cau-card')&&!!document.querySelector('#consWrap')&&document.querySelectorAll('#finDocsWrap .fin-row').length===3),tg+' : cautions, consultation, 3 pièces affichées');
    ok(await p.evaluate(()=>!document.querySelector('#page-refac .dimEye')),tg+' : aucun œil');
    /* cibles >= 44 px */

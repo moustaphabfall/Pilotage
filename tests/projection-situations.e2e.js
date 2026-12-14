@@ -19,7 +19,7 @@ const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
    /* ancienne situation validée et ancienne vérifiée, créées avant ce moteur */
    const o=window.sitEng.creer(finAll().find(x=>x.id==='F2'),[],id=>null,{date:T}); o.id='S-OLD1'; o.numero=1; finAll().push(o); window.sitEng.valider(o,'Awa');
   });
-  await p.evaluate(()=>showPage('refac')); await p.waitForTimeout(2000);
+  await p.evaluate(()=>{ showPage('refac'); sitPageOpen(); }); await p.waitForTimeout(2000);
   let r=await p.evaluate(()=>{ const s=document.querySelector('#sitWrap #sitRib>summary'), big=document.querySelector('#sitWrap [data-sa=moteur]'); return {sum:s&&s.textContent,big:big?Math.round(big.getBoundingClientRect().height):0,txt:big&&big.textContent.trim(),rib:document.querySelectorAll('#sitWrap #sitRib').length,proj:!!document.querySelector('#sitWrap #cnProj,#sitWrap #cnDate'),rows:document.querySelectorAll('#sitWrap .sitTab tbody tr').length,oeil:/👁/.test(document.getElementById('sitWrap').innerHTML)}; });
   ok(r.rib===1&&/Situations/.test(r.sum)&&!/Projection/.test(r.sum)&&!r.proj,tg+' : un seul ruban « Situations », plus de ruban Projection'); ok(/Situation/.test(r.txt)&&r.big>=44,tg+' : gros bouton « Situation » (≥ 44 px)'); ok(!r.oeil,tg+' : aucun œil');
   /* mission A active : un seul devis listé */
@@ -66,7 +66,7 @@ const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
   r=await p.evaluate(()=>({m:document.getElementById('modalBody').innerText.slice(0,200),v:finAll().find(x=>x.type==='situation'&&x.devisId==='F1').verrou,dis:[...document.querySelectorAll('#modalBody [data-sp]')].every(x=>x.disabled)})); ok(/Validée/.test(r.m)&&r.v&&r.dis,tg+' : « Validée » : figée');
   /* une validée n'est jamais recalculée : le moteur crée une NOUVELLE situation */
   const before=await p.evaluate(()=>JSON.stringify(finAll().find(x=>x.type==='situation'&&x.devisId==='F1').lignes.map(l=>l.pct)));
-  await p.evaluate(()=>{ closeModal(); showPage('refac'); sitRender(); }); await p.waitForTimeout(300);
+  await p.evaluate(()=>{ closeModal(); showPage('refac'); sitPageOpen(); }); await p.waitForTimeout(300);
   await p.evaluate(()=>{ window.simMoteurOpen('F1'); }); await p.waitForTimeout(300); await p.evaluate(()=>{ document.querySelector('#modalBody [data-mo=save]').click(); }); await p.waitForTimeout(600);
   r=await p.evaluate(()=>{ const s=finAll().filter(d=>d.type==='situation'&&d.devisId==='F1').sort((a,b)=>a.numSit-b.numSit); return {n:s.length,nums:s.map(x=>x.numSit),v1:s[0].verrou,p1:JSON.stringify(s[0].lignes.map(l=>l.pct)),sim2:s[1]&&s[1].simulation&&s[1].statut==='brouillon'}; });
   ok(r.n===2&&r.v1&&r.p1===before&&r.sim2,tg+' : nouvelle simulation = nouvelle situation n°2 ; la validée n’a pas bougé ('+r.nums+')');
