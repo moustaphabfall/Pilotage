@@ -63946,7 +63946,13 @@ input[type="date"].ccDf:focus{background-image:none!important}
 
  /* ---------- état de l'écran (seulement des réglages de vue, gardés sur cet appareil) ---------- */
  var KEY_UI='vg_ui_'+projId(), KEY_LAY='vg_lay_'+projId(), KEY_FOLD='vg_fold_'+projId(), KEY_TRT='vg_trt_'+projId(), KEY_DRAFT='vg_draft_'+projId();
- var U=Object.assign({des:false,cotes:false,view:'all',ent:'mai',pv:'Tableau',sub:'',doc:'',bat:'',niv:'',vue:'3D',f:'maq',lot:'',q:'',pp:false,fl:false,cols:{lot:1,date:1,fmt:0},kind:'rapport',doms:['P'],typ:'',ent2:''},lsGet(KEY_UI,{}));
+
+ /* ---------- type d'espace : UNE seule source (pilotageType() du workspace actif), relue à chaque rendu ----------
+    Les réglages de vue (clés ci-dessus) sont propres à chaque workspace : ils sont relus quand le workspace ou son type change. */
+ function typeEsp(){ try{ return G.pilotageType?G.pilotageType():'entreprise_generale'; }catch(_){ return 'entreprise_generale'; } }
+ var SCOPE=projId()+'|'+typeEsp();
+ function Udef(){ return {des:false,cotes:false,view:'all',ent:'mai',pv:'Tableau',sub:'',doc:'',bat:'',niv:'',vue:'3D',f:'maq',lot:'',q:'',pp:false,fl:false,cols:{lot:1,date:1,fmt:0},kind:'rapport',doms:['P'],typ:'',ent2:''}; }
+ var U=Object.assign(Udef(),lsGet(KEY_UI,{}));
  if(!U.cols) U.cols={lot:1,date:1,fmt:0};
  if(!Array.isArray(U.doms)||!U.doms.length) U.doms=['P'];
  var tmpUI={rev:0,pend:null,cur:null,sel:null,files:[],fobjs:[],doc:null,done:''};
@@ -64194,6 +64200,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
   vb.textContent=last?('V'+last.v):'V—'; vb.disabled=!last; $('#vgMv').textContent=last?('V'+last.v):'V—';
   if(last) vb.setAttribute('data-tip','Version '+last.v+' · '+fd(last.d)+'|Dernière modification : '+last.t+'|Touchez pour voir toutes les versions'); else vb.setAttribute('data-tip','Aucune version datée pour l’instant|Elles apparaissent à chaque ajout d’un élément.');
   vb.setAttribute('aria-label',last?('Version du projet V'+last.v):'Version du projet : aucune');
+  espLabel();
   $('#vgWhere').innerHTML='<b>'+esc(scopeName())+'</b>';
   var sel=$('#vgLot'), cur=U.lot; sel.innerHTML='<option value="">'+esc(T('Tous les lots'))+'</option>'+lots().map(function(l){ return '<option value="'+esc(l.nom)+'"'+(l.nom===cur?' selected':'')+'>'+esc(l.nom)+'</option>'; }).join('');
   if(cur&&lots().every(function(l){ return l.nom!==cur; })){ U.lot=''; sel.value=''; }
@@ -65138,6 +65145,23 @@ input[type="date"].ccDf:focus{background-image:none!important}
   +'<section class="vgZone vgPane vgPb" aria-label="Demandes traitées"><div class="vgTag"><span>'+esc(T('Demandes traitées'))+'</span><b id="vgNbTr">0</b></div><div class="vgRq" id="vgTrt"></div></section></div>'
   +'</div></div>';
  }
+ /* libellé de l'en-tête et marque data-esp : toujours déduits du type d'espace actif (jamais figés dans le squelette) */
+ function espLabel(){
+  var t=typeEsp(), be=t==='bureau_etudes', eg=t==='entreprise_generale', e=$('#vgEsp'), r=$('#vgRoot');
+  if(e) e.textContent=T(be?'Espace BE · Bureau d’études':eg?'Espace EG · Entreprise générale':'Espace · '+(G.PG_TYPES&&G.PG_TYPES[t]||t));
+  if(r) r.setAttribute('data-esp',be?'be':eg?'eg':'autre');
+ }
+ /* changement de workspace ou de type d'espace (chargement tardif, bascule) : réglages relus pour CE workspace, puis tout est redessiné */
+ function espSync(){
+  var sig=projId()+'|'+typeEsp(); if(sig===SCOPE) return; SCOPE=sig;
+  KEY_UI='vg_ui_'+projId(); KEY_LAY='vg_lay_'+projId(); KEY_FOLD='vg_fold_'+projId(); KEY_TRT='vg_trt_'+projId(); KEY_DRAFT='vg_draft_'+projId(); KEY_DES='vg_des_'+projId();
+  U=Object.assign(Udef(),lsGet(KEY_UI,{})); if(!U.cols) U.cols={lot:1,date:1,fmt:0}; if(!Array.isArray(U.doms)||!U.doms.length) U.doms=['P'];
+  FOLD=lsGet(KEY_FOLD,{}); LAY=Object.assign({},lsGet(KEY_LAY,{}));
+  tmpUI.pend=null; tmpUI.rev=0; tmpUI.cur=null; tmpUI.sel=null; tmpUI.files=[]; tmpUI.fobjs=[]; tmpUI.done='';
+  try{ MQ.M=null; MQ.geo=null; MQ.tried=0; MQ.msg=''; }catch(_){ }
+  var pg=$('#page-'+PAGE);
+  if(built&&pg&&!AR()){ var d=$('#vgDesc'); if(d) d.value=lsGet(KEY_DRAFT,''); espLabel(); try{ layApply(); }catch(_){ } if(pg.classList.contains('active')){ all(); try{ layH(); }catch(_){ } } }
+ }
  var built=false;
  function build(){
   var pg=$('#page-'+PAGE); if(!pg||built) return; built=true;
@@ -65335,17 +65359,19 @@ input[type="date"].ccDf:focus{background-image:none!important}
   },function(e){ if(!DEP) return; DEP.busy=false; DEP.msg=T('Le fichier n’a pas pu être déposé.'); depRender(); });
  }
  /* ---------- onglet et page ---------- */
- function isEG(){ try{ var pj=G.PILOTAGE_PROJET; if(pj&&pj.fonction==='Élève stagiaire') return false; return !G.pilotageType||G.pilotageType()==='entreprise_generale'||G.pilotageType()==='bureau_etudes'; }catch(_){ return true; } }
+ function vgAutorise(){ try{ var pj=G.PILOTAGE_PROJET; if(pj&&pj.fonction==='Élève stagiaire') return false; return !G.pilotageType||G.pilotageType()==='entreprise_generale'||G.pilotageType()==='bureau_etudes'; }catch(_){ return true; } }
  function isBE(){ try{ return !!(G.pilotageType&&G.pilotageType()==='bureau_etudes'); }catch(_){ return false; } }
  function canSee(){ try{ return typeof G.pgCan!=='function'||G.pgCan('dashboard')!==false; }catch(_){ return true; } }
- function syncTab(){ var b=$('.tab[data-page="'+PAGE+'"]'); if(!b) return; var ok=isEG()&&canSee(); b.hidden=!ok; b.style.display=ok?'':'none'; var dash=$('.tab[data-page="dashboard"]'); if(ok&&dash&&dash.nextElementSibling!==b) dash.insertAdjacentElement('afterend',b); }
+ function syncTab(){ var b=$('.tab[data-page="'+PAGE+'"]'); if(!b) return; var ok=vgAutorise()&&canSee(); b.hidden=!ok; b.style.display=ok?'':'none'; var dash=$('.tab[data-page="dashboard"]'); if(ok&&dash&&dash.nextElementSibling!==b) dash.insertAdjacentElement('afterend',b); }
  function install(){
   if($('#page-'+PAGE)) return; var menu=$('#tabMenu'), dash=$('.tab[data-page="dashboard"]'), ref=$('#page-dashboard'); if(!menu||!dash||!ref) return;
   var b=document.createElement('button'); b.className='tab'; b.dataset.page=PAGE; b.type='button'; b.textContent='🧭 Vue globale'; b.setAttribute('onclick',"tabHome('"+PAGE+"')"); dash.insertAdjacentElement('afterend',b);
   var pg=document.createElement('div'); pg.className='page'; pg.id='page-'+PAGE; ref.insertAdjacentElement('afterend',pg);
-  var sp=G.showPage; if(typeof sp==='function'&&!sp.__vg){ var g=function(p){ var r=sp.apply(this,arguments); if(p===PAGE){ try{ build(); if(!AR()){ all(); layH(); } }catch(e){ console.error(e); } } else { wfStop(); popClose(); tipHide(); mqLeave(); } return r; }; g.__vg=1; G.showPage=g; }
-  var ra=G.renderAll; if(typeof ra==='function'&&!ra.__vg){ var g2=function(){ var r=ra.apply(this,arguments); try{ syncTab(); var pgE=$('#page-'+PAGE); if(built&&pgE&&pgE.classList.contains('active')&&!AR()){ head(); left(); center(); acts(); } }catch(_){ } return r; }; g2.__vg=1; G.renderAll=g2; }
+  var sp=G.showPage; if(typeof sp==='function'&&!sp.__vg){ var g=function(p){ var r=sp.apply(this,arguments); if(p===PAGE){ try{ espSync(); build(); if(!AR()){ all(); layH(); } }catch(e){ console.error(e); } } else { wfStop(); popClose(); tipHide(); mqLeave(); } return r; }; g.__vg=1; G.showPage=g; }
+  var ra=G.renderAll; if(typeof ra==='function'&&!ra.__vg){ var g2=function(){ var r=ra.apply(this,arguments); try{ espSync(); syncTab(); var pgE=$('#page-'+PAGE); if(built&&pgE&&pgE.classList.contains('active')&&!AR()){ head(); left(); center(); acts(); } }catch(_){ } return r; }; g2.__vg=1; G.renderAll=g2; }
   syncTab(); setTimeout(syncTab,1500); setTimeout(syncTab,4000);
+  /* le workspace actif est fourni après le chargement (et peut changer sans rechargement) : on le surveille, seul un changement redessine */
+  setInterval(function(){ try{ espSync(); }catch(_){ } },500);
   document.addEventListener('click',onClick); G.addEventListener('bina:observation-pose',function(e){ obsOpen(e&&e.detail); });
   document.addEventListener('keydown',function(e){ if(e.key==='Escape'){ popClose(); tipHide(); } });
   window.addEventListener('resize',function(){ popClose(); layH(); });
