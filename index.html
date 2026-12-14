@@ -2180,12 +2180,12 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
   var c=e.code, h='', b='';
   if(c==='reduction'){
    h='<h3>Sauvegarde mise en attente</h3><p>Cette sauvegarde supprimerait beaucoup de données : vérifiez avant de continuer.</p>'
-    +'<p>En ligne : <b>'+E(lib(e.avant&&e.avant.cnt)||fmtTaille(e.avant&&e.avant.size))+'</b><br>Cet appareil : <b>'+E(lib(e.apres&&e.apres.cnt)||fmtTaille(e.apres&&e.apres.size))+'</b></p>'
+    +'<p>En ligne : <b>'+E(lib(e.avant&&e.avant.cnt)||fmtTaille(e.avant&&e.avant.size))+'</b><br>Après cette sauvegarde : <b>'+E(lib(e.apres&&e.apres.cnt)||fmtTaille(e.apres&&e.apres.size))+'</b></p>'
     +'<p style="font-size:13px;opacity:.8">Dans tous les cas, une copie de l’état en ligne est gardée dans les versions précédentes.</p>';
    b='<button class="ghost" data-pa="garder-ligne">Garder l’état actuel</button><button class="primary" data-pa="envoyer">Envoyer quand même</button>';
   } else if(c==='conflit'){
-   h='<h3>Un autre appareil a enregistré</h3><p>Les données en ligne sont plus récentes que celles de cet appareil. Rien n’est envoyé tant que vous n’avez pas choisi.</p>';
-   b='<button class="ghost" data-pa="garder-ligne">Garder l’état en ligne</button><button class="primary" data-pa="fusionner">Fusionner</button><button class="ghost" data-pa="envoyer">Envoyer quand même</button>';
+   h='<h3>Un autre appareil a enregistré</h3><p>La version en ligne est la seule référence : elle est affichée. Vos dernières modifications sont gardées de côté (bouton 🛟).</p>';
+   b='<button class="primary" data-pa="garder-ligne">Afficher la version en ligne</button>';
   } else if(c==='introuvable'){
    h='<h3>Données en ligne introuvables</h3><p>Ce projet avait des données en ligne mais elles ne sont pas lisibles pour l’instant. Il s’agit probablement d’un souci de connexion. Rien n’est envoyé.</p>';
    b='<button class="ghost" data-pa="relire">Réessayer la lecture</button>'+(admin()?'<button class="ghost" data-pa="versions">Versions précédentes</button>':'')+'<button class="ghost" data-pa="envoyer">Envoyer quand même</button>';
@@ -7868,8 +7868,9 @@ document.addEventListener('click',e=>{ const b=e.target.closest&&e.target.closes
 
 
 /* ===================== SUPABASE (stockage central des données) ===================== */
-const SUPABASE_URL = (window.PILOTAGE_CONFIG&&window.PILOTAGE_CONFIG.url)||'https://mejwjoyumcuxvaqfooxq.supabase.co';
-const SUPABASE_KEY = (window.PILOTAGE_CONFIG&&window.PILOTAGE_CONFIG.anonKey)||'sb_publishable_vj5RIBOrB4SgMGf00bOmyg_B4rvR4aZ';
+/* Serveur : l'adresse et la clé publique sont définies UNE SEULE FOIS, dans config.js (PILOTAGE_CONFIG.url / .anonKey). Changer de serveur = modifier ce seul fichier. */
+const SUPABASE_URL = (window.PILOTAGE_CONFIG&&window.PILOTAGE_CONFIG.url)||'';
+const SUPABASE_KEY = (window.PILOTAGE_CONFIG&&window.PILOTAGE_CONFIG.anonKey)||'';
 const SUPABASE_TABLE = 'pilotage_state';
 const SUPABASE_ROW_ID = 'main';
 let SB_ENABLED = true, sbSyncTimer = null, sbBusy = false, sbHold = false;
@@ -8052,16 +8053,16 @@ async function pushToSupabase(){
     if(e && e.prot){ sbDirty(true); window._sbForce=false; protGerer(e); return; }
     console.error('Supabase sync erreur', e);
     sbDirty(true);
-    if(navigator.onLine===false) setSyncStatus('ko','📴 Hors ligne — saisies gardées sur l’appareil, envoi au retour du réseau');
-    else setSyncStatus('ko','Hors ligne — non synchronisé ('+String((e&&(e.code||e.message))||e).slice(0,60)+') · nouvel essai automatique');
+    if(navigator.onLine===false) setSyncStatus('ko','📴 Hors connexion : modifications en attente, envoi au retour du réseau');
+    else setSyncStatus('ko','Hors connexion : modifications en attente ('+String((e&&(e.code||e.message))||e).slice(0,60)+') · nouvel essai automatique');
     sbRetryLater();
   } finally { sbBusy = false; window._sbFinEnvoi = Date.now(); }
 }
-/* Mode hors ligne : tout est enregistré sur l'appareil ; dès que le réseau revient, les saisies en attente partent en ligne */
+/* Hors connexion : seules les modifications NON confirmées en ligne restent en attente sur l'appareil (file d'envoi, pas une source concurrente) ; dès que le réseau revient, les saisies en attente partent en ligne */
 let _sbRetryT=null, _sbRetryN=0;
 function sbRetryLater(){ clearTimeout(_sbRetryT); const d=Math.min(60000, 5000*Math.pow(2,Math.min(_sbRetryN++,4))); _sbRetryT=setTimeout(()=>{ if(document.visibilityState==='hidden') return; if(sbDirty() && navigator.onLine!==false) pushToSupabase(); else if(sbDirty()) sbRetryLater(); }, d); }
 window.addEventListener('online',()=>{ _sbRetryN=0; if(sbDirty()){ setSyncStatus('pending','🔄 Réseau revenu — envoi des saisies hors ligne…'); setTimeout(pushToSupabase, 800); } });
-window.addEventListener('offline',()=>{ setSyncStatus('ko','📴 Hors ligne — saisies gardées sur l’appareil, envoi au retour du réseau'); });
+window.addEventListener('offline',()=>{ setSyncStatus('ko','📴 Hors connexion : modifications en attente, envoi au retour du réseau'); });
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible' && sbDirty() && navigator.onLine!==false) setTimeout(pushToSupabase, 500); });
 /* ===== Lecture en ligne : une seule initialisation active, relances espacées avec attente croissante PARTAGÉE entre onglets, rien dans les onglets en arrière-plan ===== */
 const LECT_KEY = 'pilotage_lecture_ko', LECT_MAX = 6;
@@ -8100,7 +8101,7 @@ async function initSupabaseSync(opt){
   try{ return await initSupabaseSyncImpl(opt||{}); } finally { _initBusy=false; }
 }
 async function initSupabaseSyncImpl(opt){
-  if(!SB_ENABLED){ setSyncStatus('off','Stockage local uniquement'); return; }
+  if(!SB_ENABLED){ setSyncStatus('off','Stockage en ligne non configuré'); return; }
   setSyncStatus('pending','Connexion au stockage en ligne…');
   try{
     const remote = await sbPull();
@@ -8137,21 +8138,14 @@ async function initSupabaseSyncImpl(opt){
       setSyncStatus('ok','Synchronisé (données en ligne)'); blobPullMissing();
       setTimeout(()=>{ try{ window.protNotifierOrphelins(window._protInst); }catch(e){} },1500);
     };
-    let synced=false; try{ synced=localStorage.getItem('pilotage_synced')==='1'; }catch(e){}
-    const differ = remote && remote.data && Math.abs(nr-nl) > 0.1*Math.max(nr,nl,1);
-    /* état plus ancien que celui du cloud : un autre appareil a enregistré depuis la dernière synchronisation de celui-ci */
+    /* La version en ligne est la seule référence : aucun choix n'est demandé. Seules des saisies pas encore confirmées en ligne (file d'envoi) peuvent exister ici ; si un autre appareil a enregistré entre-temps, elles sont mises de côté (🛟) et signalées, jamais écrasées en silence. */
     let baseTs=''; try{ baseTs=localStorage.getItem('pilotage_base_'+protPid())||''; }catch(e){}
     const cL=window.protEng.compter(state), cR=(remote&&remote.data)?window.protEng.compter(remote.data):null;
     const autre = !!(remote&&remote.data&&baseTs&&remote.updated_at&&remote.updated_at!==baseTs);
     const diffCnt = !!(cR && Object.keys(cR).some(k=>cL[k]!==cR[k]));
     const conflit = !!(remote && remote.data && sbDirty() && (autre || (!baseTs && diffCnt)));
-    if(remote && remote.data && (!synced || differ || conflit)){
-      const dt=remote.updated_at?new Date(remote.updated_at).toLocaleString('fr-FR'):'?';
-      window._sbAdopt=adopt; window._sbKeepLocal=async()=>{ closeModal(); if(!snap('pilotage_bak_remote',remote.data,nr)) exportData(); sbHold=false; window._sbForce=true; protOk(true); await pushToSupabase(); };
-      window._sbMerge=()=>{ closeModal(); protAct('fusionner'); };
-      const lib=window.protLib||(()=>'');
-      openModal(`<h3>Synchronisation : quelle version garder ?</h3><p>En ligne : <b>${esc(lib(cR)||nr+' ouvrages')}</b> (enregistrées le ${dt}).<br>Cet appareil : <b>${esc(lib(cL)||nl+' ouvrages')}</b>.</p><p style="font-size:12.5px;color:var(--ink-soft);">L'autre version est mise de côté automatiquement : le bouton 🛟 permet de la restaurer. « Fusionner » garde les deux : rien n'est supprimé.</p><div class="modal-actions" style="flex-wrap:wrap;gap:8px;"><button class="primary" onclick="_sbMerge()">Fusionner</button><button class="ghost" onclick="_sbKeepLocal()">Garder cet appareil</button><button class="ghost" onclick="closeModal();_sbAdopt()">Utiliser la version en ligne</button></div>`);
-      sbHold=true; setSyncStatus('pending','En attente de votre choix…');
+    if(conflit){
+      adopt(); setTimeout(()=>{ try{ miniAlert('Des modifications de cet appareil n’avaient pas encore été enregistrées en ligne et un autre appareil a enregistré entre-temps. La version en ligne est affichée ; vos modifications sont gardées de côté (bouton 🛟).'); }catch(e){} },400);
       return;
     }
     if(remote && remote.data && !sbDirty()){
@@ -8165,7 +8159,7 @@ async function initSupabaseSyncImpl(opt){
   } catch(e){
     console.error('Supabase indisponible', e);
     if(e && e.prot){ sbHold=true; setSyncStatus('ko','Chargement en ligne incomplet — sauvegarde en pause'); if(!(opt&&opt.auto)){ try{ window.protRefusOuvrir(e); }catch(_){} } if(window.PILOTAGE_SB) lectEchec(e); return; }
-    setSyncStatus('ko','Hors ligne — stockage local uniquement ('+String((e&&(e.code||e.message))||e).slice(0,80)+')');
+    setSyncStatus('ko','Hors connexion : modifications en attente ('+String((e&&(e.code||e.message))||e).slice(0,80)+')');
     /* lecture impossible (réseau, connexion) : nouvel essai espacé (attente croissante, plafond) ; en attendant AUCUNE sauvegarde ne part */
     if(!(opt&&opt.auto) && navigator.onLine!==false && window.PILOTAGE_SB){ try{ window.protRefusOuvrir({prot:true, code:'lecture'}); }catch(_){} }
     if(window.PILOTAGE_SB) lectEchec(e);
@@ -8173,6 +8167,9 @@ async function initSupabaseSyncImpl(opt){
 }
 /* Sauvegarde refusée par un garde-fou : on attend le choix de l'utilisateur, rien n'est écrasé */
 function protGerer(e){
+  if(e.code==='conflit'){ /* un autre appareil a enregistré : la version en ligne est adoptée, les saisies en attente sont gardées de côté (🛟) */
+    protAdopterCloud().then(()=>{ try{ miniAlert('Un autre appareil a enregistré. La version en ligne est affichée ; vos dernières modifications sont gardées de côté (bouton 🛟).'); }catch(_){} }).catch(()=>{ sbHold=true; setSyncStatus('pending','En attente de la lecture en ligne…'); try{ window.protRefusOuvrir({prot:true,code:'lecture'}); }catch(_){} });
+    return; }
   if(e.code==='non_charge'){ setSyncStatus('pending','En attente du chargement des données en ligne…'); sbRetryLater(); return; }
   sbHold=true; setSyncStatus('pending','En attente de votre choix…');
   try{ window.protRefusOuvrir(e); }catch(_){}
@@ -8191,16 +8188,6 @@ window.protAct = async function(a){
     closeModal();
     if(a==='garder-ligne') await protAdopterCloud();
     else if(a==='envoyer'){ window._sbForce=true; sbHold=false; protOk(true); setSyncStatus('pending','Enregistrement…'); await pushToSupabase(); }
-    else if(a==='fusionner'){
-      const remote = await sbPull(); if(!(remote&&remote.data)) throw new Error('aucune donnée en ligne');
-      try{ localStorage.setItem('pilotage_bak_local', JSON.stringify({ts:Date.now(),n:(state.tasks||[]).length,s:lightJSON(state)})); }catch(e){}
-      const r = window.protEng.fusionner(remote.data, JSON.parse(JSON.stringify(state)));
-      state = mergeState(r.etat); try{ userRebase(); }catch(e){}
-      sbHold=false; protOk(true); sbDirty(true);
-      try{ localStorage.setItem('pilotage_state', lightJSON(state)); }catch(e){}
-      renderAll(); await pushToSupabase();
-      miniAlert('Fusion faite : '+r.ajoutes+' élément(s) de cet appareil ont été ajoutés aux données en ligne.');
-    }
     else if(a==='relire'){ sbHold=false; clearTimeout(_initT); clearInterval(_initCpt); await initSupabaseSync({manuel:true}); }
     else if(a==='versions') window.protVersionsOuvrir();
   }catch(e){ console.error(e); if(typeof miniAlert==='function') miniAlert('Action impossible : '+String((e&&e.message)||e).slice(0,120)); }
@@ -8209,7 +8196,7 @@ function openRestore(){
   const rd=k=>{ try{ return JSON.parse(localStorage.getItem(k)); }catch(e){ return null; } };
   const L=rd('pilotage_bak_local'), R=rd('pilotage_bak_remote');
   const row=(b,k,lbl)=>b?`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:8px 0;"><span>${lbl} : <b>${b.n}</b> ouvrages (${new Date(b.ts).toLocaleString('fr-FR')})</span><button class="ghost" onclick="restoreBackup('${k}')">Restaurer</button></div>`:'';
-  openModal(`<button class="close-x" onclick="closeModal()" aria-label="Fermer" title="Fermer">×</button><h3>🛟 Sauvegardes de sécurité</h3>${row(L,'pilotage_bak_local','Données de cet appareil avant utilisation de la version en ligne')}${row(R,'pilotage_bak_remote','Version en ligne avant remplacement par cet appareil')}${(!L&&!R)?'<p class="empty-note">Aucune sauvegarde de sécurité sur cet appareil.</p>':''}<p style="font-size:12.5px;color:var(--ink-soft);">Restaurer remplace les données affichées ; l\'état actuel est lui-même mis de côté.</p>`);
+  openModal(`<button class="close-x" onclick="closeModal()" aria-label="Fermer" title="Fermer">×</button><h3>🛟 Sauvegardes de sécurité</h3>${row(L,'pilotage_bak_local','Modifications non envoyées, mises de côté avant d’afficher la version en ligne')}${row(R,'pilotage_bak_remote','Version en ligne avant remplacement par cet appareil')}${(!L&&!R)?'<p class="empty-note">Aucune sauvegarde de sécurité sur cet appareil.</p>':''}<p style="font-size:12.5px;color:var(--ink-soft);">Restaurer remplace les données affichées ; l\'état actuel est lui-même mis de côté.</p>`);
 }
 function restoreBackup(k){
   try{ const b=JSON.parse(localStorage.getItem(k)); if(!b) return;
