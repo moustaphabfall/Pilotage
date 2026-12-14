@@ -108,7 +108,7 @@ body.apcx-on #rtFloat{transition:opacity .25s}
 /* Drapeaux de fonctionnalités (config.js : PILOTAGE_CONFIG.fonctions = { demarches: true|false }). Une seule fonction lue par tout le code : window.fonctionActive('demarches').
    Le module Démarches est désactivé par défaut : faux = onglet, page, pastilles, bloc du tableau de bord, colonnes, exports, notifications, rappels, jeu de démonstration et liens ?dem= n'existent plus à l'écran ; les données déjà saisies restent intactes. */
 (function(G){ var DEFAUT={demarches:false}; G.fonctionActive=function(nom){ try{ var f=(G.PILOTAGE_CONFIG&&G.PILOTAGE_CONFIG.fonctions)||{}; if(f[nom]===true) return true; if(f[nom]===false) return false; return nom in DEFAUT?DEFAUT[nom]:true; }catch(_){ return nom in DEFAUT?DEFAUT[nom]:true; } }; })(window);
-</script><script>window.OCR_LOCAL="ocr/";</script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script><script src="vendor/msal-browser.min.js"></script><script src="accueil.js"></script><script src="supabase-adapter.js"></script><script src="sharepoint-adapter.js"></script><script src="lib/planvec.js" defer></script><script src="lib/depot-document.js" defer></script><style id="noEff">
+</script><script>window.OCR_LOCAL="ocr/";</script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script><script src="vendor/msal-browser.min.js"></script><script src="accueil.js"></script><script src="supabase-adapter.js"></script><script src="sharepoint-adapter.js"></script><script src="lib/planvec.js" defer></script><script src="lib/depot-document.js" defer></script><script src="lib/docx-export.js" defer></script><style id="noEff">
 /* effectif retiré de l'interface */
 .ruban[onclick*="toggleEffectifRuban"],#effectifSection,#rtEff,.eff-tg,.eff-sw,.eff-help,.eff-tot,.eff-bar .eff-chip,.eff-placing,.role-badge[title^="Effectif"],#previsionnelRapide,#pointageRapide,.field:has(#ov-eff),.field:has(#e-effectif){display:none!important}
 #rtEffBar input[type=date],#rtEffBar button[onclick*="eff"],#rtEffBar button[onclick*="rtFit"]{display:none!important}
@@ -61626,7 +61626,9 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
    mb.onclick=async e=>{ const b=e.target.closest('[data-cm]'); if(!b) return; const k=b.dataset.cm; lire();
     if(k==='x'){ closeModal(); if(CM&&CM.retour) retourFiche(); return; } if(k==='maj'){ dessiner(false); return; }
     const objet=g('cm-obj').value.trim()||CM.m.nom, corps=g('cm-corps').value; retenir(); const nom=pdfTxt(String(objet).normalize('NFD').replace(/[̀-ͯ]/g,'')).replace(/[^A-Za-z0-9 _-]+/g,'').trim().slice(0,60)||'courrier';
-    if(k==='word'){ dl(new Blob([motWord(objet,corps)],{type:'application/msword'}),nom+'.doc'); return; }
+    if(k==='word'){ if(lang()==='ar'){ clip('Bientôt disponible'); return; }
+     try{ if(!G.DocxExport) throw new Error('docx'); dl(G.DocxExport.build('courrier',{objet,corps,projet:chantierNom(),date:frDate(auj()),mention:RELIRE}),nom+'.docx'); }
+     catch(_){ dl(new Blob([motWord(objet,corps)],{type:'application/msword'}),nom+'.doc'); clip('Le fichier Word moderne n\'a pas pu être créé : ancien format .doc enregistré à la place.'); } return; }
     try{ const Js=await loadPdfLibs(); const bl=pdfCourrier(Js,objet,corps); if(k==='pdf'){ dl(bl,nom+'.pdf'); return; }
      if(k==='join'){ const src=await new Promise((res,rej)=>{ const fr=new FileReader(); fr.onload=()=>res(fr.result); fr.onerror=()=>rej(fr.error); fr.readAsDataURL(bl); }); const p={id:'P'+Date.now().toString(36),name:nom+'.pdf',src}; CM.onJoindre(p); clip('Courrier joint à la démarche : enregistrez la démarche.'); closeModal(); if(CM.retour) retourFiche(); } }catch(_){ clip('Le PDF n\'a pas pu être créé.'); } };
   };
@@ -64520,12 +64522,27 @@ input[type="date"].ccDf:focus{background-image:none!important}
    doc.save(rapFileName(P,'pdf'));
   });
  }
+ /* Vrai fichier Word (.docx) : modèle choisi selon le type de la demande ; en cas d'erreur, l'ancien export (HTML enregistré en .doc) reste disponible */
+ function rapModele(P){ var t=nk([P&&P.typ,P&&P.kind].join(' ')); return /suivi|avancement|point/.test(t)?'suivi':/demande|autorisation|validation|reserve/.test(t)?'demande':'rapport'; }
+ function rapDocx(P){
+  var D=G.DocxExport; if(!D) throw new Error('docx'); var R=P.rap, pj=G.PILOTAGE_PROJET||{}, pr=(ST()||{}).projet||{}, m=rapModele(P);
+  var secs=secsOf(R).map(function(s){ return {titre:s.titre,texte:s.texte,points:arr(s.points),tableau:s.tableau||null}; });
+  return D.build(m,{titre:R.titre,sousTitre:[P.typ,P.scope].filter(Boolean).join(' · '),projet:pj.nom||pr.nom||'',mission:P.lot||'',date:fdc(today()),
+   cartouche:[[T('Type'),P.typ],[T('Périmètre'),P.scope],[T('Lot'),P.lot],[T('Date'),fdc(today())]],sections:secs,pieces:arr(P.files),piecesNote:photoNote(P),
+   mention:T('Rapport rédigé par l’IA à partir des données du projet. À relire avant diffusion.')});
+ }
+ function exportWord(P){
+  try{ if(G.dimLang&&G.dimLang()==='ar'){ toast(T('Bientôt disponible')+' : Word — قريبًا'); return; }
+   dlBlob(rapDocx(P),rapFileName(P,'docx')); toast(T('Word')+' : '+T('rapport enregistré')); }
+  catch(e){ try{ console.error('export-docx',e); }catch(_){ }
+   dlBlob(new Blob([rapWord(P)],{type:'application/msword'}),rapFileName(P,'doc')); toast(T('Le fichier Word moderne n’a pas pu être créé : ancien format .doc enregistré à la place.')); }
+ }
  function exporter(){
   var P=tmpUI.pend;
   if(anaOn(P)){ if(U.f==='x'){ dlBlob(new Blob([G.AnalyseMaquette.csv(P.ana)],{type:'text/csv;charset=utf-8'}),'analyse-maquette-'+today()+'.csv'); toast(T('Excel')+' : '+T('tableau enregistré (ouvre dans Excel)')); } else toast(T('Bientôt disponible')+' : '+T('choisissez Excel pour exporter ce tableau.')); return; }
   if(!isIa(P)||P.st!=='ok'||!P.rap){ toast(T('Bientôt disponible')+' : '+T('l’export arrive avec l’IA.')); return; }
   var f=U.f;
-  if(f==='w'){ dlBlob(new Blob([rapWord(P)],{type:'application/msword'}),rapFileName(P,'doc')); toast(T('Word')+' : '+T('rapport enregistré')); return; }
+  if(f==='w'){ exportWord(P); return; }
   if(f==='x'){ dlBlob(new Blob([rapCsv(P)],{type:'text/csv;charset=utf-8'}),rapFileName(P,'csv')); toast(T('Excel')+' : '+T('rapport enregistré (ouvre dans Excel)')); return; }
   if(f==='pdf'){ rapPdf(P).then(function(){ toast(T('PDF')+' : '+T('rapport enregistré')); }).catch(function(){ toast(T('Le PDF n’a pas pu être créé sur cet appareil.')); }); return; }
   toast(T('Bientôt disponible')+' : '+T('un rapport ne modifie pas la maquette.'));

@@ -85,7 +85,7 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42
  ok(await p.evaluate(()=>document.querySelectorAll('.vgFoldH .vgArr').length>0&&!/👁/.test(document.body.innerText)),'flèches, pas d’œil');
  { const p1=await pos(); ok(p1===pos0,'cadres immobiles après réponse '+(p1===pos0?'':pos0+' => '+p1)); }
  /* formats */
- await p.selectOption('#vgFmt','w'); let [d1]=await Promise.all([p.waitForEvent('download',{timeout:8000}),p.click('#vgExp')]); ok(/^rapport-.*\.doc$/.test(d1.suggestedFilename()),'Word : fichier .doc ('+d1.suggestedFilename()+')');
+ await p.selectOption('#vgFmt','w'); let [d1]=await Promise.all([p.waitForEvent('download',{timeout:8000}),p.click('#vgExp')]); ok(/^rapport-.*\.docx$/.test(d1.suggestedFilename()),'Word : fichier .docx ('+d1.suggestedFilename()+')');
  await p.selectOption('#vgFmt','x'); [d1]=await Promise.all([p.waitForEvent('download',{timeout:8000}),p.click('#vgExp')]); ok(/\.csv$/.test(d1.suggestedFilename()),'Excel : fichier .csv');
  ok(await p.evaluate(()=>/Garde-corps manquant/.test(document.querySelector('#vgView').textContent)),'Excel : aperçu tableau');
  await p.selectOption('#vgFmt','pdf'); [d1]=await Promise.all([p.waitForEvent('download',{timeout:20000}),p.click('#vgExp')]); ok(/\.pdf$/.test(d1.suggestedFilename()),'PDF : fichier .pdf (jsPDF local)');

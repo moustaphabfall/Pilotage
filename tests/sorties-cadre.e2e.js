@@ -65,7 +65,7 @@ const WIDTHS=[[360,800],[390,844],[600,900],[820,1000],[1024,800],[1180,820],[84
    ok(await p.evaluate(()=>{ const x=document.querySelector('#vgExp'); return !x.hidden&&x.getBoundingClientRect().height>=44&&getComputedStyle(x).backgroundColor==='rgba(0, 0, 0, 0)'; }),tag+' : un seul bouton d’export discret (sans fond)');
    /* le Format détermine l'export */
    await p.selectOption('#vgFmt','w'); ok(await p.evaluate(()=>/Word/.test(document.querySelector('#vgExp').textContent)),tag+' : Word choisi, l’export le dit');
-   let [d]=await Promise.all([p.waitForEvent('download',{timeout:8000}),p.click('#vgExp')]); ok(/\.doc$/.test(d.suggestedFilename()),tag+' : export Word (.doc)');
+   let [d]=await Promise.all([p.waitForEvent('download',{timeout:8000}),p.click('#vgExp')]); ok(/\.docx$/.test(d.suggestedFilename()),tag+' : export Word (.docx)');
    await p.selectOption('#vgFmt','x'); [d]=await Promise.all([p.waitForEvent('download',{timeout:8000}),p.click('#vgExp')]); ok(/\.csv$/.test(d.suggestedFilename()),tag+' : export Excel (.csv)');
    ok(g.filSansCadre&&(await geo(p)).filSansCadre,tag+' : fil sans cadre après changement de format');
    ok(errs.length===0,tag+' : 0 erreur de page : '+errs.slice(0,2).join(' | '));

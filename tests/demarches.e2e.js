@@ -47,7 +47,7 @@ const FILE=require('path').resolve(process.argv[2]||'index.html'); const OUT=pro
   ok(await p.evaluate(()=>/à relire par vous/.test(document.getElementById('modalBody').innerText)),W+' modèle : mention à relire');
   await p.selectOption('#cm-m','prolongation'); await p.waitForTimeout(200); await p.fill('#cm-ad','12 rue des Pins'); await p.fill('#cm-x-motif','Pluie'); await p.fill('#cm-x-nouvelle_date','01/09/2026'); await p.click('[data-cm=maj]'); await p.waitForTimeout(200);
   const co=await p.inputValue('#cm-corps'); ok(/12 rue des Pins/.test(co)&&/Pluie/.test(co)&&/01\/09\/2026/.test(co)&&!/\{\{/.test(co),W+' fusion : adresse, motif, date');
-  const [d1]=await Promise.all([p.waitForEvent('download'),p.click('[data-cm=word]')]); const wp=await d1.path(); ok(/\.doc$/.test(d1.suggestedFilename())&&/Pluie/.test(fs.readFileSync(wp,'utf8')),W+' export Word');
+  const [d1]=await Promise.all([p.waitForEvent('download'),p.click('[data-cm=word]')]); const wp=await d1.path(); ok(/\.docx$/.test(d1.suggestedFilename())&&/Pluie/.test(require('child_process').spawnSync('unzip',['-p',wp,'word/document.xml'],{encoding:'utf8'}).stdout),W+' export Word (.docx)');
   const [d2]=await Promise.all([p.waitForEvent('download',{timeout:20000}),p.click('[data-cm=pdf]')]); const pp=await d2.path(); ok(/\.pdf$/.test(d2.suggestedFilename())&&fs.readFileSync(pp).slice(0,4).toString()==='%PDF',W+' export PDF');
   ok(await p.evaluate(()=>document.documentElement.scrollWidth)<=W,W+' courrier : pas de défilement horizontal'); if(OUT) await p.screenshot({path:OUT+'/dem-courrier-'+W+'.png'});
   await p.click('[data-cm=x]'); await p.waitForTimeout(200);
