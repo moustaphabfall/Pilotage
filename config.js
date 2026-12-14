@@ -1,3 +1,4 @@
+/* SERVEUR EN LIGNE : c'est le SEUL endroit où se trouvent l'adresse du serveur et la clé publique. Pour changer de serveur, modifier uniquement `url` et `anonKey` ci-dessous (aucune autre valeur n'est écrite dans index.html). La version en ligne est la seule source de vérité. */
 /* À renseigner : Supabase → Project Settings → API (URL du projet + clé « anon / publishable »). La clé anon est publique par conception ; l'accès est protégé par les règles RLS de supabase/schema.sql. */
 window.PILOTAGE_CONFIG = {
   url: 'https://mejwjoyumcuxvaqfooxq.supabase.co',      // ex. https://xxxxxxxx.supabase.co

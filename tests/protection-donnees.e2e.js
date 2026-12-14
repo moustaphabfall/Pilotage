@@ -34,23 +34,23 @@ function morceaux(str){ const o={}, CH=80000; let k=0; for(let i=0;i<str.length|
    await p.waitForTimeout(3500);
    r=await p.evaluate(()=>({modal:document.getElementById('modalBody').innerText.slice(0,200),n:window.__S.m.get('pilotage/meta').n,ts:window.__S.m.get('pilotage/meta').ts,ecrits:window.__S.ops.filter(o=>o[0]==='set'&&/pilotage\/p\d/.test(o[1])).length}));
    ok(r.n===nChunks&&r.ts==='2026-12-01T10:00:00.000Z'&&r.ecrits===0,w+' A : l’état en ligne est intact après chargement ('+r.n+' morceaux)');
-   ok(/quelle version garder/i.test(r.modal),w+' A : l’utilisateur choisit (version en ligne ou cet appareil) : '+r.modal.slice(0,60));
-   /* choix « utiliser la version en ligne » */
-   await p.evaluate(()=>{ closeModal(); window._sbAdopt(); }); await p.waitForTimeout(600);
+   ok(!/quelle version/i.test(r.modal),w+' A : plus aucune fenêtre de choix de version');
+   await p.waitForTimeout(600);
    r=await p.evaluate(()=>({t:state.tasks.length,m:state.missions.length}));
    ok(r.t===700&&r.m===3,w+' A : version en ligne adoptée ('+r.t+' ouvrages, '+r.m+' missions)');
    ok(errs.length===0,w+' A : aucune erreur de page '+errs.slice(0,2).join('|')); await p.close(); }
 
   /* ===== B. avertissement de forte baisse, puis choix ===== */
   { const p=await b.newPage({viewport:{width:w,height:900}}); const errs=[]; p.on('pageerror',e=>errs.push(e.message)); await p.route('**/*',r=>r.request().url().startsWith('file:')?r.continue():r.abort());
-   await p.addInitScript(DOUBLE,{init}); await p.goto(URL_); await p.waitForTimeout(3500); await p.evaluate(()=>{ if(/quelle version/i.test(document.getElementById('modalBody').innerText)){ closeModal(); window._sbAdopt(); } }); await p.waitForTimeout(800);
+   await p.addInitScript(DOUBLE,{init}); await p.goto(URL_); await p.waitForTimeout(3500);  await p.waitForTimeout(800);
    let r=await p.evaluate(()=>({t:state.tasks.length,sync:(document.getElementById('syncStatus')||{}).dataset&&document.getElementById('syncStatus').dataset.kind}));
    ok(r.t===700,w+' B : projet chargé ('+r.t+' ouvrages)');
+   const e0=await p.evaluate(()=>window.__S.ops.filter(o=>o[0]==='set'&&/pilotage\/p\d/.test(o[1])).length); /* écritures éventuelles faites avant la baisse (renvoi de l'état adopté, identique) */
    await p.evaluate(()=>{ state.tasks=state.tasks.slice(0,5); state.missions=[]; persist(); }); await p.waitForTimeout(2500);
    r=await p.evaluate(()=>({modal:document.getElementById('modalBody').innerText,btns:[...document.querySelectorAll('#modalBody [data-pa]')].map(x=>x.textContent.trim()),h:[...document.querySelectorAll('#modalBody [data-pa]:not([data-pa=fermer])')].map(x=>Math.round(x.getBoundingClientRect().height)),n:window.__S.m.get('pilotage/meta').n,ecrits:window.__S.ops.filter(o=>o[0]==='set'&&/pilotage\/p\d/.test(o[1])).length,hold:typeof sbHold!=='undefined'&&sbHold,scroll:document.documentElement.scrollWidth-innerWidth}));
    ok(/Cette sauvegarde supprimerait beaucoup de données : vérifiez avant de continuer/.test(r.modal),w+' B : avertissement affiché');
    ok(r.btns.indexOf('Garder l’état actuel')>=0&&r.btns.indexOf('Envoyer quand même')>=0,w+' B : les deux choix '+r.btns.join('|'));
-   ok(r.n===nChunks&&r.ecrits===0&&r.hold,w+' B : sauvegarde en attente, rien écrasé');
+   ok(r.n===nChunks&&r.ecrits===e0&&r.hold,w+" B : sauvegarde en attente, rien écrasé "+JSON.stringify([r.n,nChunks,r.ecrits,e0,r.hold]));
    ok(r.h.every(x=>x>=44),w+' B : boutons ≥ 44 px '+r.h.join(',')); ok(r.scroll<=0,w+' B : pas de défilement horizontal');
    await p.evaluate(()=>{ document.querySelector('#modalBody [data-pa="garder-ligne"]').click(); }); await p.waitForTimeout(1200);
    r=await p.evaluate(()=>({t:state.tasks.length,m:state.missions.length,n:window.__S.m.get('pilotage/meta').n}));
@@ -75,7 +75,7 @@ function morceaux(str){ const o={}, CH=80000; let k=0; for(let i=0;i<str.length|
 
   /* ===== C. suppression d'une mission : confirmation, choix, corbeille, restauration ===== */
   { const p=await b.newPage({viewport:{width:w,height:900}}); const errs=[]; p.on('pageerror',e=>errs.push(e.message)); await p.route('**/*',r=>r.request().url().startsWith('file:')?r.continue():r.abort());
-   await p.addInitScript(DOUBLE,{init}); await p.goto(URL_); await p.waitForTimeout(3500); await p.evaluate(()=>{ if(/quelle version/i.test(document.getElementById('modalBody').innerText)){ closeModal(); window._sbAdopt(); } }); await p.waitForTimeout(800);
+   await p.addInitScript(DOUBLE,{init}); await p.goto(URL_); await p.waitForTimeout(3500);  await p.waitForTimeout(800);
    await p.evaluate(()=>{ showPage('missions'); beMissionsRender(); }); await p.waitForTimeout(400);
    let r=await p.evaluate(()=>({rows:document.querySelectorAll('.be-row[data-id]').length,del:document.querySelectorAll('[data-be-del]').length,h:Math.round(document.querySelector('[data-be-del]').getBoundingClientRect().height),w:Math.round(document.querySelector('[data-be-del]').getBoundingClientRect().width),scroll:document.documentElement.scrollWidth-innerWidth,corb:!!document.querySelector('[data-pcb-t]')}));
    ok(r.rows===3&&r.del===3,w+' C : un bouton Supprimer par mission ('+r.del+')'); ok(r.h>=44&&r.w>=44,w+' C : cible tactile ≥ 44 px ('+r.w+'x'+r.h+')'); ok(r.scroll<=0,w+' C : pas de défilement horizontal'); ok(!r.corb,w+' C : pas de corbeille tant qu’elle est vide');
@@ -132,7 +132,7 @@ function morceaux(str){ const o={}, CH=80000; let k=0; for(let i=0;i<str.length|
   /* ===== D. récupération depuis des morceaux isolés (incident) ===== */
   { const p=await b.newPage({viewport:{width:w,height:900}}); const errs=[]; p.on('pageerror',e=>errs.push(e.message)); await p.route('**/*',r=>r.request().url().startsWith('file:')?r.continue():r.abort());
    const inc=Object.assign({},init); const petit=JSON.stringify({tasks:[],missions:[{id:'MI-new',client:'',typeMissionId:''}]}); inc['pilotage/p0']={s:petit}; inc['pilotage/meta']={n:1,ts:'2026-12-01T15:38:00.000Z',size:petit.length};
-   await p.addInitScript(DOUBLE,{init:inc}); await p.goto(URL_); await p.waitForTimeout(3800); await p.evaluate(()=>{ if(/quelle version/i.test(document.getElementById('modalBody').innerText)){ closeModal(); window._sbAdopt(); } }); await p.waitForTimeout(2500);
+   await p.addInitScript(DOUBLE,{init:inc}); await p.goto(URL_); await p.waitForTimeout(3800);  await p.waitForTimeout(2500);
    let r=await p.evaluate(()=>({modal:document.getElementById('modalBody').innerText.slice(0,200),m:state.missions.length,ecr:window.__S.ops.filter(o=>o[0]==='set'&&/^pilotage\/p\d/.test(o[1])).length}));
    ok(/état précédent retrouvées/.test(r.modal),w+' D : l’administrateur est prévenu : '+r.modal.slice(0,60).replace(/\n/g,' '));
    await p.evaluate(()=>{ document.getElementById('prLive').click(); }); await p.waitForSelector('#prGo',{timeout:5000});
