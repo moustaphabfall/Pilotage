@@ -24,7 +24,7 @@ const vis=p=>p.evaluate(()=>[...document.querySelectorAll('#tabMenu .tab')].filt
    ok(await p.evaluate(()=>document.body.classList.contains('plan-esp-on')),tg+' : ancien lien Études ouvre l’Espace Plan en EG'); await p.evaluate(()=>planEspaceFermer());
    await p.evaluate(()=>{ state.lotsProjet=[{id:'l1',nom:'Plâtrerie',famille:'',etape:''}]; state.consultations=[{id:'CS1',titre:'Cloisons',lot:'Plâtrerie',statut:'attribuee',creeLe:'2026-11-01'}];
     finAll().push({id:'F1',type:'devis',numero:'D1',titre:'x',societe:'CERENN',montant:12000,date:'2026-11-02',consultationId:'CS1',stDevis:'retenu',lignes:[{id:'L1',libelle:'Cloison',qte:10,pu:100,montant:1000,liens:[]}],docs:window.consEng.docsInit()}); });
-   await p.evaluate(()=>showPage('refac')); await p.waitForTimeout(1900);
+   await p.evaluate(()=>{ showPage('refac'); sitPageOpen(); }); await p.waitForTimeout(1900);
    ok(await p.evaluate(()=>{ const r=document.querySelector('#consWrap details.cnR'); return r&&!r.open; }),tg+' : Consultation fermée à l’arrivée (décision du propriétaire)');
    ok(await p.evaluate(()=>!document.querySelector('#consWrap #cnDate,#consWrap #cnProj,#consWrap .cnP')),tg+' : plus de projection dans Consultation');
    ok(await p.evaluate(()=>!document.querySelector('#sitWrap #cnProj,#sitWrap #cnDate')&&!/Projection/.test(document.getElementById('sitWrap').querySelector('summary').textContent)),tg+' : plus de ruban Projection séparé');
