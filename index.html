@@ -25632,7 +25632,8 @@ details>summary .dimArw{margin-block:4px}
 .pcDraw .pcgBtn{min-height:44px;min-width:44px;padding:0 12px;border-radius:22px;border:1.5px solid var(--ds-line,#DAD8D1);background:var(--panel,#fff)!important;color:var(--ink,#16232B);font:700 15px/1 var(--ds-font-body,system-ui,sans-serif);display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;touch-action:manipulation;box-sizing:border-box}
 .pcDraw .pcgBtn:hover,.pcDraw .pcgBtn:focus-visible{border-color:var(--ds-accent,#FFC400)}
 .pcDraw .pcgBtn[aria-disabled=true]{opacity:.45}
-.pcgPop{position:fixed;z-index:2147483000;min-width:230px;max-width:calc(100vw - 16px);background:var(--panel,#fff);color:var(--ink,#16232B);border:1.5px solid var(--ds-line,#DAD8D1);border-radius:14px;padding:6px;box-shadow:0 8px 24px rgba(0,0,0,.2);display:flex;flex-direction:column}
+.pcPsiRow{display:flex;flex-wrap:wrap;gap:8px 16px}.pcPsiF input{min-height:44px;width:84px}
+.pcgPop{position:fixed;z-index:2147483000;min-width:230px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow-y:auto;background:var(--panel,#fff);color:var(--ink,#16232B);border:1.5px solid var(--ds-line,#DAD8D1);border-radius:14px;padding:6px;box-shadow:0 8px 24px rgba(0,0,0,.2);display:flex;flex-direction:column}
 .pcgPop button{min-height:44px;text-align:left;border:none;border-radius:10px;padding:0 12px;font:600 15px/1.2 var(--ds-font-body,system-ui,sans-serif);color:var(--ink,#16232B);background:transparent;cursor:pointer;touch-action:manipulation}
 .pcgPop button:hover,.pcgPop button.on,.pcgPop button:focus-visible{background:var(--ds-accent-soft,#FFE9A3)}
 .dgPos:focus{outline:none}.dgPos:focus-visible .dgPosDot{stroke-width:4;stroke:var(--ds-ink,#16232B)}.dgPos.dgPosOn .dgPosDot{fill:var(--ds-accent,#FFC400)}#modalBody:has(.pcFormPanel.dimLocked) .dgPos{opacity:.5;cursor:not-allowed}
@@ -31352,6 +31353,7 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
    const choice=pcChooseEngine(dp);
    const res = choice.engine==='charge_roulante' ? pcComputeChargeRoulante(dp,choice) : pcComputePoutreContinue(dp,choice);
    res._gammaG=(dp.eluComb==='610b')?1.25:1.35; // combinaison ELU 6.10b (1,25 G) en option ; défaut 1,35 G
+   if(res._hasX){ try{ res._comb=pcCombDet(res); }catch(_){ res._comb=null; } }
    let thOn=false; try{ thOn=!!(window.thm&&window.thm.on(dp)); }catch(_){ }
    if(thOn){ const Nt=window.thm.axial('pc',dp); res._th={Nt:Math.max(0,Nt)*1.5,gov:null}; if(res._engine==='charge_roulante') res._th.txt='Température non prise en compte avec le moteur de charge roulante.'; }
    // Un seul passage : le ferraillage (flexion + cadres) est calculé tout de suite derrière le RDM,
@@ -31380,21 +31382,28 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
    if(!dp.charges.length) warnings.push('Aucune charge saisie — le calcul tournera à vide (poids propre non inclus).');
    const samplesPerSpan=spans.map(L=>{ const n=Math.max(20,Math.min(200,Math.ceil(L/0.25))); const arr=[]; for(let k=0;k<=n;k++) arr.push(L*k/n); return arr; });
    const ppC=pcPoidsPropreCharge(dp);
-   const gCharges=(ppC?[ppC]:[]).concat(dp.charges.filter(c=>c.type!=='Q'));
-   const qCharges=dp.charges.filter(c=>c.type==='Q');
+   const gCharges=(ppC?[ppC]:[]).concat(dp.charges.filter(c=>pcTyp(c)==='G'));
+   const qCharges=dp.charges.filter(c=>pcTyp(c)==='Q');
    const groups={}; qCharges.forEach(c=>{ const k=(c.groupe!=null&&c.groupe!=='')?('g'+c.groupe):('u'+Math.random().toString(36).slice(2)); (groups[k]=groups[k]||[]).push(c); });
    const caseG=pcRunCase(spans,EIarr,supports,gCharges,samplesPerSpan);
    const qCases=Object.values(groups).map(list=>pcRunCase(spans,EIarr,supports,list,samplesPerSpan));
+   /* vent (W) : action variable, chaque groupe/charge seul ; sismique (E) et accidentelle (A) : une seule action chacune, toujours présente dans sa combinaison */
+   const wGroups={}; dp.charges.filter(c=>pcTyp(c)==='W').forEach(c=>{ const k=(c.groupe!=null&&c.groupe!=='')?('g'+c.groupe):('u'+Math.random().toString(36).slice(2)); (wGroups[k]=wGroups[k]||[]).push(c); });
+   const wCases=Object.values(wGroups).map(list=>pcRunCase(spans,EIarr,supports,list,samplesPerSpan));
+   const eList=dp.charges.filter(c=>pcTyp(c)==='E'), aList=dp.charges.filter(c=>pcTyp(c)==='A');
+   const eCase=eList.length?pcRunCase(spans,EIarr,supports,eList,samplesPerSpan):null, aCase=aList.length?pcRunCase(spans,EIarr,supports,aList,samplesPerSpan):null;
+   const hasX=wCases.length>0||!!eCase||!!aCase, psiP=pcPsi(dp);
+   const mkX=(get)=>{ let wn=0,wx=0; wCases.forEach(c=>{ const v=get(c); if(v<0) wn+=v; else wx+=v; }); return {wn,wx,e:eCase?get(eCase):null,a:aCase?get(aCase):null,p:psiP}; };
    /* variation de température : cas variable d'accompagnement (déjà multiplié par ψ), vide = aucun effet */
    let thM=null;
    try{ if(window.thm&&window.thm.on(dp)){ const thc=window.thm.beamCase('pc',dp,samplesPerSpan); if(thc){ qCases.push(thc); thM=thc.M; } } }catch(e){ console.error(e); }
    const combine=(key)=>spans.map((L,e)=>samplesPerSpan[e].map((xi,k)=>{
     let mn=0,mx=0; qCases.forEach(c=>{ const v=c[key][e][k]; if(v<0) mn+=v; else mx+=v; });
-    return { g:caseG[key][e][k], min:caseG[key][e][k]+mn, max:caseG[key][e][k]+mx };
+    const r={ g:caseG[key][e][k], min:caseG[key][e][k]+mn, max:caseG[key][e][k]+mx }; if(hasX) r.x=mkX(c=>c[key][e][k]); return r;
    }));
    const Mc=combine('M'), Vc=combine('V'), Dc=combine('Defl');
-   const reactR=caseG.R.map((v,i)=>{ let mn=0,mx=0; qCases.forEach(c=>{ const vv=c.R[i]; if(vv<0) mn+=vv; else mx+=vv; }); return {g:v,min:v+mn,max:v+mx}; });
-   return { spans, samplesPerSpan, warnings, etat:'a_jour', M:Mc, V:Vc, Defl:Dc, R:reactR, EIarr, _thM:thM, _engine:choice.engine, _engineLabel:choice.label, _pp:pcPoidsPropreInfo(dp) };
+   const reactR=caseG.R.map((v,i)=>{ let mn=0,mx=0; qCases.forEach(c=>{ const vv=c.R[i]; if(vv<0) mn+=vv; else mx+=vv; }); const r={g:v,min:v+mn,max:v+mx}; if(hasX) r.x=mkX(c=>c.R[i]); return r; });
+   return { spans, samplesPerSpan, warnings, etat:'a_jour', M:Mc, V:Vc, Defl:Dc, R:reactR, EIarr, _thM:thM, _engine:choice.engine, _engineLabel:choice.label, _pp:pcPoidsPropreInfo(dp), _hasX:hasX, _psi:hasX?psiP:null };
   }
   /* Moteur « Charge roulante » : réutilise le même moteur éléments finis (pcRunCase), mais balaie toutes les
      positions du convoi sur la zone choisie et retient, en chaque point, le minimum et le maximum obtenus —
@@ -31412,6 +31421,7 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
    if(spans.some(L=>L<=0)) warnings.push('Une portée est nulle ou manquante.');
    const convoi=(dp.convoi||[]).filter(ax=>+ax.P);
    if(!convoi.length) warnings.push('Aucun essieu saisi — le calcul tournera à vide.');
+   if(pcHasWEA(dp)) warnings.push('Avec un convoi, les charges de vent, sismiques et accidentelles sont ajoutées comme charges fixes, sans combinaison propre (coefficient 1) : à confirmer par l\'ingénieur.');
    const samplesPerSpan=spans.map(L=>{ const n=Math.max(20,Math.min(200,Math.ceil(L/0.25))); const arr=[]; for(let k=0;k<=n;k++) arr.push(L*k/n); return arr; });
    const z0=Math.max(0,Math.min(total,(dp.zone&&dp.zone.debut!=null&&dp.zone.debut!=='')?+dp.zone.debut:0));
    const z1=Math.max(z0,Math.min(total,(dp.zone&&dp.zone.fin!=null&&dp.zone.fin!=='')?+dp.zone.fin:total));
@@ -31580,7 +31590,7 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
    R.push({key:'b_cm',nom:'La largeur b',value:dp.b_cm,min:0,strict:true,unit:'cm'}); if(posOk(dp.b_cm)) R.push({key:'b_cm',nom:'La largeur b',value:dp.b_cm,min:PC_LIM.b.min,max:PC_LIM.b.max,unit:'cm'});
    R.push({key:'h_cm',nom:'La hauteur h',value:dp.h_cm,min:0,strict:true,unit:'cm'}); if(posOk(dp.h_cm)) R.push({key:'h_cm',nom:'La hauteur h',value:dp.h_cm,min:PC_LIM.h.min,max:PC_LIM.h.max,unit:'cm'});
    if(dp.enrobage_cm!==undefined){ const cmax=Math.min(PC_LIM.c.max,posOk(dp.h_cm)?(+dp.h_cm)/4:PC_LIM.c.max); R.push({key:'enrobage_cm',nom:'L\'enrobage',value:dp.enrobage_cm,min:PC_LIM.c.min,max:cmax,unit:'cm'}); }
-   (dp.charges||[]).forEach((c,i)=>{ const p='charges.'+i+'.'; const couple=c.forme==='couple'; const nm=' de la charge '+(i+1)+' ('+(c.type==='Q'?'Q':'G')+')';
+   (dp.charges||[]).forEach((c,i)=>{ const p='charges.'+i+'.'; const couple=c.forme==='couple'; const nm=' de la charge '+(i+1)+' ('+pcTyp(c)+')';
     R.push({key:p+'valeur_gauche',nom:'La valeur'+nm,value:c.valeur_gauche,fem:true,min:couple?-1e9:0,unit:couple?'kN·m':(c.forme==='ponctuelle'?'kN':'kN/m')});
     if(pcChgTrap(c)||(c.valeur_droite!==null&&c.valeur_droite!==undefined&&c.valeur_droite!=='')) R.push({key:p+'valeur_droite',nom:'La valeur à droite'+nm,value:c.valeur_droite,min:0,unit:'kN/m'});
     if(c.longueur_m!==null&&c.longueur_m!==undefined&&c.longueur_m!=='') R.push({key:p+'longueur_m',nom:'La longueur'+nm,value:c.longueur_m,min:0,unit:'m'});
@@ -31593,7 +31603,7 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
    const v=dimValidate(R); const seen={}; v.errors=v.errors.filter(e=>seen[e.key]?false:(seen[e.key]=true));
    /* chargement qui dépasse la portée : message d'erreur et calcul refusé (rien n'est coupé en silence) */
    (()=>{ const sp=tr.map(x=>+x.portee_m||0); if(!sp.length||sp.some(x=>!(x>0))) return; const tot=sp.reduce((u,w)=>u+w,0);
-    (dp.charges||[]).forEach((c,i)=>{ const p='charges.'+i+'.'; const nm='la charge '+(i+1)+' ('+(c.type==='Q'?'Q':'G')+')';
+    (dp.charges||[]).forEach((c,i)=>{ const p='charges.'+i+'.'; const nm='la charge '+(i+1)+' ('+pcTyp(c)+')';
      const rep=(c.repere==='global')?0:(+c.repere||1); const lim=rep?sp[rep-1]:tot; if(rep&&!(lim>0)) return;
      const where=rep?('la portée de la travée '+rep+' ('+pcF1(lim)+' m)'):('la longueur totale de la poutre ('+pcF1(tot)+' m)');
      const nu=(c.nu_gauche_m==null||c.nu_gauche_m==='')?0:+c.nu_gauche_m; if(!(nu>=0)) return;
@@ -31695,10 +31705,10 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
    if(Array.isArray(d.charges)){
     if(d.charges.length<=30){ const out=[];
      d.charges.forEach((c,i)=>{ const nm='charge '+(i+1); const old=dp.charges[i]||{};
-      const type=(c&&(c.type==='G'||c.type==='Q'))?c.type:null, forme=(c&&['repartie','ponctuelle','couple'].includes(c.forme))?c.forme:null;
+      const type=(c&&PC_TYPES.includes(c.type))?c.type:null, forme=(c&&['repartie','ponctuelle','couple'].includes(c.forme))?c.forme:null;
       const vg=pcIaNum(c&&c.valeur_gauche,-1e6,1e6);
       const rp=(c&&c.repere==='global')?'global':(c&&Number.isInteger(+c.repere)&&+c.repere>=1&&+c.repere<=nT?+c.repere:null);
-      if(!type||!forme||vg===undefined||rp===null){ rej.push(nm+' (type G/Q, forme, valeur ou travée invalide)'); if(dp.charges[i]) out.push(Object.assign({},old)); return; }
+      if(!type||!forme||vg===undefined||rp===null){ rej.push(nm+' (type G/Q/W/E/A, forme, valeur ou travée invalide)'); if(dp.charges[i]) out.push(Object.assign({},old)); return; }
       const o=Object.assign({},old,{type,forme,repere:rp,valeur_gauche:vg});
       const nu=pcIaNum(c.nu_gauche_m==null?0:c.nu_gauche_m,0,60); o.nu_gauche_m=nu===undefined?(old.nu_gauche_m||0):nu; if(nu===undefined) rej.push(nm+' position');
       if(c.longueur_m==null||c.longueur_m==='') o.longueur_m=null; else { const l=pcIaNum(c.longueur_m,0.01,60); if(l===undefined) rej.push(nm+' longueur'); else o.longueur_m=l; }
@@ -31808,6 +31818,39 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
   const PC_CHG_COL=['#4C8FD6','#E8A33D','#8E6FD6','#3DAE8B','#D9574A','#C9A227','#6B9BD1','#B06FD6'];
   /* couleurs des charges lisibles dans chaque thème : la 1re suit l'encre de la charte (jaune pastel en
      Sombre, noir en Blanc), les suivantes restent distinctes avec un contraste ≥ 3:1 sur le fond */
+  /* Types de charge : Permanente (G), Exploitation (Q), Vent (W), Sismique (E), Accidentelle (A). Ancienne donnée sans type connu = Permanente ; type:'Q' = Exploitation. Charges verticales seulement. */
+  const PC_TYPES=['G','Q','W','E','A'];
+  const PC_TYPES_LBL={G:'Permanente (G)',Q:'Exploitation (Q)',W:'Vent (W)',E:'Sismique (E)',A:'Accidentelle (A)'};
+  const PC_TYPE_NOTE='Vent, sismique et accidentelle : charges verticales seulement ; coefficients ψ et combinaisons de l\'Eurocode 0 par défaut, à confirmer par l\'ingénieur ; les effets horizontaux ne sont pas calculés.';
+  function pcTyp(c){ const t=c&&c.type; return (t==='Q'||t==='W'||t==='E'||t==='A')?t:'G'; }
+  function pcTypCol(ty){ const th=document.documentElement.getAttribute('data-theme');
+   const P= th==='sombre' ? {G:'#7FB3F0',Q:'#F0B35E',W:'#6FD3B0',E:'#B9A3F0',A:'#F08A7E'}
+          : th==='blanc'  ? {G:'#1F5FA8',Q:'#A15C00',W:'#1E7A5F',E:'#5B3FA8',A:'#A8352B'} : {G:'#4C8FD6',Q:'#E8A33D',W:'#3DAE8B',E:'#8E6FD6',A:'#D9574A'};
+   return P[ty]||P.G; }
+  function pcHasWEA(dp){ return ((dp&&dp.charges)||[]).some(c=>{ const t=pcTyp(c); return t==='W'||t==='E'||t==='A'; }); }
+  /* Coefficients ψ : ψ0,W = 0,6 · ψ0,Q = 1 (valeur de la combinaison actuelle) · ψ2 = dp.psi2 (0,3) ; valeurs Eurocode 0 par défaut, à confirmer */
+  function pcPsi(dp){ const n=(k,d)=>{ const v=dp&&dp[k]; if(v==null||v==='') return d; const x=+v; return (isFinite(x)&&x>=0&&x<=1)?x:d; }; return {w:n('psi0W',0.6),q:n('psi0Q',1),s2:n('psi2',0.3)}; }
+  /* Combinaisons à un point. Sans vent / sismique / accidentelle (o.x absent) : formule d'origine, résultats strictement identiques.
+     ELU : fondamentale 1,35 G + 1,5 Q ; avec vent (exploitation dominante : 1,5 Q + 1,5 ψ0,W W ; vent dominant : 1,5 W + 1,5 ψ0,Q Q) ; sismique / accidentelle : G + ψ2 Q + E (coefficients 1).
+     ELS caractéristique : G + Q + ψ0,W W ou G + W + ψ0,Q Q. */
+  function pcEnvCombos(o,fG,fQ){
+   const out=[{id:'fond',mn:fG*o.g+fQ*(o.min-o.g),mx:fG*o.g+fQ*(o.max-o.g)}]; const x=o.x; if(!x) return out;
+   const qn=o.min-o.g, qx=o.max-o.g, p=x.p;
+   if(x.wn||x.wx){ out.push({id:'vq',mn:fG*o.g+fQ*qn+fQ*p.w*x.wn,mx:fG*o.g+fQ*qx+fQ*p.w*x.wx}); out.push({id:'vd',mn:fG*o.g+fQ*x.wn+fQ*p.q*qn,mx:fG*o.g+fQ*x.wx+fQ*p.q*qx}); }
+   if(fQ>1.0001){ ['e','a'].forEach(k=>{ if(x[k]!=null) out.push({id:'acc_'+k,mn:o.g+p.s2*qn+x[k],mx:o.g+p.s2*qx+x[k]}); }); }
+   return out; }
+  try{ window.pcEnvTest=function(o,fG,fQ){ return pcEnv(o,fG,fQ); }; }catch(_){ }
+  function pcEnv(o,fG,fQ){
+   if(!o.x){ const dmin=o.min-o.g, dmax=o.max-o.g; return [fG*o.g+fQ*dmin,fG*o.g+fQ*dmax]; }
+   let mn=Infinity,mx=-Infinity; pcEnvCombos(o,fG,fQ).forEach(c=>{ if(c.mn<mn) mn=c.mn; if(c.mx>mx) mx=c.mx; }); return [mn,mx]; }
+  const PC_COMB_LBL={fond:'ELU fondamentale : 1,35 G + 1,5 Q',vq:'ELU fondamentale, exploitation dominante : 1,35 G + 1,5 Q + 1,5 ψ0,W W',vd:'ELU fondamentale, vent dominant : 1,35 G + 1,5 W + 1,5 ψ0,Q Q',acc_e:'Combinaison sismique : G + ψ2 Q + E',acc_a:'Combinaison accidentelle : G + ψ2 Q + A'};
+  /* combinaison déterminante (plus grande valeur absolue sur toute la poutre), pour le moment M et l'effort tranchant V */
+  function pcCombDet(res){
+   const fG=res._gammaG||1.35, T={M:{},V:{}};
+   ['M','V'].forEach(key=>{ res.spans.forEach((L,e)=>{ res[key][e].forEach(o=>{ pcEnvCombos(o,fG,1.5).forEach(c=>{ const a=Math.max(Math.abs(c.mn),Math.abs(c.mx)); if(!(T[key][c.id]>=a)) T[key][c.id]=a; }); }); }); });
+   const det=key=>{ let id='fond',v=T[key].fond||0; Object.keys(T[key]).forEach(k=>{ if(T[key][k]>v+1e-9){ v=T[key][k]; id=k; } }); return {id,v}; };
+   return {T,M:det('M'),V:det('V')};
+  }
   function pcChgCol(i){ const th=document.documentElement.getAttribute('data-theme');
    const P= th==='sombre' ? ['#F5D86B','#7FB3F0','#F0A35E','#B9A3F0','#6FD3B0','#F08A7E','#E6D27A','#9CC2EE']
           : th==='blanc'  ? ['#16232B','#1F5FA8','#A15C00','#5B3FA8','#1E7A5F','#A8352B','#6B5800','#2F5F94'] : PC_CHG_COL;
@@ -31827,7 +31870,7 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
    const vue=dp.vueCombo||'ELS'; const fG=vue==='ELU'?1.35:1, fQ=vue==='ELU'?1.5:1;
    const pos=pcGlobalPositions(res.spans);
    const bySpan=res.spans.map((L,e)=>res.samplesPerSpan[e].map((xi,i)=>{ const o=res.Defl[e][i];
-    const dmin=o.min-o.g, dmax=o.max-o.g; const vmin=fG*o.g+fQ*dmin, vmax=fG*o.g+fQ*dmax;
+    const [vmin,vmax]=pcEnv(o,fG,fQ);
     const v=Math.abs(vmax)>=Math.abs(vmin)?vmax:vmin;
     return {x:pos[e]+xi, v}; }));
    let maxAbs=1e-9; bySpan.forEach(arr=>arr.forEach(p=>{ if(Math.abs(p.v)>maxAbs) maxAbs=Math.abs(p.v); }));
@@ -31982,7 +32025,7 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
     else { box=[x1,yMin-4,Math.max(x2-x1,4),g.chBase-yMin+4]; o.push('<polygon data-pcgb="'+ci+'" points="'+g.xa+','+(g.chBase-hit)+' '+g.xb+','+(g.chBase-hit)+' '+g.xb+','+g.chBase+' '+g.xa+','+g.chBase+'" fill="rgba(0,0,0,0)" style="pointer-events:all"/>'); }
     if(on){ o.push(isP?'<line x1="'+g.xa+'" y1="'+(g.couple?g.chBase-34:ya-3)+'" x2="'+g.xa+'" y2="'+g.chBase+'" stroke="#FFC400" stroke-width="7" opacity=".45" stroke-linecap="round" style="pointer-events:none"/>'
       :'<polygon points="'+g.xa+','+(ya-3)+' '+g.xb+','+(yb-3)+' '+g.xb+','+(g.chBase+2)+' '+g.xa+','+(g.chBase+2)+'" fill="rgba(255,196,0,.14)" stroke="#FFC400" stroke-width="2.6" stroke-dasharray="6 3" style="pointer-events:none"/>'); }
-    const lab=(c.type==='Q'?'Q':'G')+(ci+1)+(c.forme==='couple'?' : couple ':(isP?' : ponctuelle ':(uni?' : uniforme ':' : trapézoïdale ')))+'= '+fmt(g.vg)+(g.couple?' kN·m':(isP?' kN':(uni?' kN/m':' → '+fmt(g.vd)+' kN/m')));
+    const lab=pcTyp(c)+(ci+1)+(c.forme==='couple'?' : couple ':(isP?' : ponctuelle ':(uni?' : uniforme ':' : trapézoïdale ')))+'= '+fmt(g.vg)+(g.couple?' kN·m':(isP?' kN':(uni?' kN/m':' → '+fmt(g.vd)+' kN/m')));
     o.push('<g class="pcgKb" tabindex="0" role="slider" aria-label="Charge '+lab+'. Flèches gauche et droite : position, haut et bas : valeur, Maj : pas fin, Entrée : afficher la ligne" data-pcg-kb="'+ci+'" data-ha="'+(+g.ha).toFixed(2)+'"><rect x="'+box[0]+'" y="'+box[1]+'" width="'+box[2]+'" height="'+box[3]+'" fill="none" style="pointer-events:none"/></g>');
     if(!lk){
      const dot=(part,cx,cy,ym)=>'<circle class="pcgDot'+(on?' on':'')+'" data-pcg="'+ci+':'+part+'"'+(ym!=null?' data-ym="'+ym+'"':'')+' cx="'+cx+'" cy="'+cy+'" r="'+(on?7:5.5)+'" fill="'+col+'" stroke="#fff" stroke-width="1.6" opacity="'+op+'" style="pointer-events:none"/>';
@@ -32108,8 +32151,8 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
    if(window._pcgPopClosedAt&&Date.now()-window._pcgPopClosedAt<350&&document.getElementById('pcgPop')==null){ window._pcgPopClosedAt=0; return; }
    const act=b.dataset.pcgAct;
    if(act==='add'){ if(pcgLocked(dp)){ try{ clipToast('Recalculer l\'ouvrage pour modifier'); }catch(_){ } return; }
-    const L=[['G','repartie','rep','Permanente (G) · uniforme'],['Q','repartie','rep','Exploitation (Q) · uniforme'],['G','trapeze','trap','Permanente (G) · trapézoïdale'],['Q','trapeze','trap','Exploitation (Q) · trapézoïdale'],['G','ponctuelle','pon','Permanente (G) · ponctuelle'],['Q','ponctuelle','pon','Exploitation (Q) · ponctuelle'],['G','couple','cpl','Couple (moment ponctuel)']];
-    const p=pcgPop(b,L.map((x,i)=>'<button type="button" role="menuitem" data-pcg-new="'+i+'"><span class="pcgMi">'+pcgIcon(x[2],x[0]==='Q'?'#E28B00':'#2F6FB5',30,18)+'</span><span>'+x[3]+'</span></button>').join(''));
+    const L=[['G','repartie','rep','Permanente (G) · uniforme'],['Q','repartie','rep','Exploitation (Q) · uniforme'],['G','trapeze','trap','Permanente (G) · trapézoïdale'],['Q','trapeze','trap','Exploitation (Q) · trapézoïdale'],['G','ponctuelle','pon','Permanente (G) · ponctuelle'],['Q','ponctuelle','pon','Exploitation (Q) · ponctuelle'],['G','couple','cpl','Couple (moment ponctuel)'],['W','repartie','rep','Vent (W) · uniforme'],['E','repartie','rep','Sismique (E) · uniforme'],['A','repartie','rep','Accidentelle (A) · uniforme']];
+    const p=pcgPop(b,L.map((x,i)=>'<button type="button" role="menuitem" data-pcg-new="'+i+'"><span class="pcgMi">'+pcgIcon(x[2],pcTypCol(x[0]),30,18)+'</span><span>'+x[3]+'</span></button>').join(''));
     p.addEventListener('click',ev=>{ const n=ev.target.closest('[data-pcg-new]'); if(!n) return; const x=L[+n.dataset.pcgNew]; pcgPopClose(); window._pcgPopClosedAt=0;
      dp.charges=dp.charges||[]; dp.charges.push(pcgNewCharge(dp,x[0],x[1])); const ci=dp.charges.length-1; dp._uiChg=ci; try{ persist(); }catch(_){ } beamRender(id); pcgSelect(id,ci,{scroll:true}); });
     return; }
@@ -32200,7 +32243,7 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
    const lanes=[]; const assignLane=(a,b)=>{ for(let lvl=0;;lvl++){ if(!lanes[lvl]){ lanes[lvl]=[{a,b}]; return lvl; }
     if(!lanes[lvl].some(r=>!(b<=r.a+1e-9||a>=r.b-1e-9))){ lanes[lvl].push({a,b}); return lvl; } } };
    const chgHtml=(dp.charges||[]).map((ch,ci)=>{
-    const col=pcChgCol(ci);
+    const col=pcTypCol(pcTyp(ch));
     const {Xa,Xb,isPonct}=pcChgExtent(spans,pos,ch);
     const lane=_laneOf[ci];
     let chBase=topY-CHG_GAP; for(let l=0;l<lane;l++) chBase-=(_laneH[l]||0)+STACK_GAP;
@@ -32214,7 +32257,7 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
     const fmt=v=>(Math.round(v*100)/100).toString().replace('.',',');
     const uLab=ch.forme==='couple'?'kN·m':(isPonct?'kN':'kN/m');
     const vTxt=(ch.forme!=='couple'&&!isPonct&&vd!==vg)?(fmt(vg)+' → '+fmt(vd)):fmt(vg);
-    const lab=(ch.type==='Q'?'Q':'G')+(ci+1)+' = '+vTxt+' '+uLab;
+    const lab=pcTyp(ch)+(ci+1)+' = '+vTxt+' '+uLab;
     if(vg<0||vd<0){ _chgGeo[ci].neg=true; return '<text x="'+(xa+4)+'" y="'+(chBase-6)+'" font-size="11" font-weight="700" fill="#D9574A">'+lab+' : valeur négative, non dessinée</text>'; }
     /* étiquette à l'extérieur, au bout de la charge (à droite, sinon à gauche) : jamais entre deux niveaux empilés */
     const lblTxt=(fallX,fallY)=>{ const wT=lab.length*6.2+8; let rOk=true,lOk=true;
@@ -32366,10 +32409,11 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
    if(step===4){
     const total=dp.travees.reduce((a,tr)=>a+(+tr.portee_m||0),0);
     return '<h5>4 · Chargement</h5>'
-     +'<p class="pcNote">Chaque charge apparaît aussitôt sur le schéma ci-dessus, dans sa propre couleur, à l\'échelle de sa valeur. « Ajouter une charge » en crée une nouvelle, d\'une autre couleur.</p>'
+     +'<p class="pcNote">Chaque charge apparaît aussitôt sur le schéma ci-dessus, dans sa propre couleur, à l\'échelle de sa valeur. « Ajouter une charge » en crée une nouvelle. Chaque type a sa couleur et sa lettre : Permanente (G), Exploitation (Q), Vent (W), Sismique (E), Accidentelle (A). Vent, sismique et accidentelle : charges verticales seulement.</p>'
      +'<div class="pcChg">'+(dp.charges||[]).map((c,i)=>pcChgRow(c,i,dp.travees.length,dp._uiChg===i)).join('')+'</div>'
      +(()=>{ const nT=dp.travees.length, cs=[]; if(pcApType(dp,0)==='libre') cs.push('travée 1'); if(nT>1&&pcApType(dp,nT)==='libre') cs.push('travée '+nT); return cs.length?'<p class="pcNote">Console (extrémité libre) : '+cs.join(' et ')+'. Une charge répartie, ponctuelle ou un couple se place sur la console en choisissant ce repère de travée ; « Global » charge toute la poutre, consoles comprises.</p>':''; })()
      +'<button type="button" class="ghost" data-pc-act="addChg">＋ Ajouter une charge</button>'
+     +(pcHasWEA(dp)?(()=>{ const P=pcPsi(dp), fv=v=>String(v).replace('.',','), fl=(lbl,k,v,aide)=>'<label class="pcApLbl pcPsiF">'+lbl+' <input type="number" step="0.05" min="0" max="1" class="pcFldIn" data-pc-i="'+k+'" placeholder="'+fv(v)+'" value="'+((dp[k]!=null&&dp[k]!=='')?dp[k]:'')+'" aria-label="'+esc(aide)+'"></label>'; return '<div class="pcDimBox pcPsiBox" data-pc-psi="1"><p class="pcNote" role="note"><b>⚠ À confirmer par l\'ingénieur.</b> '+esc(PC_TYPE_NOTE)+'</p><div class="pcPsiRow">'+fl('ψ0 vent','psi0W',P.w,'Coefficient ψ0 du vent, 0,6 par défaut')+fl('ψ0 exploitation','psi0Q',P.q,'Coefficient ψ0 de l\'exploitation, 1 par défaut (comme la combinaison actuelle)')+fl('ψ2 (sismique, accidentelle)','psi2',P.s2,'Coefficient ψ2, 0,3 par défaut ; le même ψ2 sert à la flèche')+'</div><p class="pcNote">Valeur vide = valeur par défaut (affichée en gris).</p></div>'; })():'')
      +'<div class="pcDimBox"><label class="pcApLbl pcApChk"><input type="checkbox" data-pc-i="poidsPropre" '+(dp.poidsPropre===true?'checked':'')+'> <b>Inclure le poids propre de la poutre</b> — 25 kN/m³ × b × h = '+pcPoidsPropreInfo(dp).g_kNm.toFixed(2).replace('.',',')+' kN/m, ajouté en charge permanente G</label></div>'
      +pcTorBoxHtml(dp,t.id)
      +pcRiveBoxHtml(dp,t.id)
@@ -32431,8 +32475,8 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
    // D07-D09 : pas de cadre autour des champs (trait fin sous le champ seulement), libellé toujours visible
    // au-dessus (jamais seulement en placeholder gris qui disparaît à la saisie), unité toujours affichée.
    const fld=(label,unit,inputHtml)=>'<div class="pcFld"><span class="pcFldLbl">'+esc(label)+(unit?' <i>('+unit+')</i>':'')+'</span><div class="pcFldRow">'+inputHtml+'</div></div>';
-   return '<div class="pcChgRow'+(on?' pcChgOn':'')+'" data-pc-chg="'+i+'" style="border-left:4px solid '+pcChgCol(i)+';padding-left:8px">'
-    +fld('Type','', '<select class="pcFldIn" data-pc-i="charges.'+i+'.type"><option value="G"'+(c.type!=='Q'?' selected':'')+'>Permanente (G)</option><option value="Q"'+(c.type==='Q'?' selected':'')+'>Variable (Q)</option></select>')
+   return '<div class="pcChgRow'+(on?' pcChgOn':'')+'" data-pc-chg="'+i+'" style="border-left:4px solid '+pcTypCol(pcTyp(c))+';padding-left:8px">'
+    +fld('Type','', '<select class="pcFldIn" data-pc-i="charges.'+i+'.type">'+PC_TYPES.map(k=>'<option value="'+k+'"'+(pcTyp(c)===k?' selected':'')+'>'+PC_TYPES_LBL[k]+'</option>').join('')+'</select>')
     +fld('Forme','', '<select class="pcFldIn" data-pc-forme="'+i+'">'+[['uniforme','Uniforme'],['trapeze','Trapézoïdale'],['ponctuelle','Ponctuelle'],['couple','Couple']].map(o=>'<option value="'+o[0]+'"'+(fu===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select>')
     +fld('Repère','', '<select class="pcFldIn" data-pc-i="charges.'+i+'.repere">'+repOpts.join('')+'</select>')
     +fld(isPonct?'Position':'Début (abscisse gauche)','m', '<input type="number" step="any" class="pcFldIn" data-pc-i="charges.'+i+'.nu_gauche_m" value="'+(c.nu_gauche_m??0)+'">')
@@ -49331,8 +49375,8 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
     const fG=(!isCR&&vueSel==='ELU')?(res._gammaG||1.35):1, fQ=(!isCR&&vueSel==='ELU')?1.5:1;
     const g=[],mn=[],mx=[]; let xoff=0;
     res.spans.forEach((L,e)=>{ res.samplesPerSpan[e].forEach((xi,i)=>{ const o=res[key][e][i]; const x=xoff+xi;
-      const dmin=o.min-o.g, dmax=o.max-o.g;
-      g.push({x,y:fG*o.g*scale}); mn.push({x,y:(fG*o.g+fQ*dmin)*scale}); mx.push({x,y:(fG*o.g+fQ*dmax)*scale}); }); xoff+=L; });
+      const ev=pcEnv(o,fG,fQ);
+      g.push({x,y:fG*o.g*scale}); mn.push({x,y:ev[0]*scale}); mx.push({x,y:ev[1]*scale}); }); xoff+=L; });
     return {g,mn,mx};
    };
    const total=res.spans.reduce((a,b)=>a+b,0);
@@ -49350,11 +49394,12 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
     else { const abs=Math.abs(maxP.y)>=Math.abs(minP.y)?maxP:minP; xtrm=title+' max = '+abs.y.toFixed(1)+' '+unit+' à x = '+abs.x.toFixed(2)+' m'; }
     return svg+'<p class="pcNote pcNoteXtrm">'+xtrm+'</p>';
    };
-   const Rline=res.R.map((r,i)=>'Appui '+i+' : '+(r.min/10).toFixed(2)+' à '+(r.max/10).toFixed(2)+' t').join(' · ');
+   const Rline=res.R.map((r,i)=>{ const q=r.x?pcEnv(r,1,1):[r.min,r.max]; return 'Appui '+i+' : '+(q[0]/10).toFixed(2)+' à '+(q[1]/10).toFixed(2)+' t'; }).join(' · ');
    const env=pcEnvelope(res);
    const rcSaved=t&&t.resultat_calcul;
    return '<h5>6 · Résultats — '+esc(res._engineLabel||'Poutre continue')+(isCR?'':' <span class="pcCombo"><button type="button" class="ghost'+(vue!=='ELU'?' on':'')+'" data-pc-act="vue" data-pc-vue="ELS">ELS (G+Q)</button><button type="button" class="ghost'+(vue==='ELU'?' on':'')+'" data-pc-act="vue" data-pc-vue="ELU">ELU (1,35G+1,5Q)</button></span>')+'</h5>'
     +(isCR?'<p class="pcNote">Enveloppe sur '+res._nCases+' position(s) du convoi balayées entre x = '+res._zone.z0.toFixed(2)+' m et x = '+res._zone.z1.toFixed(2)+' m (pas '+res._pas.toFixed(2)+' m).</p>':'')
+    +((!isCR&&res._hasX&&res._comb)?'<p class="pcNote" data-pc-comb="1" role="note">Combinaison déterminante à l\'ELU : moment — '+esc(PC_COMB_LBL[res._comb.M.id]||res._comb.M.id)+' ; effort tranchant — '+esc(PC_COMB_LBL[res._comb.V.id]||res._comb.V.id)+'. <b>À confirmer :</b> '+esc(PC_TYPE_NOTE)+'</p>':'')
     +chartFor('M',1,'Moments','kN·m')+chartFor('V',1,'Tranchant','kN')+chartFor('Defl',1000,'Déformée élastique non fissurée','mm')
     +'<p class="pcNote">Réactions ('+(isCR?'enveloppe':'CP→enveloppe')+') : '+Rline+'</p>'
     +(res.warnings&&res.warnings.length?'<ul class="pcWarn">'+res.warnings.map(w=>'<li>⚠ '+esc(w)+'</li>').join('')+'</ul>':'')
@@ -49376,8 +49421,8 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
     ['ELS','ELU'].forEach(vueSel=>{
      const fG=(!isCR&&vueSel==='ELU')?(res._gammaG||1.35):1, fQ=(!isCR&&vueSel==='ELU')?1.5:1;
      res.spans.forEach((L,e)=>{ res.samplesPerSpan[e].forEach((xi,i)=>{ const o=res[key][e][i]; const x=pos[e]+xi;
-      const dmin=o.min-o.g, dmax=o.max-o.g;
-      [(fG*o.g+fQ*dmin)*scale,(fG*o.g+fQ*dmax)*scale].forEach(y=>{
+      const ev=pcEnv(o,fG,fQ);
+      [ev[0]*scale,ev[1]*scale].forEach(y=>{
        if(y>mx.y) mx={y,x,vue:vueSel}; if(y<mn.y) mn={y,x,vue:vueSel};
        if(Math.abs(y)>Math.abs(abs.y)) abs={y,x,vue:vueSel};
       });
@@ -49393,7 +49438,7 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
   /* Redistribution des moments à l'ELU (EC2) : moments d'appui × δ, correction linéaire dans chaque travée ; δ = 1 : élastique pur (aucun changement). */
   function pcRedistCorr(R,fG,fQ,delta){
    if(!(delta<1)) return null; const n=R.spans.length, Msup=[];
-   for(let k=0;k<=n;k++){ const v=[]; if(k>0){ const o=R.M[k-1][R.M[k-1].length-1]; v.push(fG*o.g+fQ*(o.min-o.g)); } if(k<n){ const o=R.M[k][0]; v.push(fG*o.g+fQ*(o.min-o.g)); } Msup.push(Math.min(0,...v)); }
+   for(let k=0;k<=n;k++){ const v=[]; if(k>0){ const o=R.M[k-1][R.M[k-1].length-1]; v.push(pcEnv(o,fG,fQ)[0]); } if(k<n){ const o=R.M[k][0]; v.push(pcEnv(o,fG,fQ)[0]); } Msup.push(Math.min(0,...v)); }
    return {Msup,corr:R.spans.map((L,e)=>R.samplesPerSpan[e].map(xi=>{ const t=L>0?xi/L:0; return (delta-1)*(Msup[e]*(1-t)+Msup[e+1]*t); }))};
   }
   /* Réduction du moment d'appui à la face (EC2) : ΔM = F_Ed,sup·t/8, |M| ≥ 0,65·p·l²/12 ; appuis intermédiaires, et appuis de rive à rotation bloquée (monolithiques) si l'option faceRedRive est active.
@@ -49401,9 +49446,9 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
   function pcRiveMono(P,k){ const n=((P&&P.appuis)||[]).length-1; return !!(P&&P.faceRedRive===true&&(k===0||k===n)&&P.appuis[k]&&P.appuis[k].blocage_rotation); }
   function pcFaceRedFn(R,P){
    if(!P||(P.faceRed!==true&&P.faceRedRive!==true)) return null; const gG=R._gammaG||1.35, isCR=R._engine==='charge_roulante', fG=isCR?1:gG, fQ=isCR?1:1.5, n=R.spans.length;
-   const t=((P.appui_cm!=null&&P.appui_cm!=='')?+P.appui_cm:30)/100, gU=(P.charges||[]).filter(c=>c.forme==='repartie'&&c.repere==='global'), sT=ty=>gU.filter(c=>(c.type==='Q'?'Q':'G')===ty).reduce((a,c)=>a+(+c.valeur_gauche||0),0);
+   const t=((P.appui_cm!=null&&P.appui_cm!=='')?+P.appui_cm:30)/100, gU=(P.charges||[]).filter(c=>c.forme==='repartie'&&c.repere==='global'), sT=ty=>gU.filter(c=>pcTyp(c)===ty).reduce((a,c)=>a+(+c.valeur_gauche||0),0);
    const pU=fG*(sT('G')+(P.poidsPropre===true?((elsSaisi(P,'gammaBeton')?+P.gammaBeton:25)*((+P.b_cm||20)/100)*((+P.h_cm||50)/100)):0))+fQ*sT('Q');
-   return k=>{ const rive=(k===0||k===n); if(rive?!pcRiveMono(P,k):(P.faceRed!==true||k<0||k>n)) return null; const rr=R.R[k]; const F=fG*rr.g+fQ*(rr.max-rr.g), dM=F*t/8, Lr=rive?R.spans[k===0?0:n-1]:Math.max(R.spans[k-1],R.spans[k]), floor=pU>0?0.65*pU*Lr*Lr/12:0; return {dM,floor,F,rive}; };
+   return k=>{ const rive=(k===0||k===n); if(rive?!pcRiveMono(P,k):(P.faceRed!==true||k<0||k>n)) return null; const rr=R.R[k]; const F=pcEnv(rr,fG,fQ)[1], dM=F*t/8, Lr=rive?R.spans[k===0?0:n-1]:Math.max(R.spans[k-1],R.spans[k]), floor=pU>0?0.65*pU*Lr*Lr/12:0; return {dM,floor,F,rive}; };
   }
   function pcFaceRedApply(Mabs,fr){ return fr?Math.max(Mabs-fr.dM,Math.min(Mabs,fr.floor)):Mabs; }
   function pcZoneMoments(res,delta,P){
@@ -49413,8 +49458,8 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
     let mx=-Infinity, mn=Infinity;
     ['ELS','ELU'].forEach(vueSel=>{
      const fG=(!isCR&&vueSel==='ELU')?(res._gammaG||1.35):1, fQ=(!isCR&&vueSel==='ELU')?1.5:1;
-     idxs.forEach(({e,i})=>{ const o=res[key][e][i]; const dmin=o.min-o.g, dmax=o.max-o.g; const cr=(key==='M'&&vueSel==='ELU'&&rd)?rd.corr[e][i]:0;
-      [fG*o.g+fQ*dmin+cr, fG*o.g+fQ*dmax+cr].forEach(y=>{ if(y>mx) mx=y; if(y<mn) mn=y; }); });
+     idxs.forEach(({e,i})=>{ const o=res[key][e][i]; const ev=pcEnv(o,fG,fQ); const cr=(key==='M'&&vueSel==='ELU'&&rd)?rd.corr[e][i]:0;
+      [ev[0]+cr, ev[1]+cr].forEach(y=>{ if(y>mx) mx=y; if(y<mn) mn=y; }); });
     });
     return {max:mx,min:mn};
    };
@@ -49463,7 +49508,7 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
    /* ---- efforts tranchants ELU : au nu d'appui (non réduit) et à d du nu (réduit) ---- */
    const aApp=((dp.appui_cm!=null&&dp.appui_cm!=='')?+dp.appui_cm:30)/100; // largeur d'appui supposée (m), comme le plan
    const isCR=res._engine==='charge_roulante', fG=isCR?1:(res._gammaG||1.35), fQ=isCR?1:1.5;
-   const vAt=(e,x)=>{ const xs=res.samplesPerSpan[e]; let bi=0,bd=1e9; xs.forEach((xi,i)=>{ const dd=Math.abs(xi-x); if(dd<bd){ bd=dd; bi=i; } }); const v=res.V[e][bi]; return Math.max(Math.abs(fG*v.g+fQ*(v.max-v.g)),Math.abs(fG*v.g+fQ*(v.min-v.g)))/1000; }; // MN
+   const vAt=(e,x)=>{ const xs=res.samplesPerSpan[e]; let bi=0,bd=1e9; xs.forEach((xi,i)=>{ const dd=Math.abs(xi-x); if(dd<bd){ bd=dd; bi=i; } }); const v=res.V[e][bi]; const ev=pcEnv(v,fG,fQ); return Math.max(Math.abs(ev[1]),Math.abs(ev[0]))/1000; }; // MN
    const vTr=res.spans.map((L,e)=>{ let xa=aApp/2, xb=L-aApp/2; if(xb<=xa+0.2){ xa=0; xb=L; } const xm=(xa+xb)/2;
     return { Vface:Math.max(vAt(e,xa),vAt(e,xb)), Vred:Math.max(vAt(e,Math.min(xa+d,xm)),vAt(e,Math.max(xb-d,xm))) }; });
    const z=0.9*d, nu1=0.6*(1-fck/250), kB=b*z*nu1*fcd; // MN
@@ -49517,8 +49562,8 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
    /* contraintes ELS (EC2) : combinaison caractéristique G + Q (enveloppe ELS du calcul RDM), acier posé estimé (barres Ø16 en nombre entier), α_e = E_s/E_c,eff, table en T en travée si saisie */
    { const Zc=[], mC={fck,phi:matC.phi}, As2c=Math.max(0,+dp.AsComp_cm2||0)*1e-4, tTc=dp.sectionT===true?{beff:elsVal(dp,{k:'beff_cm'})/100,hf:elsVal(dp,{k:'hf_cm'})/100}:{};
      const mk=(nom,AsCm2,M,sag)=>{ if(AsCm2==null){ Zc.push({nom,etat:'nf',nf:true}); return; } const n=Math.max(2,Math.ceil(AsCm2*100/Abar-1e-9)); const r=fcContraintes(Object.assign({As1:n*Abar*1e-6,As2:sag?As2c:0},flBase,sag?tTc:{}),M,mC,fyk,ctxF.classe); Zc.push({nom,r,M_kNm:M,etat:r.etat}); };
-     res.spans.forEach((L,e)=>{ if(!res.M||!res.M[e]) return; const Mp=Math.max(0,...res.M[e].map(o=>o.max)); if(Mp>0) mk('Travée '+(e+1),travees[e].ferrInf.As,Mp,true); });
-     appuis.forEach((ap,i)=>{ if(!(Math.abs(ap.Mappui)>1e-6)||!res.M) return; const ms=[]; if(i>0&&res.M[i-1]) ms.push(res.M[i-1][res.M[i-1].length-1].min); if(i<res.spans.length&&res.M[i]) ms.push(res.M[i][0].min); const Mn=Math.min(0,...ms); if(Mn<0) mk('Appui '+i,ap.ferrSup.As,-Mn,false); });
+     res.spans.forEach((L,e)=>{ if(!res.M||!res.M[e]) return; const Mp=Math.max(0,...res.M[e].map(o=>o.x?pcEnv(o,1,1)[1]:o.max)); if(Mp>0) mk('Travée '+(e+1),travees[e].ferrInf.As,Mp,true); });
+     appuis.forEach((ap,i)=>{ if(!(Math.abs(ap.Mappui)>1e-6)||!res.M) return; const ms=[]; if(i>0&&res.M[i-1]) { const o=res.M[i-1][res.M[i-1].length-1]; ms.push(o.x?pcEnv(o,1,1)[0]:o.min); } if(i<res.spans.length&&res.M[i]){ const o=res.M[i][0]; ms.push(o.x?pcEnv(o,1,1)[0]:o.min); } const Mn=Math.min(0,...ms); if(Mn<0) mk('Appui '+i,ap.ferrSup.As,-Mn,false); });
      fissF.contraintes={zones:Zc,classe:ctxF.classe,phi:matC.phi}; }
    flechesC.forEach(fc=>V.push({zone:'Travée '+(fc.e+1),nom:'ELS flèche — par la courbure',formule:'EC2 : α = ζ·α_II + (1−ζ)·α_I, E_c,eff = E_cm/(1+φ), retrait ε_cs·α_e·S/I ; f ≤ l/250 (quasi permanentes)'+(dp.cloisonsFragiles===true?' ; l/500 après construction':'')+'',
     calcul:fc.f_mm!=null?('f = '+f2(fc.f_mm,1)+' mm (g + '+f2(psi2,2)+'·Q, φ = '+f2(matC.phi,1)+', ε_cs = '+f2(matC.epsCs*1e4,1)+'·10⁻⁴, ζ = '+f2(fc.zeta,2)+')'+(fc.note?' — '+fc.note:'')):'non calculable (section d\'acier non déterminée)',
@@ -49539,7 +49584,7 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
      if(res._engine!=='charge_roulante') pts.forEach(c=>{ const rT=(c.repere!=='global'&&c.repere!=null)?(+c.repere||1):0, X=rT?pos[rT-1]+(+c.nu_gauche_m||0):(+c.nu_gauche_m||0);
       for(let k=0;k<=nS;k++){ const av=Math.abs(X-pos[k])-aApp/2; if(av<0||av>=2*d) continue; const e=Math.min(Math.max(X>pos[k]?k:k-1,0),nS-1);
        let Vl=0; try{ const cs=pcRunCase(res.spans,res.EIarr,dp.appuis,[c],res.samplesPerSpan); const arr=cs.V[e]; Vl=Math.abs((k===e?arr[0]:arr[arr.length-1]))/1000; }catch(_){ Vl=null; }
-       if(Vl==null) continue; const fU=(c.type==='Q'?1.5:(res._gammaG||1.35)), VlU=Vl*fU, beta=fcBetaAv(av,d,elsSaisi(dp,'avBetaMin')?+dp.avBetaMin:0.25), dV=(1-beta)*VlU, Vp=Math.max(0,vTr[e].Vred-dV), Asw=cadres[e].AswS*1e-4*0.75*av, Rd=Asw*fyd, ok=Vp<=Rd+1e-9;
+       if(Vl==null) continue; const fU=((pcTyp(c)==='Q'||pcTyp(c)==='W')?1.5:((pcTyp(c)==='E'||pcTyp(c)==='A')?1:(res._gammaG||1.35))), VlU=Vl*fU, beta=fcBetaAv(av,d,elsSaisi(dp,'avBetaMin')?+dp.avBetaMin:0.25), dV=(1-beta)*VlU, Vp=Math.max(0,vTr[e].Vred-dV), Asw=cadres[e].AswS*1e-4*0.75*av, Rd=Asw*fyd, ok=Vp<=Rd+1e-9;
        n++; compl.push({zone:'Appui '+k,nom:'Charge concentrée près de l\'appui',formule:'P\' = β·P, β = max(a_v/2d ; 1/4), 0,5d ≤ a_v < 2d ; V\'_Ed0 ≤ A_sw·f_ywd sur 0,75·a_v',calcul:'P = '+f1((+c.valeur_gauche||0),1)+' kN à a_v = '+f1(av*100,0)+' cm du nu ; β = '+f1(beta,2)+' ; V_ELU de la charge = '+f1(VlU*1000,1)+' kN ; minoration '+f1(dV*1000,1)+' kN ; V\'_Ed0 = '+f1(Vp*1000,1)+' kN',limite:'A_sw·f_ywd = '+f1(Rd*1000,1)+' kN (A_sw sur 0,75·a_v avec les cadres retenus, dimensionnés sans minoration)',etat:ok?'ok':'ko'}); } });
      if(!n) compl.push({zone:'Poutre',nom:'Charges concentrées près des appuis',formule:'0,5d ≤ a_v < 2d : β = max(a_v/2d ; 1/4), EC2',calcul:res._engine==='charge_roulante'?'charge roulante : non étudié':'aucune charge ponctuelle à moins de 2d du nu d\'un appui',limite:'—',etat:res._engine==='charge_roulante'?'nf':'na'}); }
    // (3) jonction table-âme (section en T saisie) : v_Ed = ΔF_d/(h_f·Δx), Δx = L/4 (portée efficace), ΔF_d = (b_eff − b_w)/(2·b_eff)·M_Ed/z ; k = 1,0 (pas de reprise de bétonnage)
@@ -49562,10 +49607,10 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
    if(dp.faceRed===true||dp.faceRedRive===true){ const nAp=(appuis||[]).length; [0,nAp-1].forEach(k=>{ if(k<0||(k===nAp-1&&nAp-1===0)) return; const ap=(dp.appuis||[])[k]; if(pcRiveMono(dp,k)) return;
      if(ap&&ap.blocage_rotation) V.push({zone:'Appui '+k,nom:'Réduction à la face (appui de rive)',formule:'option « Réduction à la face aussi aux appuis de rive encastrés » (EC2)',calcul:'appui de rive encastré : moment pris à l\'axe, réduction à la face non appliquée (option désactivée)',limite:'—',etat:'na'});
      else V.push({zone:'Appui '+k,nom:'Réduction à la face (appui de rive)',formule:'EC2 : réduction du moment à la face d\'un appui monolithique',calcul:'appui de rive simple (rotation libre) : moment nul à l\'appui, aucune réduction à appliquer ; acier supérieur de rive dimensionné sur β1 × moment de travée, non réduit',limite:'—',etat:'na'}); }); }
-   if(dp.eluComb==='610b'){ const gUU=(dp.charges||[]).filter(c=>c.forme==='repartie'&&c.repere==='global'), sG=gUU.filter(c=>c.type!=='Q').reduce((a,c)=>a+(+c.valeur_gauche||0),0)+(dp.poidsPropre===true?pcPoidsPropreInfo(dp).g_kNm:0), sQ=gUU.filter(c=>c.type==='Q').reduce((a,c)=>a+(+c.valeur_gauche||0),0);
+   if(dp.eluComb==='610b'){ const gUU=(dp.charges||[]).filter(c=>c.forme==='repartie'&&c.repere==='global'), sG=gUU.filter(c=>pcTyp(c)==='G').reduce((a,c)=>a+(+c.valeur_gauche||0),0)+(dp.poidsPropre===true?pcPoidsPropreInfo(dp).g_kNm:0), sQ=gUU.filter(c=>pcTyp(c)==='Q').reduce((a,c)=>a+(+c.valeur_gauche||0),0);
      V.push({zone:'Poutre',nom:'Combinaison ELU alternative',formule:'1,25 G + 1,5 Q admise si G ≤ 4,5 Q et une seule action variable (EN 1990)',calcul:'G = '+f1(sG,2)+' kN/m ; Q = '+f1(sQ,2)+' kN/m ; 4,5·Q = '+f1(4.5*sQ,2)+' kN/m',limite:'G ≤ 4,5 Q',etat:(sQ>0&&sG<=4.5*sQ+1e-9)?'ok':'ko'}); }
    /* redistribution des moments (EC2) : δ < 1 saisi → x_u/d ≤ 0,45, δ ≥ 0,44 + 1,25·x_u/d (f_ck ≤ 50 MPa), moment d'appui ≥ 65 % de l'encastrement parfait */
-   if(delta<1){ const au=K=>1.25*(1-Math.sqrt(Math.max(0,1-2*1.5*K))), dMin=x=>0.44+1.25*x, gU=(dp.charges||[]).filter(c=>c.forme==='repartie'&&c.repere==='global'), sumT=ty=>gU.filter(c=>(c.type==='Q'?'Q':'G')===ty).reduce((a,c)=>a+(+c.valeur_gauche||0),0);
+   if(delta<1){ const au=K=>1.25*(1-Math.sqrt(Math.max(0,1-2*1.5*K))), dMin=x=>0.44+1.25*x, gU=(dp.charges||[]).filter(c=>c.forme==='repartie'&&c.repere==='global'), sumT=ty=>gU.filter(c=>pcTyp(c)===ty).reduce((a,c)=>a+(+c.valeur_gauche||0),0);
      const pU=(res._gammaG||1.35)*(sumT('G')+(dp.poidsPropre===true?pcPoidsPropreInfo(dp).g_kNm:0))+1.5*sumT('Q'), nS=res.spans.length;
      const row=(zone,K,Mabs,Lref)=>{ const x=au(K), okX=x<=0.45&&delta>=dMin(x)-1e-9, pf=Lref!=null&&pU>0?pU*Lref*Lref/12:null, ok65=pf==null?true:Mabs>=0.65*pf-1e-9;
        V.push({zone,nom:'Redistribution (δ)',formule:'x_u/d ≤ 0,45 ; δ ≥ 0,44 + 1,25·x_u/d (f_ck ≤ 50 MPa) ; M_appui ≥ 65 % de l\'encastrement parfait (EC2)',calcul:'δ = '+f1(delta,2)+' ; x_u/d = '+f1(x,2)+' ; δ min = '+f1(dMin(x),2)+(pf!=null?' ; M_appui = '+f1(Mabs,1)+' kN·m, encastrement parfait '+f1(pf,1)+' kN·m ('+f1(100*Mabs/pf,0)+' %)':(Lref===undefined?'':' ; encastrement parfait non évalué (charge répartie globale absente ou appui d\'extrémité)')),limite:'x_u/d ≤ 0,45 ; δ ≥ δ min'+(pf!=null?' ; ≥ 65 %':''),etat:(okX&&ok65)?'ok':'ko'}); };
@@ -49614,8 +49659,9 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
    const isCR=R._engine==='charge_roulante', fG=isCR?1:(R._gammaG||1.35), fQ=isCR?1:1.5;
    const pts=[]; const rdP=pcRedistCorr(R,fG,fQ,elsSaisi(P,'delta')?+P.delta:1);
    spans.forEach((L,e)=>{ R.samplesPerSpan[e].forEach((xi,i)=>{ const o=R.M[e][i], v=R.V[e][i], cr=rdP?rdP.corr[e][i]:0;
-    pts.push({x:node[e]+xi, mp:fG*o.g+fQ*(o.max-o.g)+cr, mn:fG*o.g+fQ*(o.min-o.g)+cr,
-     v:Math.max(Math.abs(fG*v.g+fQ*(v.max-v.g)),Math.abs(fG*v.g+fQ*(v.min-v.g)))}); }); });
+    const eo=pcEnv(o,fG,fQ), ev=pcEnv(v,fG,fQ);
+    pts.push({x:node[e]+xi, mp:eo[1]+cr, mn:eo[0]+cr,
+     v:Math.max(Math.abs(ev[1]),Math.abs(ev[0]))}); }); });
    pts.sort((p,q)=>p.x-q.x);
    { const fine=[]; for(let i=0;i<pts.length;i++){ fine.push(pts[i]); const p=pts[i], q=pts[i+1]; if(!q) break; const dx=q.x-p.x; if(dx>0.06){ const k=Math.ceil(dx/0.05); for(let j=1;j<k;j++){ const t=j/k; fine.push({x:p.x+dx*t,mp:p.mp+(q.mp-p.mp)*t,mn:p.mn+(q.mn-p.mn)*t,v:p.v+(q.v-p.v)*t}); } } } pts.length=0; fine.forEach(p=>pts.push(p)); } // maillage ≤ 5 cm (interpolation linéaire)
    const Mpos=p=>Math.max(p.mp,0), Mneg=p=>Math.max(-p.mn,0);
@@ -49949,6 +49995,7 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
    const poidsTotal=r2(nomen.reduce((s,r)=>s+r.poids,0),1);
    hyp.push('Norme : Eurocode 2 (NF EN 1992-1-1), béton '+'C'+fck+', acier fyk = '+fyk+' MPa, γc = 1,5, γs = 1,15, α_cc = 1,0.');
    hyp.push('Enrobage nominal c = '+cEnr+' cm (donnée du formulaire, mesuré au cadre). Granulat 20 mm : espacement mini entre barres = max(Ø ; 25 ; 20 mm).');
+   if(R._hasX) hyp.push('Vent, sismique et accidentelle : charges verticales seulement ; coefficients ψ0,W = '+r2(R._psi.w,2)+', ψ0,Q = '+r2(R._psi.q,2)+', ψ2 = '+r2(R._psi.s2,2)+' et combinaisons de l\'Eurocode 0 par défaut, à confirmer par l\'ingénieur ; les effets horizontaux ne sont pas calculés. Armatures dimensionnées sur l\'enveloppe de toutes les combinaisons.');
    hyp.push('Moments et efforts : combinaison ELU '+(isCR?'(enveloppe de la charge roulante, coefficients 1)':(R._gammaG===1.25?'1,25G + 1,5Q':'1,35G + 1,5Q'))+' prise sur l\'enveloppe du calcul RDM ('+(R._pp&&R._pp.inclus?'poids propre inclus : '+R._pp.g_kNm+' kN/m':'poids propre non inclus si non saisi')+'). Appuis supposés de largeur '+aApp/10+' cm, portées entre axes d\'appuis.');
    hyp.push('Sections d\'acier calculées avec la hauteur utile RÉELLE des lits choisis (d = h − c − Øcadre − Ø/2 ou centre de gravité des lits) ; K = M/(b·d²·fck), z = d·(0,5+√(0,25−K/1,333)) ≤ 0,95d, constante 1,333 = 2·αcc/γc avec αcc = 1, K lim = 0,21 (au-delà : armatures comprimées) ; As,min = max(0,26·fctm/fyk·b·d ; 0,0013·b·d) ; As,max = 0,04·Ac.');
    hyp.push('Arrêts de barres : épure des moments décalée de a_l = z·cotθ/2 = '+r2(aL,0)+' mm avec cotθ = '+r2(cotUsed,2)+' unique pour les cadres, a_l et ΔF_td (EC2), puis prolongement de l_bd au-delà du point où la barre n\'est plus nécessaire.');
@@ -50126,7 +50173,7 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
    const nAp=dp.appuis.length;
    const apLine=dp.appuis.map((ap,i)=>i+':'+pcApLabel(dp,i)).join(' · ');
    const chLine=(dp.charges||[]).length?(dp.charges||[]).map((c,i)=>{ const rep=(c.repere!=='global')?('travée '+c.repere):'globale';
-    return (c.type==='Q'?'Q':'G')+(i+1)+' '+(c.forme==='ponctuelle'?'ponctuelle '+(c.valeur_gauche||0)+' kN':c.forme==='couple'?'couple '+(c.valeur_gauche||0)+' kN·m':'répartie '+(c.valeur_gauche||0)+(c.valeur_droite!=null&&c.valeur_droite!==''&&c.valeur_droite!==c.valeur_gauche?'→'+c.valeur_droite:'')+' kN/m')+' · '+rep+' · nu='+(c.nu_gauche_m||0)+'m'; }).join(' ; '):'aucune';
+    return pcTyp(c)+(i+1)+' '+(c.forme==='ponctuelle'?'ponctuelle '+(c.valeur_gauche||0)+' kN':c.forme==='couple'?'couple '+(c.valeur_gauche||0)+' kN·m':'répartie '+(c.valeur_gauche||0)+(c.valeur_droite!=null&&c.valeur_droite!==''&&c.valeur_droite!==c.valeur_gauche?'→'+c.valeur_droite:'')+' kN/m')+' · '+rep+' · nu='+(c.nu_gauche_m||0)+'m'; }).join(' ; '):'aucune';
    return '<div class="pcRecap"><b>Récapitulatif</b> — '+esc(dp.nom||'Poutre')+' · '+dp.travees.length+' travée(s), L tot. '+dp.travees.reduce((a,tr)=>a+(+tr.portee_m||0),0).toFixed(2)+' m · section '+pcSecV(dp.b_cm)+'×'+pcSecV(dp.h_cm)+' cm · '+(dp.classeGlobale||'C25/30')+' ('+(dp.termeGlobal==='differe'?'différé':'court terme')+') · '+nAp+' appui(s) : '+apLine+' · charges : '+esc(chLine)+'</div>';
   }
   function pcClick(e,id){
@@ -50200,11 +50247,11 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
     const unit=c.forme==='ponctuelle'?'kN':c.forme==='couple'?'kN·m':'kN/m';
     const val=c.forme==='ponctuelle'||c.forme==='couple'?(c.valeur_gauche||0)+' '+unit
      :(c.valeur_gauche||0)+(c.valeur_droite!=null&&c.valeur_droite!==''&&c.valeur_droite!==c.valeur_gauche?' → '+c.valeur_droite:'')+' '+unit;
-    return '<tr><td>'+(c.type==='Q'?'Variable (Q)':'Permanente (G)')+' '+(i+1)+'</td><td>'+esc(c.forme)+'</td><td>'+esc(rep)+'</td><td>nu = '+(c.nu_gauche_m||0)+' m'+(c.longueur_m?', L = '+c.longueur_m+' m':'')+'</td><td>'+val+'</td></tr>';
+    return '<tr><td>'+PC_TYPES_LBL[pcTyp(c)]+' '+(i+1)+'</td><td>'+esc(c.forme)+'</td><td>'+esc(rep)+'</td><td>nu = '+(c.nu_gauche_m||0)+' m'+(c.longueur_m?', L = '+c.longueur_m+' m':'')+'</td><td>'+val+'</td></tr>';
    }).join('');
    const env=pcEnvelope(res);
    const isCR=res._engine==='charge_roulante';
-   const Rline=res.R.map((r,i)=>'<tr><td>Appui '+i+'</td><td>'+(r.min/10).toFixed(2)+' à '+(r.max/10).toFixed(2)+' t</td></tr>').join('');
+   const Rline=res.R.map((r,i)=>{ const q=r.x?pcEnv(r,1,1):[r.min,r.max]; return '<tr><td>Appui '+i+'</td><td>'+(q[0]/10).toFixed(2)+' à '+(q[1]/10).toFixed(2)+' t</td></tr>'; }).join('');
    const Ecourant=pcE(dp.classeGlobale||'C25/30',dp.termeGlobal,2);
    const Ival=((+dp.b_cm||20)/100*Math.pow((+dp.h_cm||50)/100,3)/12);
    const axLines=isCR?(dp.convoi||[]).map((a,i)=>'<tr><td>Essieu '+(i+1)+'</td><td>'+(+a.dx||0).toFixed(2)+' m</td><td>'+(+a.P||0).toFixed(1)+' kN</td></tr>').join(''):'';
@@ -50243,7 +50290,7 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
     ['Acier',(dp.classeAcier||'B500')+' · f<sub>yk</sub> = '+fykN+' MPa · f<sub>yd</sub> = '+fC(fykN/1.15)+' MPa','Saisie · γ<sub>S</sub> = 1,15, palier horizontal'],
     ...(pcAcierInfo(dp.classeAcier).cl?[['Ductilité de l\'acier',esc(pcDuctNote(dp.classeAcier)),'Saisie · EN 10080, EC2 Annexe C, §3.2.7, §5.5(6), §5.6.2(2) (valeurs recommandées, à confirmer avec l\'Annexe Nationale)']]:[]),
     ['Exposition / enrobage','Classe '+eN.classe+' · c<sub>min,dur</sub> = '+eN.cminDur+' mm · c<sub>nom</sub> minimal = '+pcF1(eN.cnomCm*10)+' mm · enrobage retenu '+pcF1(+dp.enrobage_cm||3)+' cm','Saisie (enrobage mesuré au cadre)'],
-    ['Combinaisons',isCR?'Convoi mobile, coefficients 1':'ELU '+(res._gammaG===1.25?'1,25 G':'1,35 G')+' + 1,5 Q · ELS G + Q','EN 1990'],
+    ['Combinaisons',isCR?'Convoi mobile, coefficients 1':'ELU '+(res._gammaG===1.25?'1,25 G':'1,35 G')+' + 1,5 Q · ELS G + Q'+(res._hasX?' · avec vent (W), sismique (E), accidentelle (A) : combinaisons de l\'Eurocode 0 par défaut, voir Sollicitations':''),'EN 1990'+(res._hasX?' (à confirmer par l\'ingénieur)':'')],
     ['Poids propre',pp.inclus?'Inclus : '+fC(pp.g_kNm)+' kN/m (25 kN/m³ × b × h)':'Exclu du calcul ('+fC(pp.g_kNm)+' kN/m non ajouté)','Case à cocher du formulaire'],
     ].concat(elsRowsHyp(dp,'pc')).concat(fr&&fr.fissuration?fcChoixFissuration(fr.fissuration,true,dp).filter(c=>c.ligne!==false).map(c=>[c.nom,c.valeur,c.origine]):[]).concat([
     ].concat(fr?dimNotesIngenieur('pc',dp,fr.fissuration,null).map(n=>['Note : '+n.titre,n.resume,'note pour l\'ingénieur (voir Points à confirmer)']):[]).concat([
@@ -50257,10 +50304,16 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
     +'<p>Matériau de l\'ouvrage : '+esc(pcMatLabel(dp.materiau))+'. Béton '+(dp.classeGlobale||'C25/30')+', module '+(dp.termeGlobal==='differe'?'différé (φ=2)':'court terme')+' : E = '+Ecourant.toFixed(0)+' MPa. Inertie I = b·h³/12 = '+Ival.toExponential(3)+' m⁴.</p>'
     +(()=>{ const al=pcEnrobageAlerte(dp); return al?'<p>⚠ Enrobage saisi '+pcF1(al.saisi)+' cm inférieur à l\'enrobage nominal minimal '+pcF1(al.cnomCm)+' cm (classe '+al.classe+') : à corriger ou à justifier.</p>':''; })()
     +'<p>'+apLine+'</p>'+chgSection;
-   const gU=(dp.charges||[]).filter(c=>c.forme==='repartie'&&c.repere==='global'), sumT=ty=>gU.filter(c=>(c.type==='Q'?'Q':'G')===ty).reduce((a,c)=>a+(+c.valeur_gauche||0),0);
+   const gU=(dp.charges||[]).filter(c=>c.forme==='repartie'&&c.repere==='global'), sumT=ty=>gU.filter(c=>pcTyp(c)===ty).reduce((a,c)=>a+(+c.valeur_gauche||0),0);
    const Gt=sumT('G')+(pp.inclus?pp.g_kNm:0), Qt=sumT('Q');
    const formU=(!isCR&&gU.length)?'<p class="ncF">Charges réparties sur toute la poutre : G = '+fC(Gt)+' kN/m'+(pp.inclus?' (dont poids propre '+fC(pp.g_kNm)+')':'')+' · Q = '+fC(Qt)+' kN/m → p<sub>Ed</sub> = '+(res._gammaG===1.25?'1,25':'1,35')+' × '+fC(Gt)+' + 1,5 × '+fC(Qt)+' = <b>'+fC((res._gammaG||1.35)*Gt+1.5*Qt)+' kN/m</b> · p<sub>Ek</sub> = '+fC(Gt)+' + '+fC(Qt)+' = <b>'+fC(Gt+Qt)+' kN/m</b></p>':'';
-   const sol='<h4>Sollicitations</h4>'+formU+'<p>'+calcTxt+'</p>'
+   const weaHtml=(!isCR&&res._hasX)?(()=>{ const cb=res._comb||(res._comb=pcCombDet(res)), P=res._psi||pcPsi(dp), n1=x=>(+x).toFixed(1).replace('.',','), ids=Object.keys(cb.T.M);
+    const nT={W:0,E:0,A:0}; (dp.charges||[]).forEach(c=>{ const t=pcTyp(c); if(nT[t]!=null) nT[t]++; });
+    return '<p class="ncF"><b>Vent (W), sismique (E), accidentelle (A) — charges verticales seulement.</b> Coefficients : ψ<sub>0,W</sub> = '+fC(P.w)+' · ψ<sub>0,Q</sub> = '+fC(P.q)+' · ψ<sub>2</sub> = '+fC(P.s2)+' (valeurs de l\'Eurocode 0 par défaut). ELU : fondamentale 1,35 G + 1,5 Q (vent faible : + 1,5 ψ<sub>0,W</sub> W ; vent dominant : 1,35 G + 1,5 W + 1,5 ψ<sub>0,Q</sub> Q) ; sismique ou accidentelle : G + ψ<sub>2</sub> Q + E (ou A), coefficients de sécurité 1,0 ; ELS caractéristique : G + Q + ψ<sub>0,W</sub> W ou G + W + ψ<sub>0,Q</sub> Q.</p>'
+     +'<table class="pcNCt"><thead><tr><th>Combinaison ELU</th><th>|M| max (kN·m)</th><th>|V| max (kN)</th></tr></thead><tbody>'+ids.map(k=>'<tr><td>'+esc(PC_COMB_LBL[k]||k)+'</td><td>'+n1(cb.T.M[k])+'</td><td>'+n1(cb.T.V[k]!=null?cb.T.V[k]:0)+'</td></tr>').join('')+'</tbody></table>'
+     +'<p><b>Combinaison déterminante</b> : moment = '+esc(PC_COMB_LBL[cb.M.id]||cb.M.id)+' ('+n1(cb.M.v)+' kN·m) · effort tranchant = '+esc(PC_COMB_LBL[cb.V.id]||cb.V.id)+' ('+n1(cb.V.v)+' kN). Les armatures et les efforts de la note suivent l\'enveloppe de toutes ces combinaisons.</p>'
+     +'<p class="ncPt" data-bad="0">'+esc(PC_TYPE_NOTE)+'</p>'; })():'';
+   const sol='<h4>Sollicitations</h4>'+formU+weaHtml+'<p>'+calcTxt+'</p>'
     +'<div class="ncDraws one"><div><div class="pcDraw">'+svgs.diag+'</div><p class="pcSchemaCap">Moment fléchissant (haut) et effort tranchant (bas), enveloppes ELU</p></div></div>'
     +'<table class="pcNCt"><thead><tr><th>Réactions d\'appui ('+(isCR?'enveloppe':'CP → enveloppe')+')</th><th></th></tr></thead><tbody>'+Rline+'</tbody></table>'
     +mLine
@@ -50294,10 +50347,10 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
    const X0=40, XW=440, X=m=>X0+XW*m/Lt; let st=head('0 0 520 190','Schéma statique de la poutre');
    const gU=(dp.charges||[]).filter(c=>c.forme==='repartie'&&c.repere==='global');
    if(gU.length||dp.poidsPropre===true){ st+='<line class="fp-bar" x1="'+X(0)+'" y1="50" x2="'+X(Lt)+'" y2="50"/>'; for(let x=0;x<=Lt+1e-6;x+=Lt/Math.max(4,Math.round(Lt*1.6))) st+='<line class="fp-cote" x1="'+f2(X(x),1).replace(',','.')+'" y1="50" x2="'+f2(X(x),1).replace(',','.')+'" y2="84"/>'; }
-   (dp.charges||[]).filter(c=>c.forme==='ponctuelle'&&c.repere!=='global').forEach(c=>{ const e=Math.max(0,Math.min(n-1,(parseInt(c.repere,10)||1)-1)); const xm=pos[e]+(+c.nu_gauche_m||0); st+='<line class="fp-bar" x1="'+X(xm)+'" y1="36" x2="'+X(xm)+'" y2="84"/>'+T(X(xm),30,(c.type==='Q'?'Q':'G')+' = '+f2(c.valeur_gauche||0)+' kN'); });
+   (dp.charges||[]).filter(c=>c.forme==='ponctuelle'&&c.repere!=='global').forEach(c=>{ const e=Math.max(0,Math.min(n-1,(parseInt(c.repere,10)||1)-1)); const xm=pos[e]+(+c.nu_gauche_m||0); st+='<line class="fp-bar" x1="'+X(xm)+'" y1="36" x2="'+X(xm)+'" y2="84"/>'+T(X(xm),30,pcTyp(c)+' = '+f2(c.valeur_gauche||0)+' kN'); });
    st+='<rect class="fp-bet" x="'+X(0)+'" y="90" width="'+XW+'" height="22"/>';
    dp.appuis.forEach((ap,i)=>{ if(ap.raideur_kN_m===0) return; const x=X(pos[i]||0); st+='<path class="fp-bet" d="M'+x+' 112l-10 18h20z" fill="none"/>'; });
-   const G=gU.filter(c=>c.type!=='Q').reduce((a,c)=>a+(+c.valeur_gauche||0),0), Q=gU.filter(c=>c.type==='Q').reduce((a,c)=>a+(+c.valeur_gauche||0),0);
+   const G=gU.filter(c=>pcTyp(c)==='G').reduce((a,c)=>a+(+c.valeur_gauche||0),0), Q=gU.filter(c=>pcTyp(c)==='Q').reduce((a,c)=>a+(+c.valeur_gauche||0),0);
    if(gU.length) st+=T(260,40,'G = '+f2(G)+' kN/m'+(Q?' · Q = '+f2(Q)+' kN/m':'')+(dp.poidsPropre===true?' (+ poids propre)':''));
    res.spans.forEach((L,e)=>{ const a=X(pos[e]), b=X(pos[e+1]); st+='<line class="fp-cote" x1="'+a+'" y1="158" x2="'+b+'" y2="158"/><line class="fp-cote" x1="'+a+'" y1="153" x2="'+a+'" y2="163"/><line class="fp-cote" x1="'+b+'" y1="153" x2="'+b+'" y2="163"/>'+T((a+b)/2,174,'L'+(e+1)+' = '+f2(L)+' m'); });
    st+='</svg>';
@@ -50310,7 +50363,7 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
    se+=T(x0+W/2,y0+H+18,'b = '+f2(bC,0)+' cm')+'<text class="fp-t" x="'+(x0+W+16)+'" y="'+(y0+H/2)+'" text-anchor="middle" transform="rotate(-90 '+(x0+W+16)+' '+(y0+H/2)+')">h = '+f2(hC,0)+' cm</text></svg>';
    /* enveloppes ELU de M (haut) et V (bas) */
    const fG=isCR?1:(res._gammaG||1.35), fQ=isCR?1:1.5, MP=[], MN=[], VP=[], VN=[]; res.spans.forEach((L,e)=>{ res.samplesPerSpan[e].forEach((xi,i)=>{ const o=res.M[e][i], v=res.V[e][i], x=pos[e]+xi;
-    MP.push([x,fG*o.g+fQ*(o.max-o.g)]); MN.push([x,fG*o.g+fQ*(o.min-o.g)]); VP.push([x,fG*v.g+fQ*(v.max-v.g)]); VN.push([x,fG*v.g+fQ*(v.min-v.g)]); }); });
+    const eo=pcEnv(o,fG,fQ), ev=pcEnv(v,fG,fQ); MP.push([x,eo[1]]); MN.push([x,eo[0]]); VP.push([x,ev[1]]); VN.push([x,ev[0]]); }); });
    const mAbs=Math.max(1e-6,...MP.map(p=>Math.abs(p[1])),...MN.map(p=>Math.abs(p[1]))), vAbs=Math.max(1e-6,...VP.map(p=>Math.abs(p[1])),...VN.map(p=>Math.abs(p[1])));
    const yM=78, yV=190, sM=48/mAbs, sV=40/vAbs, XD=m=>60+400*m/Lt, poly=(arr,y0b,s,sg)=>'<polyline class="fp-bar" fill="none" points="'+arr.map(p=>f2(XD(p[0]),1).replace(',','.')+','+f2(y0b+sg*p[1]*s,1).replace(',','.')).join(' ')+'"/>';
    let dg=head('0 0 520 250','Enveloppes ELU du moment fléchissant et de l\'effort tranchant');
