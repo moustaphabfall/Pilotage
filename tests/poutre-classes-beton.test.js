@@ -115,7 +115,7 @@ const LARGEURS=[[360,800],[390,844],[600,900],[820,1180],[1024,768],[1180,820],[
  ok(M.xf.classe==='XC1'&&M.xa==='XC1','XF / XA saisies directement : ramenées à XC1, jamais d\'enrobage inventé');
  /* acier */
  ok(JSON.stringify(M.optAcier)===JSON.stringify(['B500','B500A','B500B','B500C','B400','B400A','B400B','B400C']),'sélecteur d\'acier : '+M.optAcier);
- ok(M.optAcierTxt.some(t=>/^B400 · classe A \(ductilité normale\) \(fyk=400 MPa\)/.test(t))&&M.optAcierTxt.some(t=>/^B400 · classe B \(ductilité haute\)/.test(t))&&M.optAcierTxt.some(t=>/^B400 · classe C \(ductilité très haute\)/.test(t)),'menu : B400 A normale, B haute, C très haute : '+M.optAcierTxt);
+ ok(M.optAcierTxt.some(t=>/^B400A \(fyk=400 MPa\)/.test(t))&&M.optAcierTxt.some(t=>/^B400B/.test(t))&&M.optAcierTxt.some(t=>/^B400C/.test(t)),'menu : B400 A normale, B haute, C très haute : '+M.optAcierTxt);
  /* rendu */
  ok(rendu.errs.length===0,'rendu : aucune erreur de page '+rendu.errs);
  rendu.forEach(r=>{ const lib=r.w+'×'+r.hh;

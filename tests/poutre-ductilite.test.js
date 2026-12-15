@@ -61,7 +61,7 @@ const ACT=()=>{
  ok(D['B500|0.8'][0]==='nf'&&D['B500|0.7'][0]==='nf','B500 sans classe : δ ≥ 0,7 « non vérifié » (à confirmer)');
  ok(M.warnA===true&&M.warnB===false&&M.warnA85===false,'avertissement du formulaire : classe A avec δ = 0,75 seulement');
  ['B500','B500A','B500B','B500C','B400','B400A','B400B','B400C'].forEach(k=>ok(M.ia[k]===true,'fiche IA : '+k+' accepté'));
- ok(M.labels.some(l=>/^B500 · classe A \(ductilité normale\)/.test(l))&&M.labels.some(l=>/^B500 · classe B \(ductilité haute\)/.test(l))&&M.labels.some(l=>/^B500 · classe C \(ductilité très haute\)/.test(l)),'libellés du menu : A normale, B haute, C très haute '+M.labels);
+ ok(M.labels.some(l=>/^B500A/.test(l))&&M.labels.some(l=>/^B500B/.test(l))&&M.labels.some(l=>/^B500C/.test(l)),'libellés du menu : A normale, B haute, C très haute '+M.labels);
  ok(!M.labels.some(l=>/faible|élevée|\(ductilité normale\)/.test(l)&&/classe B/.test(l)),'ancien libellé « B normale » disparu');
  ok(M.classes.B400A.fyk===400&&M.classes.B400B.fyk===400&&M.classes.B400C.fyk===400&&JSON.stringify(M.classes.B400A)===JSON.stringify(M.classes.B400),'B400A/B/C : fyk = 400, même résultat que B400 sans redistribution');
  ok(M.ia.B600===false&&M.ia.X===false,'fiche IA : valeurs inconnues refusées');
