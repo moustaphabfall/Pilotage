@@ -31588,23 +31588,24 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
   function pcData(t){ if(!t.dimPC){ t.dimPC=pcDefaultData(t); try{ if(window.RevitEchange) window.RevitEchange.prefill(t,'dimPC'); }catch(_){ } } if(!t.dimPC.materiau) t.dimPC.materiau='beton_arme'; if(t.quoi&&String(t.quoi).trim()&&t.dimPC.nom!==t.quoi) t.dimPC.nom=t.quoi; if(!PC_EXPO[t.dimPC.classeExposition]) t.dimPC.classeExposition='XC1'; t.dimPC.classeGlobale=pcBetonNorm(t.dimPC.classeGlobale); if(!PC_ACIERS[t.dimPC.classeAcier]) t.dimPC.classeAcier='B500'; t.dimPC.enrobageNomMin_cm=pcEnrobageNom(t.dimPC).cnomCm; if(!t.dimPC._maxStep) t.dimPC._maxStep=(t.dimPC.resultats?PC_NSTEPS:1); return t.dimPC; }
   /* ===== Longueur efficace leff (appuis rectangulaires) =====
      Règle du propriétaire : chaque appui a une longueur a (cm) ; pour une travée, a1 = appui gauche, a2 = appui droit ; ln = longueur entre appuis (face intérieure à face intérieure) ;
-     leff = ln + a1/2 + a2/2 (distance d'axe en axe). Donnée : dp.appuis[i].a_cm (facultative) et dp.travees[i].modePortee ('ln' par défaut | 'axes').
+     leff = ln + a1/2 + a2/2, avec la limite h/2 active par défaut : leff = ln + min(a1 ; h)/2 + min(a2 ; h)/2 (distance d'axe en axe). Donnée : dp.appuis[i].a_cm (facultative) et dp.travees[i].modePortee ('ln' par défaut | 'axes').
      COMPATIBILITÉ : sans aucune longueur d'appui saisie (anciennes données), leff = portee_m, sans la moindre opération (résultats strictement identiques).
-     Mode 'axes' : portee_m est directement leff (la limite h/2 ne s'applique pas). Option dp.limiteH2 === true (éteinte par défaut, décision du propriétaire en attente) :
-     a/2 est remplacé par min(h/2 ; a/2). Une extrémité libre (console) n'a pas d'appui : sa longueur a n'est pas utilisée. */
+     Mode 'axes' : portee_m est directement leff (la limite h/2 ne s'applique pas). Limite h/2 ACTIVE par défaut (dp.limiteH2 absent ou true ; false la désactive) :
+     a/2 est remplacé par min(h/2 ; a/2), soit leff = ln + min(a1 ; h)/2 + min(a2 ; h)/2. Une extrémité libre (console) n'a pas d'appui : sa longueur a n'est pas utilisée. */
   const PC_A_DEF=20; /* cm : largeur dessinée d'un appui dont la longueur n'est pas saisie (dessin seulement, jamais le calcul) */
   const pcR6=v=>Math.round(v*1e6)/1e6;
   function pcApA(dp,i){ const ap=(dp.appuis||[])[i]; if(!ap||ap.raideur_kN_m===0||ap.a_cm==null||ap.a_cm==='') return 0; const a=+ap.a_cm; return a>0?a:0; }
   function pcSpanCalc(dp,i){
    const tr=(dp.travees||[])[i]||{}, p=+tr.portee_m, mode=tr.modePortee==='axes'?'axes':'ln', a1=pcApA(dp,i), a2=pcApA(dp,i+1), saisi=a1>0||a2>0;
-   const h=(pcSecTr(dp,i)||{}).h||50, lim=dp.limiteH2===true, n1=a1/2, n2=a2/2, l1=Math.min(h/2,n1), l2=Math.min(h/2,n2), u1=lim?l1:n1, u2=lim?l2:n2;
+   const h=(pcSecTr(dp,i)||{}).h||50, lim=pcLim(dp), n1=a1/2, n2=a2/2, l1=Math.min(h/2,n1), l2=Math.min(h/2,n2), u1=lim?l1:n1, u2=lim?l2:n2;
    let ln=p, leff=p;
-   if(saisi){ if(mode==='axes'){ leff=p; ln=pcR6(p-(n1+n2)/100); } else { ln=p; leff=pcR6(p+(u1+u2)/100); } }
-   return {i,mode,saisi,p,ln,a1,a2,h,lim,n1,n2,l1,l2,u1,u2,leff,ax:saisi?pcR6(ln+(n1+n2)/100):ln,ltot:saisi?pcR6(ln+(a1+a2)/100):ln};
+   if(saisi){ if(mode==='axes'){ leff=p; ln=pcR6(p-(u1+u2)/100); } else { ln=p; leff=pcR6(p+(u1+u2)/100); } }
+   return {i,mode,saisi,p,ln,a1,a2,h,lim,n1,n2,l1,l2,u1,u2,leff,ax:saisi?pcR6(ln+(u1+u2)/100):ln,ltot:saisi?pcR6(ln+(a1+a2)/100):ln};
   }
   function pcLeff(dp,i){ return pcSpanCalc(dp,i).leff; }
   /* Largeur d'appui retenue par le plan de ferraillage (cm) : la longueur a saisie (limitée à h si la limite h/2 est activée : 2·min(h/2 ; a/2)) ; null si non saisie -> le plan garde dp.appui_cm (30 cm par défaut) */
-  function pcApEffCm(dp,k){ const a=pcApA(dp,k); if(!(a>0)) return null; return dp.limiteH2===true?Math.min(a,(+dp.h_cm||50)):a; }
+  function pcLim(dp){ return dp.limiteH2!==false; }
+  function pcApEffCm(dp,k){ const a=pcApA(dp,k); if(!(a>0)) return null; return pcLim(dp)?Math.min(a,(+dp.h_cm||50)):a; }
   function pcLeffs(dp){ return (dp.travees||[]).map((_,k)=>pcLeff(dp,k)); }
   function pcLeffSaisi(dp){ return (dp.appuis||[]).some((_,i)=>pcApA(dp,i)>0); }
   window.pcLeffs=pcLeffs; window.pcSpanCalc=pcSpanCalc;
@@ -32429,12 +32430,12 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
     let det;
     if(!ok) det='à corriger (portée vide ou nulle)';
     else if(!c.saisi) det='Longueur d’appui non saisie : leff = portée saisie ('+pcF2(c.p)+' m), calcul inchangé.';
-    else if(c.mode==='axes') det='Saisie entre axes : leff = '+pcF2(c.leff)+' m ; ln = '+pcF2(c.leff)+' − '+pcF2(c.n1/100)+' − '+pcF2(c.n2/100)+' = '+pcF2(c.ln)+' m (limite h/2 non appliquée en saisie entre axes).';
+    else if(c.mode==='axes') det='Saisie entre axes : leff = '+pcF2(c.leff)+' m ; ln = '+pcF2(c.leff)+' − '+pcF2(c.u1/100)+' − '+pcF2(c.u2/100)+' = '+pcF2(c.ln)+' m (la distance entre axes est prise telle quelle : leff = '+pcF2(c.leff)+' m).';
     else det='leff = ln + '+(c.lim?'min(h/2 ; a1/2) + min(h/2 ; a2/2)':'a1/2 + a2/2')+' = '+pcF2(c.ln)+' + '+pcF2(c.u1/100)+' + '+pcF2(c.u2/100)+' = '+pcF2(c.leff)+' m'+(c.lim?' (h = '+pcF1(c.h)+' cm, h/2 = '+pcF1(c.h/2)+' cm)':'');
     return {i,c,ok,det}; });
   }
   function pcLeffHtml(dp){
-   const open=dp._uiLfOpen||{}, lk=dimStatut(dp)==='calcule', n=(dp.travees||[]).length, sai=pcLeffSaisi(dp), lim=dp.limiteH2===true;
+   const open=dp._uiLfOpen||{}, lk=dimStatut(dp)==='calcule', n=(dp.travees||[]).length, sai=pcLeffSaisi(dp), lim=pcLim(dp);
    const sec=(k,titre,resume,body)=>{ const o=open[k]===true;
     return '<div class="pcLfItem" data-lf="'+k+'"><button type="button" class="pcLfHd pcSecKeep" data-pc-act="lfOpen" data-pc-idx="'+k+'" aria-expanded="'+(o?'true':'false')+'"><span>'+titre+'</span><i>'+resume+' '+(o?'▴':'▾')+'</i></button>'
      +(o?'<div class="pcLfBody">'+body+'<button type="button" class="pcLfClose pcSecKeep" data-pc-act="lfOpen" data-pc-idx="'+k+'">Fermer</button></div>':'')+'</div>'; };
@@ -32443,22 +32444,22 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
     return '<div class="pcLfRow2 pcLfRow"><label>Appui '+i+' · longueur a <input type="number" min="0" max="300" step="any" inputmode="decimal" data-pc-i="appuis.'+i+'.a_cm" value="'+esc(v)+'" placeholder="non saisie"'+(cons?' disabled':'')+' aria-label="Longueur a de l’appui '+i+' (cm)"> cm</label>'
      +'<span class="pcNote">'+(cons?'Extrémité libre (console) : pas d’appui, longueur non utilisée.':hint)+'</span></div>'; }).join('');
    const limBtn='<div class="pcLfRow2"><button type="button" class="ghost pcLfLim" role="switch" aria-checked="'+(lim?'true':'false')+'" data-pc-act="lfLim" style="min-height:44px"'+(lk?' disabled':'')+'><b>'+(lim?'☑':'☐')+' Limiter à h/2 (Eurocode 2)</b> <span class="pcElsTag'+(lim?' on':'')+'">'+(lim?'activé':'désactivé')+'</span></button>'
-    +'<p class="pcNote">Limiter chaque demi-appui à h/2 (Eurocode 2) : a/2 devient min(h/2 ; a/2). Éteint par défaut : décision du propriétaire en attente. Exemple h = 40, a1 = a2 = 50, ln = 3,00 : leff = 3,50 m sans limite, 3,40 m avec limite.</p></div>';
+    +'<p class="pcNote">Limiter chaque demi-appui à h/2 (Eurocode 2) : a/2 devient min(h/2 ; a/2). Actif par défaut. Formule : leff = ln + min(a1 ; h)/2 + min(a2 ; h)/2. Exemple h = 40, a1 = a2 = 50, ln = 3,00 : leff = 3,40 m avec la limite, 3,50 m sans.</p></div>';
    const rows=pcLeffResumeRows(dp);
    const modeRows=rows.map(r=>{ const m=r.c.mode;
     return '<div class="pcLfRow2 pcLfRow"><label>Travée '+(r.i+1)+' · je saisis <select data-pc-i="travees.'+r.i+'.modePortee" aria-label="Valeur saisie pour la travée '+(r.i+1)+'"'+(lk?' disabled':'')+'><option value="ln"'+(m==='ln'?' selected':'')+'>Longueur entre appuis ln</option><option value="axes"'+(m==='axes'?' selected':'')+'>Distance entre axes</option></select></label></div>'; }).join('');
    const tab='<div class="pcLfTab"><table class="pcNCt pcLfT"><thead><tr><th>Travée</th><th>ln (m)</th><th>a1 (cm)</th><th>a2 (cm)</th><th>leff (m)</th></tr></thead><tbody>'
     +rows.map(r=>'<tr><td>'+(r.i+1)+'</td><td>'+pcF2(r.c.ln)+'</td><td>'+(r.c.a1>0?pcF1(r.c.a1):'non saisie')+'</td><td>'+(r.c.a2>0?pcF1(r.c.a2):'non saisie')+'</td><td><b>'+pcF2(r.c.leff)+'</b></td></tr>').join('')+'</tbody></table></div>'
     +rows.map(r=>'<p class="pcNote pcLfDet">Travée '+(r.i+1)+' : '+esc(r.det)+'</p>').join('');
-   const how='<p class="pcNote"><b>leff = ln + a1/2 + a2/2</b></p><p class="pcNote">ln : longueur de la travée entre appuis (face intérieure d’un appui à la face intérieure de l’autre). a1 : longueur de l’appui gauche, a2 : longueur de l’appui droit. leff : distance d’axe en axe, c’est la portée utilisée par le calcul (efforts, ferraillage, flèche, plan, note).</p>'
-    +'<p class="pcNote">Un appui intermédiaire est a2 de la travée i et a1 de la travée i+1. En saisie « entre axes », la valeur saisie est directement leff (ln = entre axes − a1/2 − a2/2).</p>'
+   const how='<p class="pcNote"><b>leff = ln + min(a1 ; h)/2 + min(a2 ; h)/2</b>'+(lim?'':' (limite h/2 désactivée : leff = ln + a1/2 + a2/2)')+'</p><p class="pcNote">ln : longueur de la travée entre appuis (face intérieure d’un appui à la face intérieure de l’autre). a1 : longueur de l’appui gauche, a2 : longueur de l’appui droit, h : hauteur de la poutre (chaque demi-appui est limité à h/2, Eurocode 2). Exemple : h = 40, a1 = a2 = 50, ln = 3,00 → leff = 3,00 + 0,20 + 0,20 = 3,40 m (3,50 m sans la limite). leff : distance d’axe en axe, c’est la portée utilisée par le calcul (efforts, ferraillage, flèche, plan, note).</p>'
+    +'<p class="pcNote">Un appui intermédiaire est a2 de la travée i et a1 de la travée i+1. En saisie « entre axes », la valeur saisie est directement leff (ln = entre axes − min(a1 ; h)/2 − min(a2 ; h)/2).</p>'
     +'<p class="pcNote">Sans aucune longueur d’appui saisie, leff = la portée saisie : le calcul des poutres existantes est strictement inchangé.</p>'
     +'<p class="pcNote" role="note"><b>⚠ À confirmer par l’ingénieur.</b> Cela change les résultats des poutres existantes quand on saisit des longueurs d’appui : à valider par l’ingénieur.</p>'
     +'<p class="pcNote" role="note">⚠ À confirmer : la règle « un chargement ne dépasse pas la portée » reste mesurée sur la longueur d’axe à axe (somme des leff) ; la maquette parle de L tot = ln + a1 + a2, point ouvert chez le propriétaire. Les positions des charges restent mesurées depuis l’axe du premier appui.</p>';
    return '<div class="pcLfList" data-pc-lf="1"><div class="pcLfBar"><b>Appuis et longueur efficace (leff)</b><span class="pcLfBtns"><button type="button" class="pcLfBt pcSecKeep" data-pc-act="lfAll" data-pc-open="1">Tout déplier</button><button type="button" class="pcLfBt pcSecKeep" data-pc-act="lfAll" data-pc-open="0">Tout replier</button></span></div>'
     +sec('appuis','Longueur des appuis a',(sai?'saisie':'non saisie')+(lim?' · limite h/2':''),'<p class="pcNote">Longueur a de chaque appui en cm (nombre d’appuis = travées + 1). Vide : non saisie, la portée est prise telle quelle.</p>'+aRows+limBtn)
     +sec('travees','Saisie et résumé par travée',n+' travée'+(n>1?'s':''),'<p class="pcNote">Pour chaque travée : longueur entre appuis ln ou distance entre axes (conversion automatique en changeant le choix). Les champs du schéma suivent ce choix.</p>'+modeRows+tab)
-    +sec('comment','Comment c’est calculé ?','leff = ln + a1/2 + a2/2',how)
+    +sec('comment','Comment c’est calculé ?','leff = ln + min(a1 ; h)/2 + min(a2 ; h)/2',how)
     +'</div>';
   }
   /* « Section de la travée n » : liste repliée par défaut (Tout déplier / Tout replier), une section propre facultative par travée */
@@ -50096,7 +50097,7 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
    hyp.push('Norme : Eurocode 2 (NF EN 1992-1-1), béton '+'C'+fck+', acier fyk = '+fyk+' MPa, γc = 1,5, γs = 1,15, α_cc = 1,0.');
    hyp.push('Enrobage nominal c = '+cEnr+' cm (donnée du formulaire, mesuré au cadre). Granulat 20 mm : espacement mini entre barres = max(Ø ; 25 ; 20 mm).');
    if(R._hasX) hyp.push('Vent, sismique et accidentelle : charges verticales seulement ; coefficients ψ0,W = '+r2(R._psi.w,2)+', ψ0,Q = '+r2(R._psi.q,2)+', ψ2 = '+r2(R._psi.s2,2)+' et combinaisons de l\'Eurocode 0 par défaut, à confirmer par l\'ingénieur ; les effets horizontaux ne sont pas calculés. Armatures dimensionnées sur l\'enveloppe de toutes les combinaisons.');
-   hyp.push('Moments et efforts : combinaison ELU '+(isCR?'(enveloppe de la charge roulante, coefficients 1)':(R._gammaG===1.25?'1,25G + 1,5Q':'1,35G + 1,5Q'))+' prise sur l\'enveloppe du calcul RDM ('+(R._pp&&R._pp.inclus?'poids propre inclus : '+R._pp.g_kNm+' kN/m':'poids propre non inclus si non saisi')+'). '+(Array.from({length:n+1},(_,k)=>pcApEffCm(P,k)).some(v=>v!=null)?'Appuis de longueur a saisie ('+Array.from({length:n+1},(_,k)=>(Math.round(aA(k))/10)).join(' ; ')+' cm'+(P.limiteH2===true?', limitée à h : limite h/2':'')+'), portées entre axes d\'appuis (leff).':'Appuis supposés de largeur '+aApp/10+' cm, portées entre axes d\'appuis.'));
+   hyp.push('Moments et efforts : combinaison ELU '+(isCR?'(enveloppe de la charge roulante, coefficients 1)':(R._gammaG===1.25?'1,25G + 1,5Q':'1,35G + 1,5Q'))+' prise sur l\'enveloppe du calcul RDM ('+(R._pp&&R._pp.inclus?'poids propre inclus : '+R._pp.g_kNm+' kN/m':'poids propre non inclus si non saisi')+'). '+(Array.from({length:n+1},(_,k)=>pcApEffCm(P,k)).some(v=>v!=null)?'Appuis de longueur a saisie ('+Array.from({length:n+1},(_,k)=>(Math.round(aA(k))/10)).join(' ; ')+' cm'+(pcLim(P)?', limitée à h : limite h/2':'')+'), portées entre axes d\'appuis (leff).':'Appuis supposés de largeur '+aApp/10+' cm, portées entre axes d\'appuis.'));
    hyp.push('Sections d\'acier calculées avec la hauteur utile RÉELLE des lits choisis (d = h − c − Øcadre − Ø/2 ou centre de gravité des lits) ; K = M/(b·d²·fck), z = d·(0,5+√(0,25−K/1,333)) ≤ 0,95d, constante 1,333 = 2·αcc/γc avec αcc = 1, K lim = 0,21 (au-delà : armatures comprimées) ; As,min = max(0,26·fctm/fyk·b·d ; 0,0013·b·d) ; As,max = 0,04·Ac.');
    hyp.push('Arrêts de barres : épure des moments décalée de a_l = z·cotθ/2 = '+r2(aL,0)+' mm avec cotθ = '+r2(cotUsed,2)+' unique pour les cadres, a_l et ΔF_td (EC2), puis prolongement de l_bd au-delà du point où la barre n\'est plus nécessaire.');
    hyp.push('Ancrages : l_bd = α1·α2·α3·α4·α5·l_b,rqd ≥ l_b,min (EC2) ; f_bd = 2,25·η1·η2·f_ctd (η1 = 1 lits inférieurs, 0,7 lits supérieurs h > 250 mm) ; α3 = α4 = α5 = 1 par défaut (valeurs usuelles) ; appui de rive : F = 0,5·V·cotθ, crochet 90° (α1 = 0,7 si cd > 3Ø) '+(hkOn?'systématique':'si l\'ancrage droit ne tient pas dans l\'appui')+'.');
@@ -50152,7 +50153,7 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
    const mMode=ii&&/^travees\.(\d+)\.modePortee$/.exec(ii);
    if(mMode){ const k=+mMode[1], tr=dp.travees[k]; if(!tr) return; const nv=el.value==='axes'?'axes':'ln', c=pcSpanCalc(dp,k);
     /* conversion automatique : ln → entre axes = leff courant (= ln + a1/2 + a2/2 sans limite) ; entre axes → ln = entre axes − a1/2 − a2/2 ; sans longueur d'appui, la valeur ne bouge pas */
-    if(c.mode!==nv&&c.saisi&&isFinite(c.p)) tr.portee_m=(nv==='axes')?c.leff:pcR6(c.p-(c.n1+c.n2)/100);
+    if(c.mode!==nv&&c.saisi&&isFinite(c.p)) tr.portee_m=(nv==='axes')?c.leff:pcR6(c.p-(c.u1+c.u2)/100);
     tr.modePortee=nv; try{persist();}catch(_){ } beamRender(id); return; }
    if(ii){
     let v = el.type==='checkbox' ? el.checked : (el.type==='number' ? (el.value===''?null:+el.value) : el.value);
@@ -50289,7 +50290,7 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
    const lfB=e.target.closest('[data-pc-act^="lf"]'); if(lfB){ const a=lfB.dataset.pcAct; dp._uiLfOpen=dp._uiLfOpen||{};
     if(a==='lfOpen'){ dp._uiLfOpen[lfB.dataset.pcIdx]=!(dp._uiLfOpen[lfB.dataset.pcIdx]===true); }
     else if(a==='lfAll'){ const o=lfB.dataset.pcOpen==='1'; ['appuis','travees','comment'].forEach(k=>{ dp._uiLfOpen[k]=o; }); }
-    else if(a==='lfLim'){ dp.limiteH2=!(dp.limiteH2===true); try{persist();}catch(_){ } }
+    else if(a==='lfLim'){ dp.limiteH2=!pcLim(dp); try{persist();}catch(_){ } }
     beamRender(id); return; }
    const secB=e.target.closest('[data-pc-act^="sec"]'); if(secB){ const a=secB.dataset.pcAct, n=dp.travees.length, i=+secB.dataset.pcIdx; dp._uiSecOpen=dp._uiSecOpen||{};
     if(a==='secPrev') dp._uiSecSpan=(pcSecSel(dp)+n-1)%n; else if(a==='secNext') dp._uiSecSpan=(pcSecSel(dp)+1)%n;
@@ -50354,13 +50355,13 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
   /* Note de calcul : tableau ln, a1, a2, leff par travée et points à confirmer (phrases ⚠ reprises dans « Points à confirmer ») */
   function pcLeffNoteHtml(dp){
    const rows=pcLeffResumeRows(dp), sai=pcLeffSaisi(dp);
-   let h='<h4>Longueur efficace des travées (leff)</h4><p class="ncF">leff = ln + a1/2 + a2/2 (portée de calcul, distance d\u2019axe en axe).</p><table class="pcNCt pcLfT"><thead><tr><th>Travée</th><th>ln (m)</th><th>a1 (cm)</th><th>a2 (cm)</th><th>leff (m)</th><th>Détail</th></tr></thead><tbody>'
+   let h='<h4>Longueur efficace des travées (leff)</h4><p class="ncF">leff = ln + '+(pcLim(dp)?'min(a1 ; h)/2 + min(a2 ; h)/2':'a1/2 + a2/2')+' (portée de calcul, distance d\u2019axe en axe).</p><table class="pcNCt pcLfT"><thead><tr><th>Travée</th><th>ln (m)</th><th>a1 (cm)</th><th>a2 (cm)</th><th>leff (m)</th><th>Détail</th></tr></thead><tbody>'
     +rows.map(r=>'<tr><td>'+(r.i+1)+'</td><td>'+pcF2(r.c.ln)+'</td><td>'+(r.c.a1>0?pcF1(r.c.a1):'non saisie')+'</td><td>'+(r.c.a2>0?pcF1(r.c.a2):'non saisie')+'</td><td>'+pcF2(r.c.leff)+'</td><td>'+esc(r.det)+'</td></tr>').join('')+'</tbody></table>';
    if(sai){
     h+='<p>⚠ Cela change les résultats des poutres existantes quand on saisit des longueurs d’appui : à valider par l’ingénieur.</p>'
      +'<p>⚠ La règle « un chargement ne dépasse pas la portée » reste mesurée sur la longueur d’axe à axe (somme des leff) ; la maquette parle de L tot = ln + a1 + a2 : point ouvert chez le propriétaire, à confirmer. Les positions des charges restent mesurées depuis l’axe du premier appui.</p>'
-     +'<p>⚠ Limite h/2 (Eurocode 2) : '+(dp.limiteH2===true?'activée (a/2 remplacé par min(h/2 ; a/2), saisie ln seulement)':'désactivée (décision du propriétaire en attente)')+' : à confirmer.</p>'
-     +'<p>Le plan de ferraillage utilise la longueur a saisie de chaque appui (ancrages, effort tranchant à la face, étiquettes « a = … cm »)'+(dp.limiteH2===true?', limitée à h avec la limite h/2':'')+'.</p>';
+     +'<p>Limite h/2 (Eurocode 2) : '+(pcLim(dp)?'active (leff = ln + min(a1 ; h)/2 + min(a2 ; h)/2, exemple h = 40, a = 50, ln = 3,00 : leff = 3,40 m)':'désactivée par l’utilisateur (leff = ln + a1/2 + a2/2)')+'.</p>'
+     +'<p>Le plan de ferraillage utilise la longueur a saisie de chaque appui (ancrages, effort tranchant à la face, étiquettes « a = … cm »)'+(pcLim(dp)?', limitée à h avec la limite h/2':'')+'.</p>';
    }
    return h;
   }

@@ -46,7 +46,7 @@ const ANCIENNES=[
     const t=state.tasks[0]; delete t.dimPC; const d=window.DIM_DATA.dimPC(t);
     d.travees=S.travees.map((s,i)=>{ const o={portee_m:s}; if(S.modes&&S.modes[i]) o.modePortee=S.modes[i]; return o; });
     d.appuis=S.travees.concat([0]).map((_,i)=>Object.assign({raideur_kN_m:null,blocage_rotation:false},(S.ap&&S.ap[i])||{},(S.a&&S.a[i]!=null)?{a_cm:S.a[i]}:{}));
-    d.poidsPropre=!!S.pp; if(S.h) d.h_cm=S.h; if(S.b) d.b_cm=S.b; if(S.lim) d.limiteH2=true;
+    d.poidsPropre=!!S.pp; if(S.h) d.h_cm=S.h; if(S.b) d.b_cm=S.b; if(S.def) delete d.limiteH2; else d.limiteH2=(S.lim===true);
     d.charges=S.charges||[]; d.resultats=null; d.statut=null; d._maxStep=1; persist(); },S);
    const lg=p.locator('#pjDb tr[data-id="B1"] td[data-ted="tache"] .pjd-nm'); const ev=t=>lg.evaluate((e,t)=>{ e.scrollIntoView({block:'center'}); e.dispatchEvent(new MouseEvent(t,{bubbles:true,cancelable:true,view:window,detail:t==='dblclick'?2:1})); },t);
    await ev('click'); await p.waitForTimeout(500); await ev('dblclick'); await p.waitForTimeout(900);
@@ -61,7 +61,7 @@ const ANCIENNES=[
    const bt=await p.$('#pjDb [data-seldim],.pjd-selbar [data-seldim],[data-seldim]'); if(!bt) return false;
    await bt.evaluate(e=>e.click()); await p.waitForTimeout(2500); return true; };
   const etat=()=>p.evaluate(()=>{ const bx=document.querySelector('#modalBody .dimErrBox'); const dp=state.tasks[0].dimPC; return {box:!!bx,txt:bx?bx.textContent:'',res:!!dp.resultats,spans:dp.resultats?dp.resultats.spans:null,dp}; });
-  const spanCalc=(i)=>p.evaluate(i=>{ const dp=state.tasks[0].dimPC; const c=window.pcSpanCalc(dp,i); return {ln:c.ln,leff:c.leff,a1:c.a1,a2:c.a2,saisi:c.saisi,mode:c.mode,p:c.p}; },i);
+  const spanCalc=(i)=>p.evaluate(i=>{ const dp=state.tasks[0].dimPC; const c=window.pcSpanCalc(dp,i); return {lim:c.lim,ln:c.ln,leff:c.leff,a1:c.a1,a2:c.a2,saisi:c.saisi,mode:c.mode,p:c.p}; },i);
   const near=(a,b2,e)=>Math.abs(a-b2)<(e||1e-6);
 
   /* ---------- anciennes données : résultats identiques (empreinte) ---------- */
@@ -80,24 +80,31 @@ const ANCIENNES=[
   let c=await spanCalc(0); ok(near(c.leff,3.5),L+'ex. sans limite : leff = 3,50 (obtenu '+c.leff+')'); ok(near(c.ln,3),L+'ln = 3,00');
   await prep({travees:[3],a:[50,50],h:40,lim:true,charges:[G('global','G','repartie',10)]});
   c=await spanCalc(0); ok(near(c.leff,3.4),L+'ex. avec limite h/2 : leff = 3,40 (obtenu '+c.leff+')');
-  /* bouton à bascule dans la fiche : éteint par défaut, s'allume, change leff */
-  await prep({travees:[3],a:[50,50],h:40,charges:[G('global','G','repartie',10)]});
-  ok(await p.evaluate(()=>!state.tasks[0].dimPC.limiteH2),L+'limite h/2 éteinte par défaut');
+  /* limite h/2 ACTIVE par défaut (dp.limiteH2 absent) : leff = ln + min(a1 ; h)/2 + min(a2 ; h)/2 */
+  await prep({def:true,travees:[3],a:[50,50],h:40,charges:[G('global','G','repartie',10)]});
+  c=await spanCalc(0); ok(near(c.leff,3.4)&&c.lim===true,L+'par défaut (limiteH2 absent) : leff = 3,40 pour h = 40, a = 50, ln = 3,00 (obtenu '+c.leff+')');
+  await prep({def:true,travees:[3],a:[20,20],h:40,charges:[G('global','G','repartie',10)]}); c=await spanCalc(0); ok(near(c.leff,3.2),L+'par défaut : a = 20 < h → a/2 = 10 conservé : leff = 3,20');
+  await prep({def:true,travees:[3],h:40,charges:[G('global','G','repartie',10)]}); c=await spanCalc(0); ok(c.leff===3&&!c.saisi,L+'par défaut, sans a saisi : leff = portée saisie exactement');
+  await prep({def:true,travees:[3.5],a:[50,50],h:40,modes:['axes'],charges:[G('global','G','repartie',10)]}); c=await spanCalc(0); ok(near(c.leff,3.5)&&near(c.ln,3.1),L+'par défaut, mode entre axes : leff = valeur saisie 3,50 (inchangé), ln = 3,10');
+  /* bouton à bascule dans la fiche : actif par défaut, se désactive, change leff */
+  await prep({def:true,travees:[3],a:[50,50],h:40,charges:[G('global','G','repartie',10)]});
+  ok(await p.evaluate(()=>state.tasks[0].dimPC.limiteH2===undefined),L+'limite h/2 active par défaut (rien de stocké)');
   ok(await p.evaluate(()=>{ const l=document.querySelector('#modalBody .pcLfList'); return !!l&&!l.querySelector('.pcLfBody'); }),L+'bloc leff replié par défaut');
   await p.evaluate(()=>{ document.querySelector('#modalBody [data-pc-act="lfAll"][data-pc-open="1"]').click(); }); await p.waitForTimeout(300);
+  ok(await p.evaluate(()=>/aria-checked="true"/.test(document.querySelector('#modalBody .pcLfLim').outerHTML)),L+'bouton « Limiter à h/2 » allumé par défaut');
   ok(await p.evaluate(()=>document.querySelectorAll('#modalBody .pcLfList .pcLfBody').length===3&&document.querySelectorAll('#modalBody .pcLfList .pcLfClose').length===3),L+'Tout déplier : 3 blocs avec « Fermer »');
   ok(await p.evaluate(()=>/Limiter à h\/2 \(Eurocode 2\)/.test(document.querySelector('#modalBody .pcLfList').textContent)&&/Comment c.est calculé/.test(document.querySelector('#modalBody .pcLfList').textContent)&&/à valider par l.ingénieur/.test(document.querySelector('#modalBody .pcLfList').textContent)),L+'libellés : bouton limite, encart, mention ingénieur');
   await p.evaluate(()=>{ document.querySelector('#modalBody [data-pc-act="lfLim"]').click(); }); await p.waitForTimeout(300);
-  ok(await p.evaluate(()=>state.tasks[0].dimPC.limiteH2===true),L+'bouton : limite activée');
-  c=await spanCalc(0); ok(near(c.leff,3.4),L+'bouton : leff = 3,40');
-  ok(await p.evaluate(()=>/3,40/.test(document.querySelector('#modalBody .pcLfT').textContent)),L+'résumé par travée : 3,40 affiché');
+  ok(await p.evaluate(()=>state.tasks[0].dimPC.limiteH2===false),L+'bouton : limite désactivée explicitement');
+  c=await spanCalc(0); ok(near(c.leff,3.5),L+'bouton : leff = 3,50 sans limite');
+  ok(await p.evaluate(()=>/3,50/.test(document.querySelector('#modalBody .pcLfT').textContent)),L+'résumé par travée : 3,50 affiché');
   await p.evaluate(()=>{ document.querySelector('#modalBody [data-pc-act="lfAll"][data-pc-open="0"]').click(); }); await p.waitForTimeout(200);
   ok(await p.evaluate(()=>document.querySelectorAll('#modalBody .pcLfList .pcLfBody').length===0),L+'Tout replier');
   /* champ « longueur de l'appui » : saisie dans la fiche */
   await p.evaluate(()=>{ document.querySelector('#modalBody [data-pc-act="lfOpen"][data-pc-idx="appuis"]').click(); }); await p.waitForTimeout(250);
   const inp=p.locator('#modalBody input[data-pc-i="appuis.1.a_cm"]'); await inp.fill('30'); await inp.dispatchEvent('change'); await p.waitForTimeout(300);
   ok(await p.evaluate(()=>state.tasks[0].dimPC.appuis[1].a_cm===30),L+'saisie de a (appui 1) = 30');
-  c=await spanCalc(0); ok(near(c.leff,3+0.2+0.15),L+'a1 = 50 limité à h/2 = 20 ; a2 = 30 → 15 : leff = 3,35 (obtenu '+c.leff+')');
+  c=await spanCalc(0); ok(near(c.leff,3+0.25+0.15),L+'limite désactivée : a1 = 50 → 25 ; a2 = 30 → 15 : leff = 3,40 (obtenu '+c.leff+')');
 
   /* ---------- 2. trois travées, appuis différents ---------- */
   await prep({travees:[3,4,3.5],a:[30,50,24,40],h:40,charges:[G('global','G','repartie',10)]});
@@ -118,7 +125,7 @@ const ANCIENNES=[
   ok(d0.m==='ln'&&near(d0.p,3),L+'entre axes → ln : 3,50 redevient 3,00');
   /* en mode entre axes, la portée saisie est directement leff (la limite h/2 ne s'applique pas) */
   await prep({travees:[3.5],a:[50,50],h:40,modes:['axes'],lim:true,charges:[G('global','G','repartie',10)]});
-  c=await spanCalc(0); ok(near(c.leff,3.5)&&near(c.ln,3),L+'mode axes : leff = valeur saisie 3,50');
+  c=await spanCalc(0); ok(near(c.leff,3.5)&&near(c.ln,3.1),L+'mode axes (limite active) : leff = valeur saisie 3,50, ln = 3,10');
   /* entre axes trop court : erreur claire, calcul refusé */
   await prep({travees:[0.4],a:[50,50],h:40,modes:['axes'],charges:[G('global','G','repartie',10)]});
   s=await etat(); ok(/trop courte/.test(s.txt),L+'entre axes trop court : message ('+s.txt.slice(0,160)+')');
@@ -195,6 +202,8 @@ const ANCIENNES=[
   /* limite h/2 : h = 40, a = 50 -> largeur 40 */
   await prep({travees:[3],a:[50,50],h:40,lim:true,charges:[G('global','G','repartie',10)]}); await calculer(); let plL=await planDoc();
   ok(planTxt(plL).length>0&&planTxt(plL).every(x=>x==='a = 40 cm'),L+'plan avec limite h/2 : a = 40 cm (min(a ; h)) ('+planTxt(plL).join('|')+')');
+  await prep({def:true,travees:[3],a:[50,50],h:40,charges:[G('global','G','repartie',10)]}); await calculer(); const plD=await planDoc(); const sD=await etat();
+  ok(planTxt(plD).length>0&&planTxt(plD).every(x=>x==='a = 40 cm'),L+'plan par défaut (limite active) : a = 40 cm ('+planTxt(plD).join('|')+')'); ok(sD.spans&&near(sD.spans[0],3.4),L+'calcul par défaut : portée 3,40 m (obtenu '+(sD.spans||[]).join(';')+')');
   /* ancrage et effort tranchant cohérents : appui plus long => place d'ancrage plus grande, effort à la face plus petit */
   const calcPlan=(a)=>p.evaluate(a=>{ const dp=JSON.parse(JSON.stringify(state.tasks[0].dimPC)); dp.appuis.forEach(x=>{ x.a_cm=a; }); dp.limiteH2=false; try{ const pl=window.ferraillagePoutrePlan(dp.resultats,dp); return {a:pl.appuisDessin.map(x=>x.w),hyp:(pl.hypotheses||[]).filter(x=>/Appuis/.test(x)).join(' ').slice(0,200),anc:JSON.stringify(pl.travees).length}; }catch(e){ return {err:e.message}; } },a);
   const c20=await calcPlan(20), c50=await calcPlan(50);
