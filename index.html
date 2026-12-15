@@ -2120,6 +2120,8 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
    if(m){ if((!E.meta||m.ts!==E.meta.ts)&&!opt.force) throw erreur('conflit',{cloud:m}); }
    else if(E.meta&&!opt.force) throw erreur('introuvable');
    else if(!E.meta){ var p0=await lire('pilotage/p0'); if(p0&&!opt.force) throw erreur('incoherent',{detail:'index absent'}); }
+   /* contenu identique à la version en ligne que ce client a déjà lue : rien à écrire. Écrire quand même changerait la version et ferait réagir tous les autres appareils (boucle de rechargements à deux utilisateurs). */
+   if(m&&E.meta&&E.meta.ts===m.ts&&m.sum&&!m.prochain&&!opt.force&&!opt.motif&&(m.size|0)===str.length&&m.sum===hash(str)){ E.cnt=cnt; return m; }
    var meme=!!(m&&E.meta&&E.meta.ts===m.ts), prev=m?{size:m.size|0,cnt:meme?E.cnt:null}:null;
    var red=verifierReduction(prev,next);
    if(red.danger&&!opt.force) throw erreur('reduction',{raisons:red.raisons,avant:prev,apres:next});
@@ -8191,6 +8193,51 @@ async function protAdopterCloud(){
   renderAll(); try{ renderTravaux(); }catch(e){}
   setSyncStatus('ok','Synchronisé (données en ligne)'); try{ blobPullMissing(); }catch(e){}
 }
+/* ===== Modifications d'un autre utilisateur : mise à jour DOUCE (jamais de rechargement de la page) =====
+   Appelée par la veille de collaboration (supabase-adapter.js) quand la version en ligne a changé. Elle ignore l'écho de nos propres
+   enregistrements, ne relit que si la version est différente de celle déjà connue, ne remplace l'écran que si le CONTENU a réellement changé,
+   attend si une saisie est en cours ou si des modifications locales ne sont pas encore envoyées, et se met en pause (disjoncteur) si elle
+   se déclenche en rafale. Retourne true quand la version signalée est prise en compte. */
+const SYNC_RAFALE_MAX=6, SYNC_RAFALE_MS=60000;
+var _sd={t:[],pause:false,busy:false,retry:null};
+function sbEditionEnCours(){ try{ const a=document.activeElement; if(a&&a!==document.body&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&!/^(checkbox|radio|button|submit|range)$/i.test(a.type||'')) return true; if(a&&a.isContentEditable) return true; const o=document.getElementById('overlay'); if(o&&o.classList.contains('open')) return true; }catch(e){} return false; }
+function sbSyncPause(){
+  _sd.pause=true;
+  try{ if(document.getElementById('syncPauseBar')) return; const d=document.createElement('div'); d.id='syncPauseBar'; d.setAttribute('role','alert');
+    d.style.cssText='position:fixed;left:8px;right:8px;top:8px;z-index:2147483000;background:#222a30;color:#fff;border:2px solid #F5B000;border-radius:14px;padding:10px 14px;font:15px/1.4 system-ui,sans-serif;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap';
+    d.innerHTML='<span>Synchronisation en pause : recharger la page.</span><button type="button" style="min-height:44px;padding:8px 14px;border-radius:12px;border:1.5px solid #F5B000;background:#F5B000;color:#0E0E0E;font:inherit;font-weight:700">Recharger</button>';
+    d.querySelector('button').onclick=()=>location.reload(); document.body.appendChild(d); }catch(e){}
+  try{ setSyncStatus('ko','Synchronisation en pause : recharger la page'); }catch(e){}
+}
+window.sbSyncEtat=function(){ return {pause:_sd.pause,rafales:_sd.t.length}; };
+window.pilotageDistant=async function(ts){
+  if(!SB_ENABLED||_sd.pause) return false;
+  if(_sd.busy) return false;
+  let base=''; try{ base=localStorage.getItem('pilotage_base_'+protPid())||''; }catch(e){}
+  if(ts&&base&&ts===base) return true;                                   /* écho de notre propre enregistrement */
+  const _re=()=>{ if(!_sd.retry) _sd.retry=setTimeout(()=>{ _sd.retry=null; window.pilotageDistant(ts); },5000); return false; };   /* on réessaie dans 5 s (une seule attente à la fois) */
+  if(sbDirty()||sbBusy||sbHold) return _re();                           /* des saisies locales partent d'abord */
+  if(sbEditionEnCours()) return _re();
+  _sd.busy=true; let rep=false;
+  try{
+    const remote=await sbPull();
+    if(!(remote&&remote.data)) return false;
+    if(sbDirty()||sbBusy||sbEditionEnCours()) return _re();
+    const next=mergeState(remote.data);
+    if(lightJSON(next)===lightJSON(state)){ protBaseSet(remote.updated_at); rep=true; return true; }   /* même contenu : rien à afficher */
+    const now=Date.now(); _sd.t=_sd.t.filter(x=>now-x<SYNC_RAFALE_MS); _sd.t.push(now);
+    if(_sd.t.length>SYNC_RAFALE_MAX){ sbSyncPause(); return false; }      /* disjoncteur */
+    state=next; try{ userRebase(); }catch(e){}
+    try{ localStorage.setItem('pilotage_state', lightJSON(state)); localStorage.setItem('pilotage_synced','1'); }catch(e){}
+    protBaseSet(remote.updated_at);
+    renderAll();
+    try{ if(document.getElementById('page-travaux').classList.contains('active')) renderTravaux(); }catch(e){}
+    try{ if(document.getElementById('page-planif').classList.contains('active')) renderPlanif(); }catch(e){}
+    try{ setSyncStatus('ok','Synchronisé (modifications d’un autre utilisateur)'); blobPullMissing(); }catch(e){}
+    rep=true; return true;
+  }catch(e){ console.warn('mise à jour distante',e); return false; }
+  finally{ protOk(true); _sd.busy=false; }
+};
 window.protAct = async function(a){
   try{
     closeModal();
@@ -15717,7 +15764,7 @@ function seedEtudeSanitaires(){
 }
 seedEtudeSanitaires();
 renderAll();
-blobRehydrate().then(()=>initSupabaseSync()).then(()=>blobPullMissing()).then(()=>{ if(!sbHold) scheduleSupabaseSync(); });
+blobRehydrate().then(()=>initSupabaseSync()).then(()=>blobPullMissing()).then(()=>{ if(!sbHold&&(sbDirty()||(typeof _bPending!=='undefined'&&_bPending.size))) scheduleSupabaseSync(); });   /* au démarrage on n'envoie que ce qui est réellement en attente : un envoi systématique changeait la version en ligne à chaque ouverture */
 
 /* ===== Bases de données dynamiques : colonnes redimensionnables à la souris (poignée sur le bord de l'en-tête) + cadre redimensionnable ===== */
 (function(){

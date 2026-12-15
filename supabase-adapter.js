@@ -501,22 +501,24 @@
     return true;
   };
 
-  /* Collaboration : si un autre utilisateur a enregistré et que je n'ai rien en attente, je recharge pour récupérer ses modifications. */
+  /* Collaboration : quand la version en ligne change, on demande à l'application de se mettre à jour EN DOUCEUR (sans recharger la page).
+     L'application ignore l'écho de ses propres enregistrements, attend si une saisie est en cours et ne remplace l'écran que si le contenu a réellement changé. */
+  async function appliquerDistant(ts){ try{ if(typeof window.pilotageDistant==='function') return !!(await window.pilotageDistant(ts)); }catch(e){} return false; }
   function startWatch(){
-    if(store){ let t0=0; const chk = async ()=>{ if(document.visibilityState!=='visible' || Date.now()-t0<8000) return; t0=Date.now(); try{ const m = await store.mark(); if(!m) return; if(lastTs===null){ lastTs = m.mark; return; } if(m.mark!==lastTs){ lastTs = m.mark; if(m.by!==store.userId){ let dirty = false; try{ dirty = localStorage.getItem('pilotage_dirty')==='1'; }catch(e){} if(!dirty && document.visibilityState==='visible') location.reload(); } } }catch(e){} }; chk(); setInterval(chk, 30000); document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible') setTimeout(chk, 1500); }); return; }
-    /* veille de collaboration : seulement dans l'onglet visible, jamais plus d'une lecture toutes les 8 s (un onglet en arrière-plan ne lit rien) */
-    let t1 = 0;
+    /* veille : seulement dans l'onglet visible, jamais plus d'une lecture toutes les 8 s (un onglet en arrière-plan ne lit rien) */
+    let t1 = 0, enCours = false;
     const check = async ()=>{
-      if(document.visibilityState!=='visible' || Date.now()-t1<8000) return; t1 = Date.now();
+      if(document.visibilityState!=='visible' || Date.now()-t1<8000 || enCours) return; t1 = Date.now(); enCours = true;
       try{
-        const {data} = await sb.from('docs').select('data,updated_by').eq('projet_id', PJ.id).eq('path','pilotage/meta').maybeSingle(); if(!data) return;
-        const ts = data.data && data.data.ts;
+        let ts, by;
+        if(store){ const m = await store.mark(); if(!m) return; ts = m.mark; by = m.by; }
+        else { const {data} = await sb.from('docs').select('data,updated_by').eq('projet_id', PJ.id).eq('path','pilotage/meta').maybeSingle(); if(!data) return; ts = data.data && data.data.ts; by = data.updated_by; }
         if(lastTs===null){ lastTs = ts; return; }
-        if(ts && ts!==lastTs){ lastTs = ts; if(data.updated_by!==me.id){ let dirty = false; try{ dirty = localStorage.getItem('pilotage_dirty')==='1'; }catch(e){} if(!dirty && document.visibilityState==='visible') location.reload(); } }
-      }catch(e){}
+        if(ts && ts!==lastTs){ if(await appliquerDistant(ts)) lastTs = ts; }
+      }catch(e){} finally { enCours = false; }
     };
     check(); setInterval(check, 30000); document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible') setTimeout(check, 1500); });
-    sb.channel('pg-meta').on('postgres_changes', {event:'*', schema:'public', table:'docs', filter:'path=eq.pilotage/meta'}, check).subscribe();
+    if(!store) sb.channel('pg-meta').on('postgres_changes', {event:'*', schema:'public', table:'docs', filter:'path=eq.pilotage/meta'}, check).subscribe();
   }
 
 
