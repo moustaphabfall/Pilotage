@@ -26421,6 +26421,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
 #pjDb .pjd-selc{color:#B8860B;font-weight:600;margin-right:6px}
 #pjDb .pjd-selbar button{background:none!important;border:0!important;box-shadow:none!important;color:#37352F!important;font:inherit;font-size:13.5px;padding:4px 8px!important;border-radius:6px!important;cursor:pointer;min-height:0!important;width:auto!important}
 #pjDb .pjd-selbar button:hover{background:rgba(55,53,47,.08)!important}
+#pjDb .pjd-selbar [data-seldim][disabled]{opacity:.7;cursor:progress}
 
 #pjDb tr.nofile td{color:#A9A7A0!important;background:rgba(55,53,47,.07)!important}
 #pjDb tr.nofile.sel td{background:rgba(255,196,0,.16)!important}
@@ -27088,11 +27089,44 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
  function pjDocOuvrir(tr){ const id=rid(tr); if(!id) return; if(isGed(id)&&(()=>{ try{ const g=gedRows().find(x=>x.id===id), pl=g&&gedPlanOf(g); if(pl){ planEspaceOuvrir(pl.id); return true; } }catch(_){} return false; })()) return; /* document de type plan : Espace Plan sur ce plan */ if(tr.querySelector('[data-dopen]')&&window.pjOpenDocContenu) window.pjOpenDocContenu(id); else if(isGed(id)){ try{ gedAnnotOpen(id,'plan'); }catch(_){} } else openDocFiche(id); }
  function pjDocDbl(e){ if(mode!=='etude'||!dnOn()) return; if(e.target.closest('.pjd-g,button,input,select,textarea,a,th,[data-rz],.pjd-sub2,.pjd-dp,[data-dsel],[data-ded],[data-dlink],[data-dind],[data-dfile]')) return; const tr=e.target.closest('tr[data-did]'); if(tr) pjDocOuvrir(tr); }
  function pjDocKey(e){ if(e.key!=='Enter'||mode!=='etude'||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey) return; const a=document.activeElement; if(!a||a.tagName!=='TR'||!a.matches('tr[data-did]')) return; e.preventDefault(); pjDocOuvrir(a); }
+ /* « 🤖 Dimensionner » sur la sélection : le clic donne TOUJOURS un retour (résultat, ou raison claire en français simple),
+    un seul calcul à la fois (le double-clic ne relance rien) et le bouton est toujours remis en état. La fiche d'un ouvrage
+    incomplet est ouverte par la porte officielle (sinon openTaskDetail la refuse en silence). Les règles de calcul ne changent pas. */
+ async function pjDimSelRun(ids){
+  if(window.__dimSelBusy) return; window.__dimSelBusy=true;
+  const tk=id=>(ST().tasks||[]).find(t=>t.id===id), snap=()=>ids.map(id=>{ try{ return JSON.stringify(tk(id)||null); }catch(_){ return ''; } });
+  const avant=snap(), ovOpen=()=>{ const o=document.getElementById('overlay'); return !!(o&&o.classList.contains('open')); }, ov0=ovOpen();
+  const toasts=[]; let ouvert=false, plantage=false;
+  const oTa=window.clipToast, oOd=window.openTaskDetail, oDoc=window.pjOpenDocContenu;
+  const mTa=function(){ toasts.push([].slice.call(arguments)); }, mOd=function(){ ouvert=true; const p=window.__fichePermit; window.__fichePermit=true; try{ return oOd.apply(this,arguments); } finally{ window.__fichePermit=p; } };
+  const mDoc=function(){ ouvert=true; return oDoc.apply(this,arguments); };
+  window.clipToast=mTa; if(typeof oOd==='function') window.openTaskDetail=mOd; if(typeof oDoc==='function') window.pjOpenDocContenu=mDoc;
+  try{ if(window.pjDimensionnerSelection) await window.pjDimensionnerSelection(ids); }catch(err){ console.error(err); plantage=true; }
+  finally{ if(window.clipToast===mTa) window.clipToast=oTa; if(window.openTaskDetail===mOd) window.openTaskDetail=oOd; if(window.pjOpenDocContenu===mDoc) window.pjOpenDocContenu=oDoc; }
+  try{
+   const toast=(m,o)=>{ try{ (oTa||window.clipToast)(m,o); }catch(_){ } };
+   const apres=snap(), change=ids.some((id,i)=>avant[i]!==apres[i]); let msg='';
+   if(ouvert||change||(ovOpen()&&!ov0)){ const bruit=a=>/^0 ouvrage dimensionné · \d+ ignoré/.test(String(a[0])), utiles=toasts.filter(a=>!bruit(a)); (utiles.length?utiles:toasts).forEach(a=>toast.apply(null,a)); if(plantage) msg='Le calcul s’est arrêté en cours de route. Vérifiez les données de l’ouvrage (double-clic).'; }
+   else if(plantage){ msg='Le calcul n’a pas pu aller au bout. Ouvrez l’ouvrage (double-clic) et vérifiez ses données.'; }
+   else {
+    const T=ids.map(tk).filter(Boolean), nom=t=>{ try{ return (t.typeStructureId&&window.beTypeStructureLabel)?window.beTypeStructureLabel(t.typeStructureId):''; }catch(_){ return ''; } };
+    const sans=T.filter(t=>!nom(t)), avec=T.filter(t=>nom(t));
+    if(!T.length) msg='Cet ouvrage n’existe plus : actualisez la page.';
+    else if(sans.length===T.length) msg=(T.length>1?'Ces ouvrages n’ont pas de type connu':'Cet ouvrage n’a pas de type connu')+' : choisissez-le dans la fiche (double-clic sur l’ouvrage).';
+    else if(T.length===1) msg='Le dimensionnement automatique n’est pas encore prévu pour le type « '+nom(avec[0])+' ». Ouvrez la fiche (double-clic) pour le suivre à la main.';
+    else msg='Aucun ouvrage n’a pu être dimensionné : types sans calcul automatique'+(sans.length?' ou sans type connu':'')+'. Ouvrez la fiche de chacun (double-clic).';
+   }
+   if(msg) toast(msg,{type:'warn'});
+  }catch(err){ console.error(err); }
+  window.__dimSelBusy=false; SEL.clear();
+  try{ dbRender(); }catch(err){ console.error(err); }
+  document.querySelectorAll('#pjDb [data-seldim]').forEach(b=>{ b.disabled=false; if(/⏳/.test(b.textContent)) b.textContent='🤖 Dimensionner'; });
+ }
  function dbClick(e){
   pjClicLigne(e);
   if(docClick(e)) return;
-  const sd=e.target.closest('[data-seldim]'); if(sd){ e.stopPropagation(); const ids=[...SEL]; if(!ids.length) return; sd.disabled=true; sd.textContent='⏳ Dimensionnement…';
-   setTimeout(async()=>{ try{ if(window.pjDimensionnerSelection) await window.pjDimensionnerSelection(ids); }catch(err){ console.error(err); } SEL.clear(); dbRender(); },10); return; }
+  const sd=e.target.closest('[data-seldim]'); if(sd){ e.stopPropagation(); const ids=[...SEL]; if(!ids.length) return; if(window.__dimSelBusy||sd.disabled) return; sd.disabled=true; sd.textContent='⏳ Dimensionnement…';
+   setTimeout(()=>pjDimSelRun(ids),10); return; }
   const sdel=e.target.closest('[data-seldel]'); if(sdel){ e.stopPropagation(); const ids=[...SEL]; const n=ids.length; if(!n) return;
    miniConfirm('Supprimer '+n+' ouvrage'+(n>1?'s':'')+' ? '+(n>=10?'Cette suppression retire beaucoup de données : confirmez. ':'')+'Les liens vers ces ouvrages sont retirés.',()=>{
     const nb=window.pgSupprOuvrages(ids); SEL.clear(); try{ persist(); }catch(_){} dbRender(); toast(nb+' ouvrage'+(nb>1?'s':'')+' supprimé'+(nb>1?'s':'')+' · utilisez « Annuler » pour revenir en arrière.');
@@ -62390,6 +62424,7 @@ body>.chxSheet h4{margin:4px 0 8px;font-size:17px}
  /* barre de sélection = groupe « Sélection » du ruban */
  html #pjDb .pjd-selbar.pjr-g{margin:0;padding:0 8px;width:auto;border:0;background:none}
  html #pjDb .pjd-selbar button:not(.pjd-clb){min-height:0!important;height:var(--dn-btn-h);padding:0 7px!important;font-size:var(--dn-fs)!important;border-radius:4px!important}
+html #pjDb .pjd-selbar button[data-seldim]:not(.pjd-clb),html #pjDb .pjd-selbar button[data-seldel]:not(.pjd-clb){min-height:44px!important;height:auto!important;min-width:44px!important;padding:6px 12px!important}
  html #pjDb .pjd-selc{font-size:var(--dn-fs-sm)}
  html #pjDb .pjd-hf{margin:0 0 6px;padding:4px 8px;font-size:var(--dn-fs-sm);border-radius:4px}
  html #pjDb .pjd-hfb{min-height:0;height:24px;padding:0 10px;font-size:var(--dn-fs-sm);border-radius:4px}
