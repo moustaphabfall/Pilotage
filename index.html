@@ -64695,13 +64695,16 @@ input[type="date"].ccDf:focus{background-image:none!important}
   if(sel&&sel.length) selRestreint(env,sel);
   return env;
  }
- /* ---------- v613 : lecture des pièces déposées pour l'IA (texte extrait localement ; aucune dépendance, aucun CDN ; le serveur n'est pas modifié) ----------
-    Le texte est rangé dans contexte.projet.pieces_deposees (champ « projet » du contexte, seul champ libre accepté par fiche-ia), en morceaux de 300 caractères (limite de nettoyage du serveur). */
- var PIECE_MAX=5000, PIECE_TOT=20000, PIECE_NB=30, PIECE_OCT=25e6, PIECE_MS=12000;
+ /* ---------- v613 : lecture des pièces déposées pour l'IA (texte extrait localement ; aucun CDN ; le serveur n'est pas modifié) ----------
+    Le texte est rangé dans contexte.projet.pieces_deposees (champ « projet » du contexte, seul champ libre accepté par fiche-ia), en morceaux de 300 caractères (limite de nettoyage du serveur).
+    Formats : texte, CSV, JSON, XML, HTML, RTF, Word (.docx .doc), Excel (.xlsx .xls .ods), PowerPoint (.pptx .ppt), OpenDocument (.odt .odp), PDF (texte, puis OCR local si scanné), images (OCR local).
+    Bibliothèques chargées SEULEMENT à la demande : lib/xlsx.core.min.js (.xls, .ods, lecture binaire .doc/.ppt), ocr/ (Tesseract, déjà dans l'application), lib/pdf.min.js. */
+ var PIECE_MAX=5000, PIECE_TOT=20000, PIECE_NB=30, PIECE_OCT=25e6, PIECE_MS=15000, OCR_PAGES=5, OCR_TOT=12, OCR_MS=45000, LECT_MS=150000;
  function pcExt(n){ var m=/\.([A-Za-z0-9]+)$/.exec(String(n||'')); return m?m[1].toLowerCase():''; }
  function pcDecode(s){ return String(s).replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&#(\d+);/g,function(_,c){ return String.fromCharCode(+c); }).replace(/&amp;/g,'&'); }
  function pcInflate(u8){ if(typeof DecompressionStream==='undefined') return Promise.reject(new Error('décompression indisponible')); var ds=new DecompressionStream('deflate-raw'), w=ds.writable.getWriter(); w.write(u8); w.close(); return new Response(ds.readable).arrayBuffer().then(function(b){ return new Uint8Array(b); }); }
- /* lecture d'une archive zip (Word, Excel) : renvoie le texte des entrées dont le nom passe le filtre */
+ function pcScript(src,glob){ return new Promise(function(res,rej){ if(glob&&window[glob]) return res(window[glob]); var sc=document.createElement('script'); sc.src=src; sc.onload=function(){ glob&&window[glob]?res(window[glob]):rej(new Error('bibliothèque absente')); }; sc.onerror=function(){ rej(new Error('bibliothèque locale introuvable : '+src)); }; document.head.appendChild(sc); }); }
+ /* lecture d'une archive zip (Word, Excel, PowerPoint, OpenDocument) : texte des entrées dont le nom passe le filtre */
  async function pcZip(buf,filtre){
   var u=new Uint8Array(buf), dv=new DataView(buf), e=-1, i, out={};
   for(i=u.length-22;i>=Math.max(0,u.length-70000);i--){ if(dv.getUint32(i,true)===0x06054b50){ e=i; break; } } if(e<0) throw new Error('archive illisible');
@@ -64711,6 +64714,12 @@ input[type="date"].ccDf:focus{background-image:none!important}
   return out;
  }
  async function pcDocx(buf){ var z=await pcZip(buf,function(n){ return n==='word/document.xml'; }), x=z['word/document.xml']; if(x==null) throw new Error('sans texte'); return pcDecode(x.replace(/<w:tab\/>/g,'\t').replace(/<\/w:p>/g,'\n').replace(/<w:br\/>/g,'\n').replace(/<[^>]+>/g,'')); }
+ async function pcPptx(buf){
+  var z=await pcZip(buf,function(n){ return /^ppt\/slides\/slide\d+\.xml$/.test(n); }), ks=Object.keys(z).sort(function(a,b){ return (+/(\d+)\.xml/.exec(a)[1])-(+/(\d+)\.xml/.exec(b)[1]); });
+  if(!ks.length) throw new Error('aucune diapositive');
+  return ks.map(function(k,i){ return '[Diapositive '+(i+1)+']\n'+pcDecode(z[k].replace(/<\/a:p>/g,'\n').replace(/<[^>]+>/g,'')); }).join('\n');
+ }
+ async function pcOdf(buf){ var z=await pcZip(buf,function(n){ return n==='content.xml'; }), x=z['content.xml']; if(x==null) throw new Error('sans texte'); return pcDecode(x.replace(/<text:tab\/>/g,'\t').replace(/<text:line-break\/>/g,'\n').replace(/<\/(text:p|text:h|table:table-row|draw:page)>/g,'\n').replace(/<\/table:table-cell>/g,' | ').replace(/<[^>]+>/g,'')); }
  async function pcXlsx(buf){
   var z=await pcZip(buf,function(n){ return n==='xl/sharedStrings.xml'||/^xl\/worksheets\/sheet\d+\.xml$/.test(n)||n==='xl/workbook.xml'; });
   var ss=[]; if(z['xl/sharedStrings.xml']) (z['xl/sharedStrings.xml'].match(/<si[ >][\s\S]*?<\/si>/g)||[]).forEach(function(si){ ss.push(pcDecode((si.match(/<t[^>]*>([\s\S]*?)<\/t>/g)||[]).map(function(t){ return t.replace(/<[^>]+>/g,''); }).join(''))); });
@@ -64720,46 +64729,152 @@ input[type="date"].ccDf:focus{background-image:none!important}
    if(rows.length) out.push('[Feuille '+((/name="([^"]*)"/.exec(noms[si]||'')||[])[1]||(si+1))+'] '+rows.join('\n')); });
   return out.join('\n');
  }
- async function pcPdf(blob){
+ /* Excel ancien (.xls) et tableur OpenDocument (.ods) : bibliothèque locale chargée à la demande */
+ async function pcXls(buf){
+  var X=await pcScript('lib/xlsx.core.min.js','XLSX'), wb=X.read(new Uint8Array(buf),{type:'array'}), out=[];
+  wb.SheetNames.slice(0,6).forEach(function(nm){ var c=X.utils.sheet_to_json(wb.Sheets[nm],{header:1,blankrows:false,raw:false}).map(function(r){ return arr(r).filter(function(v){ return v!=null&&String(v).trim()!==''; }).join(' | '); }).filter(Boolean).join('\n'); if(String(c).trim()) out.push('[Feuille '+nm+'] '+c); });
+  return out.join('\n');
+ }
+ /* texte brut approximatif d'un flux binaire (dernier recours) : suites de caractères imprimables */
+ function pcBrut(u8){
+  var out=[], cur='', i, c; for(i=0;i<u8.length;i++){ c=u8[i]; if((c>=32&&c<127)||(c>=192&&c<=255)||c===9||c===13){ cur+=String.fromCharCode(c); } else { if(cur.length>=6) out.push(cur); cur=''; } } if(cur.length>=6) out.push(cur);
+  var u16=[], s='', j; for(j=0;j+1<u8.length;j+=2){ var w=u8[j]|(u8[j+1]<<8); if((w>=32&&w<0x2FF)||w===13||w===0x20AC||(w>=0x2000&&w<=0x206F)){ s+=String.fromCharCode(w); } else { if(s.length>=6) u16.push(s); s=''; } } if(s.length>=6) u16.push(s);
+  var a=out.join('\n'), b=u16.join('\n'); return b.length>a.length?b:a;
+ }
+ /* Word ancien (.doc) : flux WordDocument + table des morceaux de texte (Clx) ; repli sur le texte brut */
+ async function pcDoc(buf){
+  var X=await pcScript('lib/xlsx.core.min.js','XLSX'), u=new Uint8Array(buf);
+  try{
+   var cfb=X.CFB.read(u,{type:'array'}), wdE=X.CFB.find(cfb,'WordDocument'); if(!wdE) throw new Error('flux absent');
+   var wd=Uint8Array.from(wdE.content), dv=new DataView(wd.buffer); if(dv.getUint16(0,true)!==0xA5EC) throw new Error('signature');
+   var tbE=X.CFB.find(cfb,(dv.getUint16(0x0A,true)&0x200)?'1Table':'0Table'); if(!tbE) throw new Error('table absente');
+   var tb=Uint8Array.from(tbE.content), fcClx=dv.getUint32(0x1A2,true), lcbClx=dv.getUint32(0x1A6,true), ccp=dv.getInt32(0x4C,true), clx=tb.subarray(fcClx,fcClx+lcbClx), cv=new DataView(clx.buffer,clx.byteOffset,clx.byteLength), i=0;
+   while(i<clx.length&&clx[i]===1) i+=3+cv.getUint16(i+1,true); if(clx[i]!==2) throw new Error('clx');
+   var lcb=cv.getUint32(i+1,true), pl=i+5, nP=(lcb-4)/12, t='', k;
+   for(k=0;k<nP&&t.length<ccp;k++){ var c0=cv.getUint32(pl+4*k,true), c1=cv.getUint32(pl+4*(k+1),true), fc=cv.getUint32(pl+4*(nP+1)+8*k+2,true), len=c1-c0, comp=(fc&0x40000000)!==0, off=comp?(fc&0x3FFFFFFF)/2:fc;
+    if(comp) t+=new TextDecoder('windows-1252').decode(wd.subarray(off,off+len)); else t+=new TextDecoder('utf-16le').decode(wd.subarray(off,off+len*2)); }
+   t=t.slice(0,Math.max(0,ccp)).replace(/\r/g,'\n').replace(/\u0007/g,' | ').replace(/[\u000b\u000c]/g,'\n').replace(/[\u0001\u0013\u0014\u0015\u0008]/g,'');
+   if(t.trim().length<2) throw new Error('vide'); return {texte:t};
+  }catch(e){ var b=pcBrut(u); if(b.length<20) throw new Error('Word ancien illisible'); return {texte:b,note:'texte brut approximatif (structure du fichier Word ancien non lue)'}; }
+ }
+ /* PowerPoint ancien (.ppt) : enregistrements TextCharsAtom / TextBytesAtom du flux « PowerPoint Document » ; repli sur le texte brut */
+ async function pcPpt(buf){
+  var X=await pcScript('lib/xlsx.core.min.js','XLSX'), u=new Uint8Array(buf);
+  try{
+   var cfb=X.CFB.read(u,{type:'array'}), e=X.CFB.find(cfb,'PowerPoint Document'); if(!e) throw new Error('flux absent');
+   var d=Uint8Array.from(e.content), dv=new DataView(d.buffer), out=[], nd=0;
+   (function lire(a,b){ var p=a; while(p+8<=b){ var ver=dv.getUint16(p,true)&0xF, ty=dv.getUint16(p+2,true), ln=dv.getUint32(p+4,true), q=p+8, f=Math.min(b,q+ln);
+    if(ver===0xF){ if(ty===0x03EE){ nd++; out.push('\n[Diapositive '+nd+']'); } lire(q,f); }
+    else if(ty===0x0FA0) out.push(new TextDecoder('utf-16le').decode(d.subarray(q,f)));
+    else if(ty===0x0FA8) out.push(new TextDecoder('windows-1252').decode(d.subarray(q,f)));
+    p=q+ln; } })(0,d.length);
+   var t=out.join('\n').replace(/\r/g,'\n').replace(/\u000b/g,'\n'); if(t.trim().length<2) throw new Error('vide'); return {texte:t};
+  }catch(er){ var br=pcBrut(u); if(br.length<20) throw new Error('PowerPoint ancien illisible'); return {texte:br,note:'texte brut approximatif (structure du fichier PowerPoint ancien non lue)'}; }
+ }
+ function pcRtf(s){
+  var out='', i=0, n=s.length, st=[], skip=0, uc=1, c, m;
+  var IGN=/^(fonttbl|colortbl|stylesheet|info|pict|header|footer|footnote|object|themedata|colorschememapping|latentstyles|datastore|generator|listtable|listoverridetable|rsidtbl)$/;
+  while(i<n){ c=s[i];
+   if(c==='{'){ st.push(skip); i++; if(s[i]==='\\'&&s[i+1]==='*'&&!skip) skip=1; continue; }
+   if(c==='}'){ skip=st.length?st.pop():0; i++; continue; }
+   if(c==='\\'){ var nx=s[i+1];
+    if(nx==="'"){ if(!skip) out+=String.fromCharCode(parseInt(s.substr(i+2,2),16)||63); i+=4; continue; }
+    if(/[\\{}]/.test(nx)){ if(!skip) out+=nx; i+=2; continue; }
+    m=/^\\([a-z]+)(-?\d+)? ?/i.exec(s.substr(i,40)); if(!m){ i+=2; continue; }
+    var w=m[1]; i+=m[0].length;
+    if(IGN.test(w)) { if(!skip&&st.length) skip=1; continue; }
+    if(skip) continue;
+    if(w==='par'||w==='line'||w==='row') out+='\n'; else if(w==='tab'||w==='cell') out+=(w==='cell'?' | ':'\t'); else if(w==='u'){ var cp=+m[2]; if(cp<0) cp+=65536; out+=String.fromCharCode(cp); for(var q=0;q<uc;q++){ if(s[i]==='\\'&&s[i+1]==="'") i+=4; else i++; } } else if(w==='uc') uc=+m[2]||1;
+    continue; }
+   if(c==='\r'||c==='\n'){ i++; continue; }
+   if(!skip) out+=c; i++; }
+  return out;
+ }
+ /* PDF : texte d'abord ; si le PDF n'a pas de texte (scanné), OCR local des premières pages */
+ async function pcPdf(blob,oc){
   if(typeof loadPdfJs!=='function') throw new Error('lecteur PDF indisponible');
   var lib=await loadPdfJs(), pdf=await lib.getDocument({data:new Uint8Array(await blob.arrayBuffer())}).promise, t='', n=Math.min(pdf.numPages,40), i;
   for(i=1;i<=n&&t.length<PIECE_MAX*2;i++){ var pg=await pdf.getPage(i), c=await pg.getTextContent(); t+=c.items.map(function(x){ return x.str; }).join(' ')+'\n'; }
-  return t;
+  var note=pdf.numPages>n&&t.length<PIECE_MAX*2?'extrait limité : '+n+' premières pages sur '+pdf.numPages:'';
+  if(pcNet(t).length>=20) return {texte:t,note:note};
+  /* sans texte : pages rendues puis lues par OCR */
+  var m=Math.min(pdf.numPages,OCR_PAGES,Math.max(0,OCR_TOT-oc.pages)), ocr='', j;
+  if(m<=0) return {illisible:'PDF scanné : limite de lecture par OCR atteinte pour cette demande'};
+  for(j=1;j<=m;j++){ if(oc.stop&&oc.stop()) break; oc.pages++; oc.prog('OCR : page '+j+' sur '+m);
+   var p2=await pdf.getPage(j), v0=p2.getViewport({scale:1}), sc=Math.min(3,1800/Math.max(v0.width,v0.height)), v=p2.getViewport({scale:sc}), cv=document.createElement('canvas'); cv.width=Math.round(v.width); cv.height=Math.round(v.height);
+   await p2.render({canvasContext:cv.getContext('2d'),viewport:v}).promise; ocr+=(await pcOcr(cv,oc))+'\n'; cv.width=0; cv.height=0; }
+  if(pcNet(ocr).length<10) return {illisible:'PDF scanné : aucun texte reconnu par la lecture automatique (OCR)'};
+  return {texte:ocr,note:'texte reconnu par OCR (peut contenir des erreurs)'+(pdf.numPages>m?' ; extrait limité : '+m+' premières pages sur '+pdf.numPages:'')};
+ }
+ async function pcOcr(cv,oc){
+  if(oc.mort) throw new Error('OCR indisponible');
+  try{ return await pcOcr1(cv,oc); }catch(e){ if(!oc.w||/OCR trop long/.test(String(e&&e.message))) oc.mort=true; throw e; }
+ }
+ async function pcOcr1(cv,oc){
+  if(!oc.w){ await pcScript(((window.OCR_LOCAL||'ocr/')+'tesseract.min.js'),'Tesseract'); var B=new URL(window.OCR_LOCAL||'ocr/',location.href).href;
+   oc.w=await window.Tesseract.createWorker('fra',1,{workerPath:B+'worker.min.js',corePath:B,langPath:B,gzip:true,workerBlobURL:false}); }
+  var r=await pcAvecDelai(oc.w.recognize(cv),OCR_MS,'OCR trop long'); return String((r&&r.data&&r.data.text)||'');
+ }
+ async function pcImage(blob,oc){
+  if(oc.pages>=OCR_TOT) return {illisible:'image : limite de lecture par OCR atteinte pour cette demande'};
+  oc.pages++; oc.prog('OCR : image');
+  var url=URL.createObjectURL(blob);
+  try{ var im=await new Promise(function(res,rej){ var i=new Image(); i.onload=function(){ res(i); }; i.onerror=function(){ rej(new Error('image illisible')); }; i.src=url; });
+   var k=Math.min(1,2000/Math.max(im.width,im.height)), cv=document.createElement('canvas'); cv.width=Math.max(1,Math.round(im.width*k)); cv.height=Math.max(1,Math.round(im.height*k)); cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);
+   var t=await pcOcr(cv,oc); cv.width=0; cv.height=0;
+   if(pcNet(t).length<8) return {illisible:'image : aucun texte reconnu par la lecture automatique (OCR)'};
+   return {texte:t,note:'texte reconnu par OCR (peut contenir des erreurs)'};
+  } finally { URL.revokeObjectURL(url); }
  }
  function pcNet(t){ return String(t||'').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f<>]/g,' ').replace(/[ \t]+/g,' ').replace(/\s*\n\s*/g,'\n').trim(); }
- function pcAvecDelai(p){ return new Promise(function(res,rej){ var t=setTimeout(function(){ rej(new Error('délai dépassé')); },PIECE_MS); Promise.resolve(p).then(function(v){ clearTimeout(t); res(v); },function(e){ clearTimeout(t); rej(e); }); }); }
- /* lit une pièce : {texte} ou {illisible:'raison'} */
- function pcLire(id,nom){
+ function pcAvecDelai(p,ms,msg){ return new Promise(function(res,rej){ var t=setTimeout(function(){ rej(new Error(msg||'délai dépassé')); },ms||PIECE_MS); Promise.resolve(p).then(function(v){ clearTimeout(t); res(v); },function(e){ clearTimeout(t); rej(e); }); }); }
+ /* lit une pièce : {texte,note} ou {illisible:'raison'} */
+ function pcLire(id,nom,oc){
   var D=G.depotDocument; if(!D||typeof D.resoudre!=='function') return Promise.resolve({illisible:'lecteur de pièces indisponible'});
+  var tx=function(f){ return function(b){ return b.arrayBuffer().then(f).then(function(t){ return {texte:pcNet(t)}; }); }; };
   return pcAvecDelai(D.resoudre(id).then(function(r){
    var b=r.blob, x=pcExt(r.nom||nom)||pcExt(nom), ty=String(r.type||(b&&b.type)||'');
    if(!b) return {illisible:'fichier introuvable'};
-   if(b.size>PIECE_OCT) return {illisible:'fichier trop volumineux ('+Math.round(b.size/1048576)+' Mo)'};
-   if(x==='docx') return b.arrayBuffer().then(pcDocx).then(function(t){ return {texte:pcNet(t)}; });
-   if(x==='xlsx'||x==='xlsm') return b.arrayBuffer().then(pcXlsx).then(function(t){ return {texte:pcNet(t)}; });
+   if(b.size>PIECE_OCT) return {illisible:'fichier trop volumineux ('+Math.round(b.size/1048576)+' Mo, 25 Mo au plus)'};
+   if(b.size===0) return {illisible:'fichier vide'};
+   if(x==='docx') return tx(pcDocx)(b);
+   if(x==='xlsx'||x==='xlsm') return tx(pcXlsx)(b);
+   if(x==='pptx') return tx(pcPptx)(b);
+   if(x==='odt'||x==='odp') return tx(pcOdf)(b);
+   if(x==='ods') return tx(pcXls)(b);
+   if(x==='xls') return tx(pcXls)(b);
+   if(x==='doc') return b.arrayBuffer().then(pcDoc).then(function(o){ o.texte=pcNet(o.texte); return o; });
+   if(x==='ppt') return b.arrayBuffer().then(pcPpt).then(function(o){ o.texte=pcNet(o.texte); return o; });
+   if(x==='rtf') return b.text().then(function(t){ return {texte:pcNet(pcRtf(t))}; });
+   if(x==='pdf'||/pdf/.test(ty)) return pcPdf(b,oc).then(function(o){ if(o.texte!=null) o.texte=pcNet(o.texte); return o.texte!=null&&o.texte.length<5&&!o.illisible?{illisible:'PDF sans texte lisible'}:o; });
+   if(/^(png|jpe?g|gif|webp|bmp|avif)$/.test(x)||/^image\/(png|jpe?g|gif|webp|bmp|avif)/.test(ty)) return pcImage(b,oc);
    if(/^(txt|csv|tsv|json|md|xml|log|ini|ya?ml|html?)$/.test(x)||/^text\//.test(ty)||/^application\/(json|xml)/.test(ty)) return b.text().then(function(t){ return {texte:pcNet(/^html?$/.test(x)?t.replace(/<(script|style)[\s\S]*?<\/\1>/gi,' ').replace(/<[^>]+>/g,' '):t)}; });
-   if(x==='pdf'||/pdf/.test(ty)) return pcPdf(b).then(function(t){ t=pcNet(t); return t.length<20?{illisible:'PDF sans texte (document scanné)'}:{texte:t}; });
-   if(/^(png|jpe?g|gif|webp|bmp|heic|avif|svg)$/.test(x)||/^image\//.test(ty)) return {illisible:'image ('+(x||'image')+') : non transmise à l’IA, nom et rubrique seulement'};
-   if(x==='doc'||x==='xls'||x==='ppt'||x==='pptx') return {illisible:'format '+x.toUpperCase()+' non pris en charge (enregistrez en PDF, DOCX ou XLSX)'};
+   if(/^(heic|svg)$/.test(x)) return {illisible:'image '+x.toUpperCase()+' : format non lu (enregistrez en PNG ou JPG)'};
    if(/^(dwg|dxf|rvt|ifc|dwfx?)$/.test(x)) return {illisible:'format '+x.toUpperCase()+' (dessin ou maquette) non lu comme texte'};
    return {illisible:'format '+(x?x.toUpperCase():'inconnu')+' non pris en charge'};
-  })).catch(function(e){ return {illisible:'lecture impossible ('+lim(e&&e.message||'erreur',60)+')'}; });
+  }),(/^(pdf|png|jpe?g|gif|webp|bmp)$/.test(pcExt(nom))?Math.min(90000,OCR_MS*OCR_PAGES):PIECE_MS),'délai dépassé')
+  .catch(function(e){ return {illisible:'fichier illisible ou corrompu ('+lim(e&&e.message||'erreur',60)+')'}; });
  }
- /* pièces déposées dans la sélection (jamais d'autres : la sélection vient des lignes du projet courant) ; la maquette IFC reste traitée à part */
- async function piecesLues(sel){
+ /* pièces déposées dans la sélection (jamais d'autres : la sélection vient des lignes du projet courant) ; la maquette IFC reste traitée à part.
+    opt : {stop:function()→bool, prog:function(texte)} */
+ async function piecesLues(sel,opt){
+  opt=opt||{}; var oc={w:null,pages:0,stop:opt.stop,prog:function(t){ try{ if(opt.prog) opt.prog(t); }catch(_){ } }}, t0=Date.now();
   var ids=[], seen={}; arr(sel).forEach(function(x){ selIds(x).forEach(function(i){ if(!seen[i]){ seen[i]=1; ids.push(i); } }); });
-  var out=[], reste=PIECE_TOT, n=0, lues=0, non=0;
+  var out=[], reste=PIECE_TOT, n=0, lues=0, non=0, tot=ids.length;
+  try{
   for(var k=0;k<ids.length;k++){
+   if(opt.stop&&opt.stop()) break;
    var o=dpTrouver(ids[k]); if(!o) continue; var rub=dpRub(o); if(rub==='mai') continue;
    var pjN=dpProjet(o), cx=ctxCourant(); if(pjN&&cx.projet&&nk(pjN)!==nk(cx.projet)) continue; if(cx.missionId&&o.missionId&&o.missionId!==cx.missionId) continue;
    var nbV=1+arr(o.versions).length, e={rubrique:RUBN[rub]||rub,nom:lim(o.nom||'(sans nom)',90),version:'V'+nbV+(o.indice!=null&&o.indice!==''?' (indice '+lim(o.indice,6)+')':''),date:iso(o.date)||'',dossier:dpDossier(o)==='travail'?'Document de travail':'Dossier projet'};
    if(n>=PIECE_NB){ e.contenu_non_lisible='non lue : plus de '+PIECE_NB+' pièces dans la sélection (nom seulement)'; out.push(e); non++; continue; }
-   n++;
-   var r=await pcLire(o.id,o.nom);
-   if(r.texte){ var t=r.texte, cap=Math.min(PIECE_MAX,reste); if(cap<=0){ e.contenu_non_lisible='non lue : limite totale de texte atteinte (nom seulement)'; non++; } else { var tr=t.length>cap; t=t.slice(0,cap); reste-=t.length; var ch=[]; for(var p=0;p<t.length;p+=300) ch.push(t.slice(p,p+300)); e.texte=ch; e.caracteres_lus=t.length; if(tr) e.extrait_limite='extrait limité : '+t.length+' caractères sur '+r.texte.length; lues++; } }
+   n++; oc.prog('Lecture des pièces : '+n+' sur '+Math.min(tot,PIECE_NB));
+   var r=(Date.now()-t0>LECT_MS)?{illisible:'non lue : durée maximale de lecture des pièces atteinte'}:await pcLire(o.id,o.nom,oc);
+   if(r.texte){ var t=r.texte, cap=Math.min(PIECE_MAX,reste); if(cap<=0){ e.contenu_non_lisible='non lue : limite totale de texte atteinte (nom seulement)'; non++; } else { var tr=t.length>cap; t=t.slice(0,cap); reste-=t.length; var ch=[]; for(var p=0;p<t.length;p+=300) ch.push(t.slice(p,p+300)); e.texte=ch; e.caracteres_lus=t.length; var nt=[]; if(tr) nt.push('extrait limité : '+t.length+' caractères sur '+r.texte.length); if(r.note) nt.push(r.note); if(nt.length) e.extrait_limite=nt.join(' ; '); lues++; } }
    else { e.contenu_non_lisible=r.illisible||'format non pris en charge'; non++; }
    out.push(e);
   }
+  } finally { if(oc.w){ try{ await oc.w.terminate(); }catch(_){ } } }
   return {liste:out,lues:lues,non:non,total:out.length};
  }
  function bibCtx(sel){ try{ return BI()?BI().contexte(bibEnv(sel),{niveau:U.niv,lot:U.lot}):null; }catch(e){ try{ console.error('contexte-bibliotheque',e); }catch(_){ } return null; } }
@@ -64822,7 +64937,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
   var end=function(st,msg,code){ if(!live()) return; clearTimeout(tmr); P.tok=0; P.st=st; P.msg=msg||''; P.code=code||''; if(st==='ok') tmpUI.done=T(DONE_K[kOf(P)]); else tmpUI.done=''; acts(); sorties(); if(st==='ok'){ try{ $('#vgView').scrollIntoView({block:'nearest'}); }catch(_){ } } };
   tmr=setTimeout(function(){ end('err',T('Le délai est dépassé : l’IA n’a pas répondu. Vous pouvez réessayer.'),'delai'); },iaDelai());
   if(typeof G.dimIaCall!=='function'||typeof SUPABASE_URL==='undefined'){ setTimeout(function(){ end('off',T(MSG_OFF_K[kOf(P)]),'off'); },0); return; }
-  imgsOf(P).then(function(imgs){ return piecesLues(P.sel).catch(function(){ return null; }).then(function(pc){ P.pieces=pc; return imgs; }); }).then(function(imgs){
+  imgsOf(P).then(function(imgs){ clearTimeout(tmr); tmr=setTimeout(function(){ end('err',T('Le délai est dépassé : l’IA n’a pas répondu. Vous pouvez réessayer.'),'delai'); },iaDelai()+LECT_MS+30000); return piecesLues(P.sel,{stop:function(){ return !live(); },prog:function(m){ if(live()){ tmpUI.done=T(m); var dn=$('#vgDone'); if(dn) dn.textContent=tmpUI.done; } }}).catch(function(){ return null; }).then(function(pc){ P.pieces=pc; if(live()){ clearTimeout(tmr); tmr=setTimeout(function(){ end('err',T('Le délai est dépassé : l’IA n’a pas répondu. Vous pouvez réessayer.'),'delai'); },iaDelai()); tmpUI.done=T('Réponse de l’IA en cours…'); var dn2=$('#vgDone'); if(dn2) dn2.textContent=tmpUI.done; } return imgs; }); }).then(function(imgs){
    if(!live()) return null;
    P.thumbs=imgs.map(function(i){ return {nom:i.nom,thumb:i.thumb}; }); P.bigs=imgs.map(function(i){ return 'data:'+i.type+';base64,'+i.data; }); P.sent=imgs.length;
    return appelBoucle(P,imgs,live);
