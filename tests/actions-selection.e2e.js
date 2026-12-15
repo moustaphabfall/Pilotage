@@ -67,7 +67,7 @@ const SEED=()=>{
   await p.click('#vgDosClear'); ok((await chips(p)).length===0&&await p.evaluate(()=>document.querySelector('#vgDosClear').hidden),E+' : « Tout désélectionner » vide la sélection et se cache');
   await p.click('#vgDosMulti'); ok(await p.evaluate(()=>document.querySelector('#vgDosMulti').getAttribute('aria-pressed')==='true'),E+' : Sélection multiple activée');
   await p.click(ENT('sec')); await p.click(ENT('tec')); ok(JSON.stringify(await chips(p))===JSON.stringify(['Entrée · Sécurité','Entrée · Pièces techniques']),E+' : en mode multiple, un clic ajoute');
-  await p.click('#vgDosMulti'); await p.click(ENT('org')); ok(JSON.stringify(await chips(p))===JSON.stringify(['Entrée · Organigramme']),E+' : mode multiple coupé : clic simple');
+  await p.click('#vgDosMulti'); await p.click(ENT('org')); ok(JSON.stringify(await chips(p))===JSON.stringify(['Entrée · Administratif']),E+' : mode multiple coupé : clic simple');
   /* ✕ retire une puce */
   await p.click(ENT('tec'),{modifiers:['Control']}); ok((await chips(p)).length===2,E+' : deux puces');
   await p.click('#vgDosChips .vgChip:first-child button'); ok(JSON.stringify(await chips(p))===JSON.stringify(['Entrée · Pièces techniques']),E+' : ✕ retire la puce');
@@ -129,7 +129,7 @@ const SEED=()=>{
   await p.click('#vgValid'); await p.waitForTimeout(200);
   const ex=await p.evaluate(()=>{ const bx=document.querySelector('#vgExpBox'), go=document.querySelector('#vgExpGo'), r=document.querySelector('#vgExpRub'); return {vis:!bx.hidden,q:/Dans quel dossier ranger ce document \?/.test(bx.textContent),val:r.value,opts:[...r.options].map(o=>o.value+':'+o.textContent).join('|'),fmt:[...document.querySelectorAll('#vgExpFmt option')].map(o=>o.value+(o.disabled?'!':'')).join(),dis:go.disabled,conf:!!document.querySelector('#vgExpConf'),rec:document.querySelector('#vgExpRec').textContent}; });
   ok(ex.vis&&ex.q,E+' : après Valider : « Dans quel dossier ranger ce document ? »');
-  ok(ex.opts==='org:Organigramme|mai:Maquette|sec:Sécurité|pla:Planning|tec:Pièces techniques|bud:Budget',E+' : types de dossiers : '+ex.opts);
+  ok(ex.opts==='org:Administratif|mai:Maquette|sec:Sécurité|pla:Planning|tec:Pièces techniques|bud:Budget',E+' : types de dossiers : '+ex.opts);
   ok(ex.val==='sec',E+' : proposition préremplie = dossier du premier élément choisi ('+ex.val+')');
   ok(ex.dis,E+' : « Exporter » grisé tant que le dossier n’est pas confirmé');
   ok(ex.fmt==='PDF,Word,Excel,ar!',E+' : formats PDF / Word / Excel, pas de Maquette, arabe grisé : '+ex.fmt);

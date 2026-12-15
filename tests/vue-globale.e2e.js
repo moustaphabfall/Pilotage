@@ -69,7 +69,7 @@ const SEED=()=>{
  await p.click('#vgSel3 [data-k="niv"]'); ok(await p.evaluate(()=>!!document.querySelector('.vgPop .vgPopX')),'menu avec bouton Fermer'); await p.keyboard.press('Escape'); ok(await p.evaluate(()=>!document.querySelector('.vgPop')),'Échap ferme le menu');
  /* organigramme */
  await p.click('#vgFam [data-e="org"]'); await p.waitForTimeout(150);
- ok(await p.evaluate(()=>document.querySelectorAll('#vgBody .vgFold').length===2&&[...document.querySelectorAll('#vgBody .vgFoldB')].every(x=>x.hidden)),'organigramme : sections pliées par défaut');
+ ok(await p.evaluate(()=>document.querySelectorAll('#vgBody .vgFold').length===3&&[...document.querySelectorAll('#vgBody .vgFoldB')].every(x=>x.hidden)),'organigramme : sections pliées par défaut');
  await p.click('#vgBody [data-foldall="1"]'); ok(await p.evaluate(()=>[...document.querySelectorAll('#vgBody .vgFoldB')].every(x=>!x.hidden)&&document.body.innerText.includes('Awa Diop')&&document.body.innerText.includes('À attribuer')),'Tout déplier : intervenants et lots réels');
  await p.click('#vgBody [data-foldall="0"]'); ok(await p.evaluate(()=>[...document.querySelectorAll('#vgBody .vgFoldB')].every(x=>x.hidden)),'Tout replier');
  /* documents */
@@ -175,7 +175,7 @@ const SEED=()=>{
  ok(/1 sur 6/.test(await etape(p)),'étape 1 sur 6 : fichier'); ok(await p.evaluate(()=>/cctp-lot-gros-oeuvre\.pdf/.test(document.querySelector('#vgDlg').textContent)),'étape 1 : nom du fichier');
  ok(await p.evaluate(()=>!!document.querySelector('#vgDlg [data-dx="close"]')),'Fermer à l’étape 1'); await dx(p,'next'); await dx(p,'prj',await pj(p));
  ok(/3 sur 6/.test(await etape(p))&&await p.evaluate(()=>document.querySelectorAll('#vgDlg [data-dx="ent"]').length===6),'étape 2 : six types d’entrée');
- ok(await p.evaluate(()=>[...document.querySelectorAll('#vgDlg [data-dx="ent"]')].map(b=>b.textContent.trim()).join('|')==='Organigramme du projet|Maquette|Sécurité|Planning|Pièces techniques|Budget'),'étape 2 : organigramme, maquette, sécurité, planning, pièces techniques, budget');
+ ok(await p.evaluate(()=>[...document.querySelectorAll('#vgDlg [data-dx="ent"]')].map(b=>b.textContent.trim()).join('|')==='Administratif|Maquette|Sécurité|Planning|Pièces techniques|Budget'),'étape 2 : organigramme, maquette, sécurité, planning, pièces techniques, budget');
  await dx(p,'ent','tec');
  ok(/4 sur 6/.test(await etape(p))&&await p.evaluate(()=>[...document.querySelectorAll('#vgDlg [data-dx="typ"]')].some(b=>/^CCTP/.test(b.textContent.trim()))&&[...document.querySelectorAll('#vgDlg [data-dx="typ"]')].some(b=>/Note de calcul/.test(b.textContent))),'étape 3 : types existants (CCTP, note de calcul…)');
  await dx(p,'typ','CCTP'); ok(/5 sur 6/.test(await etape(p)),'étape 4 : lot');
@@ -191,7 +191,7 @@ const SEED=()=>{
  await dx(p,'close'); ok(await p.evaluate(()=>!document.getElementById('vgDlg')),'Fermer ferme la fenêtre');
  /* sécurité : tous les lots permis ; organigramme : pièce « Organigramme » ; maquette : IFC seulement */
  const s0=await cnt(p,'sec'); await choisir(p,fich('pgc.pdf','application/pdf')); await dx(p,'next'); await dx(p,'prj',await pj(p)); await dx(p,'ent','sec'); await dx(p,'typ','PGC'); await dx(p,'lot',''); ok(/6 sur 6/.test(await etape(p)),'sécurité PGC : « Tous les lots » accepté'); await dx(p,'ok'); await p.waitForFunction(()=>document.querySelector('#vgDlg .vgDlgOk'),null,{timeout:20000}); ok(await cnt(p,'sec')===s0+1,'compteur Sécurité +1'); await dx(p,'close');
- await choisir(p,fich('organigramme-chantier.pdf','application/pdf')); await dx(p,'next'); await dx(p,'prj',await pj(p)); await dx(p,'ent','org'); await dx(p,'lot',''); await dx(p,'ok'); await p.waitForFunction(()=>document.querySelector('#vgDlg .vgDlgOk'),null,{timeout:20000});
+ await choisir(p,fich('organigramme-chantier.pdf','application/pdf')); await dx(p,'next'); await dx(p,'prj',await pj(p)); await dx(p,'ent','org'); await dx(p,'typ','Organigramme'); await dx(p,'lot',''); await dx(p,'ok'); await p.waitForFunction(()=>document.querySelector('#vgDlg .vgDlgOk'),null,{timeout:20000});
  ok(await p.evaluate(()=>state.ged.some(g=>g.type==='Organigramme')&&/1 pièce/.test(document.querySelector('#vgFam [data-e="org"]').textContent)),'organigramme : pièce « Organigramme » enregistrée et comptée'); await dx(p,'close');
  await choisir(p,fich('plan.pdf','application/pdf')); await dx(p,'next'); await dx(p,'prj',await pj(p)); await dx(p,'ent','mai'); ok(/3 sur 6/.test(await etape(p))&&await p.evaluate(()=>/fichier IFC/.test(document.querySelector('#vgDlg [role=alert]').textContent)),'maquette avec un PDF : refusé (IFC seulement)'); await dx(p,'close');
  /* dépôt réel d'une maquette : ici page ouverte en file:// (pas de lecture en arrière-plan possible) et fichier non lisible : refus clair, rien d'enregistré. La lecture réelle est testée dans tests/vg-ifc.e2e.js */

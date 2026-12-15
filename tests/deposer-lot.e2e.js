@@ -1,4 +1,4 @@
-/* Test navigateur : dépôt dans Organigramme = étape « Précisez le lot » (4 étapes) ; autres rubriques inchangées (5 étapes, « Lot concerné »).
+/* Test navigateur : dépôt dans Administratif (19 types) ; autres rubriques inchangées.
    Lancer : node tests/deposer-lot.e2e.js   (playwright + chromium) */
 const {chromium}=require('playwright'); const path=require('path');
 const URL_='file://'+path.join(__dirname,'..','index.html'); let n=0, bad=0;
@@ -22,18 +22,18 @@ const fich=name=>({name,mimeType:'application/pdf',buffer:PDF1});
  await dx('prev'); ok(/1 sur 6/.test(await etape()),'Précédent depuis le projet'); await dx('next');
  await dx('prj','TEST'); ok(/3 sur 6/.test(await etape()),'étape 3 sur 6 : type d’entrée');
  await dx('ent','org');
- ok(/3 sur 5/.test(await etape())===false&&/4 sur 5/.test(await etape())&&/Précisez le lot/.test(await etape()),'étape 3 sur 4 « Précisez le lot » : '+await etape());
- ok(/Précisez le lot/.test(await corps())&&/Lot concerné/.test(await corps()),'titre et libellé « Lot concerné »');
- ok(await p.evaluate(()=>document.querySelectorAll('#vgDlg [data-dx="typ"]').length===0),'plus de « Type de document » (Organigramme) ');
- const lots=await p.evaluate(()=>[...document.querySelectorAll('#vgDlg [data-dx="lot"]')].map(x=>x.textContent.trim()));
- ok(lots.join('|')==='Tous les lots|Gros œuvre|Électricité','liste : Tous les lots + lots du projet : '+lots);
+ ok(/4 sur 6/.test(await etape())&&/Type de document/.test(await etape()),'Administratif : étape 4 sur 6 « Type de document » : '+await etape());
+ const ty=await p.evaluate(()=>[...document.querySelectorAll('#vgDlg [data-dx="typ"]')].map(x=>x.textContent.trim()));
+ ok(ty.length===19&&ty[0]==='Organigramme'&&ty.includes('Répertoire')&&ty.includes('CCAG')&&ty.includes('Avenant')&&ty.includes('Autre document administratif'),'19 types administratifs : '+ty.length);
  ok(await p.evaluate(()=>[...document.querySelectorAll('#vgDlg button')].every(x=>x.getBoundingClientRect().height>=44||!x.getBoundingClientRect().height)),'cibles ≥ 44 px');
- await dx('lot','Électricité'); ok(/5 sur 5/.test(await etape()),'étape 5 sur 5 : confirmation');
- ok(await p.evaluate(()=>/Lot concerné/.test(document.querySelector('#vgDlg .vgRecap').textContent)&&/Électricité/.test(document.querySelector('#vgDlg .vgRecap').textContent)),'récapitulatif : lot concerné');
- await dx('prev'); ok(/4 sur 5/.test(await etape()),'Précédent revient à l’étape lot');
- await dx('lot','Électricité'); await dx('ok'); await p.waitForFunction(()=>document.querySelector('#vgDlg .vgDlgOk'),null,{timeout:20000});
- const g=await p.evaluate(()=>{ const x=state.ged.filter(g=>g.type==='Organigramme').pop(); return x&&JSON.stringify(x); });
- ok(g&&/Électricité/.test(g)&&/projetMission/.test(g),'lot et projet enregistrés avec le document : '+g); await dx('close');
+ await dx('typ','Avenant'); ok(/5 sur 6/.test(await etape())&&/Lot concerné/.test(await etape()),'étape lot');
+ const lots=await p.evaluate(()=>[...document.querySelectorAll('#vgDlg [data-dx="lot"]')].map(x=>x.textContent.trim()));
+ ok(lots.join('|')==='Tous les lots|Gros œuvre|Électricité','liste des lots : '+lots);
+ await dx('lot','Électricité'); ok(/6 sur 6/.test(await etape()),'confirmation');
+ await dx('ok'); await p.waitForFunction(()=>document.querySelector('#vgDlg .vgDlgOk'),null,{timeout:20000});
+ const g=await p.evaluate(()=>{ const x=state.ged.filter(g=>g.type==='Avenant').pop(); return x&&JSON.stringify(x); });
+ ok(g&&/Électricité/.test(g)&&/projetMission/.test(g),'lot et projet enregistrés : '+g);
+ ok(await p.evaluate(()=>/Administratif/.test(document.querySelector('#vgFam [data-e="org"]').textContent)&&/1 pièce/.test(document.querySelector('#vgFam [data-e="org"]').textContent)),'rubrique « Administratif » compte la pièce'); await dx('close');
  /* autre rubrique inchangée */
  await choisir(fich('pgc.pdf')); await dx('next'); await dx('prj','TEST'); await dx('ent','sec');
  ok(/4 sur 6/.test(await etape())&&/Type de document/.test(await etape()),'Sécurité : étape 4 sur 6 « Type de document »');
@@ -50,5 +50,5 @@ const fich=name=>({name,mimeType:'application/pdf',buffer:PDF1});
   ok(/Précisez la mission/.test(await q.evaluate(()=>document.querySelector('#vgDlg .vgDlgH small').textContent)),'BE : étape « Précisez la mission »');
   ok(await q.evaluate(()=>[...document.querySelectorAll('#vgDlg [data-dx="prj"]')].some(x=>/Sans mission/.test(x.textContent))),'BE : « Sans mission » proposé');
  }
- await b.close(); console.log(bad?('ÉCHECS : '+bad+' / '+n):('Déposer lot : '+n+' contrôles verts')); process.exit(bad?1:0);
+ await b.close(); console.log(bad?('ÉCHECS : '+bad+' / '+n):('Dépôt Administratif : '+n+' contrôles verts')); process.exit(bad?1:0);
 })();
