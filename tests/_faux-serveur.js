@@ -39,7 +39,8 @@ function creerBase(opt){
 /* script injecté dans la page : faux supabase-js */
 const FAUX_CLIENT=`
 window.supabase={createClient:function(){
- const U=window.__user; const sess={access_token:'jeton-'+U.id,user:{id:U.id,email:U.id+'@test.local'}};
+ const U=window.__user; try{ var o=JSON.parse(localStorage.getItem('pilotage_profil')||'{}'); o[U.id]=o[U.id]||{prenom:'Test',nom:U.id,mail:U.id+'@test.local',societe:'Test SA'}; localStorage.setItem('pilotage_profil',JSON.stringify(o)); }catch(e){}   /* profil déjà complet : l'écran de profil obligatoire ne gêne pas ce test */
+ const sess={access_token:'jeton-'+U.id,user:{id:U.id,email:U.id+'@test.local'}};
  function req(q){ return window.__srv(JSON.stringify(q)).then(r=>JSON.parse(r)); }
  function builder(table){ const q={table,op:'select',eq:{}}; const b={
   select(){ if(q.op==='upsert'||q.op==='insert'||q.op==='update'){ return b; } q.op='select'; return b; },

@@ -408,6 +408,7 @@
     window.addEventListener('online', ()=>setTimeout(()=>location.reload(), 1200));
     return db;
   }
+  async function profilGate(){ try{ for(let i=0;i<50&&!window.pilotageProfilGate;i++) await new Promise(r=>setTimeout(r,100)); if(window.pilotageProfilGate) await window.pilotageProfilGate(); }catch(e){ console.error(e); } }
   async function ensure(){
     const [up, sess0] = await Promise.all([reach(), sb.auth.getSession().catch(()=>({data:{session:null}}))]);   /* réseau et session en même temps */
     if(!up){ const sn = await offlineEntry(true); if(sn) return startOffline(sn); }
@@ -424,6 +425,8 @@
     await chooseProjet(pre);
     try{ window.PILOTAGE_USER_EMAIL = session.user.email; }catch(e){}
     await openStore();
+    window.PILOTAGE_USER = {id:me.id, nom:me.nom};
+    await profilGate();   /* profil incomplet (prénom, nom, mail, société) : écran bloquant avant tout le reste */
     close();
     window.PILOTAGE_USER = {id:me.id, nom:me.nom};
     if(PJ.role==='lecteur') window.PILOTAGE_RO = true;
