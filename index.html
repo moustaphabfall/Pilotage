@@ -64695,6 +64695,73 @@ input[type="date"].ccDf:focus{background-image:none!important}
   if(sel&&sel.length) selRestreint(env,sel);
   return env;
  }
+ /* ---------- v613 : lecture des pièces déposées pour l'IA (texte extrait localement ; aucune dépendance, aucun CDN ; le serveur n'est pas modifié) ----------
+    Le texte est rangé dans contexte.projet.pieces_deposees (champ « projet » du contexte, seul champ libre accepté par fiche-ia), en morceaux de 300 caractères (limite de nettoyage du serveur). */
+ var PIECE_MAX=5000, PIECE_TOT=20000, PIECE_NB=30, PIECE_OCT=25e6, PIECE_MS=12000;
+ function pcExt(n){ var m=/\.([A-Za-z0-9]+)$/.exec(String(n||'')); return m?m[1].toLowerCase():''; }
+ function pcDecode(s){ return String(s).replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&#(\d+);/g,function(_,c){ return String.fromCharCode(+c); }).replace(/&amp;/g,'&'); }
+ function pcInflate(u8){ if(typeof DecompressionStream==='undefined') return Promise.reject(new Error('décompression indisponible')); var ds=new DecompressionStream('deflate-raw'), w=ds.writable.getWriter(); w.write(u8); w.close(); return new Response(ds.readable).arrayBuffer().then(function(b){ return new Uint8Array(b); }); }
+ /* lecture d'une archive zip (Word, Excel) : renvoie le texte des entrées dont le nom passe le filtre */
+ async function pcZip(buf,filtre){
+  var u=new Uint8Array(buf), dv=new DataView(buf), e=-1, i, out={};
+  for(i=u.length-22;i>=Math.max(0,u.length-70000);i--){ if(dv.getUint32(i,true)===0x06054b50){ e=i; break; } } if(e<0) throw new Error('archive illisible');
+  var n=dv.getUint16(e+10,true), p=dv.getUint32(e+16,true), k;
+  for(k=0;k<n;k++){ if(dv.getUint32(p,true)!==0x02014b50) break; var meth=dv.getUint16(p+10,true), cs=dv.getUint32(p+20,true), nl=dv.getUint16(p+28,true), el=dv.getUint16(p+30,true), cl=dv.getUint16(p+32,true), lo=dv.getUint32(p+42,true), nom=new TextDecoder().decode(u.subarray(p+46,p+46+nl)); p+=46+nl+el+cl;
+   if(!filtre(nom)) continue; var ln=dv.getUint16(lo+26,true), le=dv.getUint16(lo+28,true), d0=lo+30+ln+le, raw=u.subarray(d0,d0+cs), by=meth===0?raw:await pcInflate(raw); out[nom]=new TextDecoder('utf-8').decode(by); }
+  return out;
+ }
+ async function pcDocx(buf){ var z=await pcZip(buf,function(n){ return n==='word/document.xml'; }), x=z['word/document.xml']; if(x==null) throw new Error('sans texte'); return pcDecode(x.replace(/<w:tab\/>/g,'\t').replace(/<\/w:p>/g,'\n').replace(/<w:br\/>/g,'\n').replace(/<[^>]+>/g,'')); }
+ async function pcXlsx(buf){
+  var z=await pcZip(buf,function(n){ return n==='xl/sharedStrings.xml'||/^xl\/worksheets\/sheet\d+\.xml$/.test(n)||n==='xl/workbook.xml'; });
+  var ss=[]; if(z['xl/sharedStrings.xml']) (z['xl/sharedStrings.xml'].match(/<si[ >][\s\S]*?<\/si>/g)||[]).forEach(function(si){ ss.push(pcDecode((si.match(/<t[^>]*>([\s\S]*?)<\/t>/g)||[]).map(function(t){ return t.replace(/<[^>]+>/g,''); }).join(''))); });
+  var noms=(z['xl/workbook.xml']||'').match(/<sheet [^>]*name="[^"]*"/g)||[], out=[];
+  Object.keys(z).filter(function(n){ return /worksheets/.test(n); }).sort().slice(0,6).forEach(function(n,si){
+   var rows=[]; (z[n].match(/<row[ >][\s\S]*?<\/row>/g)||[]).forEach(function(r){ var cells=[]; (r.match(/<c [^>]*?(?:\/>|>[\s\S]*?<\/c>)/g)||[]).forEach(function(c){ var t=(/ t="([^"]*)"/.exec(c)||[])[1], v=(/<v>([\s\S]*?)<\/v>/.exec(c)||[])[1], s=(/<is>[\s\S]*?<\/is>/.exec(c)||[''])[0].replace(/<[^>]+>/g,''); var val=t==='s'?ss[+v]:(t==='inlineStr'?pcDecode(s):(v==null?'':pcDecode(v))); if(val!=null&&String(val).trim()!=='') cells.push(String(val).trim()); }); if(cells.length) rows.push(cells.join(' | ')); });
+   if(rows.length) out.push('[Feuille '+((/name="([^"]*)"/.exec(noms[si]||'')||[])[1]||(si+1))+'] '+rows.join('\n')); });
+  return out.join('\n');
+ }
+ async function pcPdf(blob){
+  if(typeof loadPdfJs!=='function') throw new Error('lecteur PDF indisponible');
+  var lib=await loadPdfJs(), pdf=await lib.getDocument({data:new Uint8Array(await blob.arrayBuffer())}).promise, t='', n=Math.min(pdf.numPages,40), i;
+  for(i=1;i<=n&&t.length<PIECE_MAX*2;i++){ var pg=await pdf.getPage(i), c=await pg.getTextContent(); t+=c.items.map(function(x){ return x.str; }).join(' ')+'\n'; }
+  return t;
+ }
+ function pcNet(t){ return String(t||'').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f<>]/g,' ').replace(/[ \t]+/g,' ').replace(/\s*\n\s*/g,'\n').trim(); }
+ function pcAvecDelai(p){ return new Promise(function(res,rej){ var t=setTimeout(function(){ rej(new Error('délai dépassé')); },PIECE_MS); Promise.resolve(p).then(function(v){ clearTimeout(t); res(v); },function(e){ clearTimeout(t); rej(e); }); }); }
+ /* lit une pièce : {texte} ou {illisible:'raison'} */
+ function pcLire(id,nom){
+  var D=G.depotDocument; if(!D||typeof D.resoudre!=='function') return Promise.resolve({illisible:'lecteur de pièces indisponible'});
+  return pcAvecDelai(D.resoudre(id).then(function(r){
+   var b=r.blob, x=pcExt(r.nom||nom)||pcExt(nom), ty=String(r.type||(b&&b.type)||'');
+   if(!b) return {illisible:'fichier introuvable'};
+   if(b.size>PIECE_OCT) return {illisible:'fichier trop volumineux ('+Math.round(b.size/1048576)+' Mo)'};
+   if(x==='docx') return b.arrayBuffer().then(pcDocx).then(function(t){ return {texte:pcNet(t)}; });
+   if(x==='xlsx'||x==='xlsm') return b.arrayBuffer().then(pcXlsx).then(function(t){ return {texte:pcNet(t)}; });
+   if(/^(txt|csv|tsv|json|md|xml|log|ini|ya?ml|html?)$/.test(x)||/^text\//.test(ty)||/^application\/(json|xml)/.test(ty)) return b.text().then(function(t){ return {texte:pcNet(/^html?$/.test(x)?t.replace(/<(script|style)[\s\S]*?<\/\1>/gi,' ').replace(/<[^>]+>/g,' '):t)}; });
+   if(x==='pdf'||/pdf/.test(ty)) return pcPdf(b).then(function(t){ t=pcNet(t); return t.length<20?{illisible:'PDF sans texte (document scanné)'}:{texte:t}; });
+   if(/^(png|jpe?g|gif|webp|bmp|heic|avif|svg)$/.test(x)||/^image\//.test(ty)) return {illisible:'image ('+(x||'image')+') : non transmise à l’IA, nom et rubrique seulement'};
+   if(x==='doc'||x==='xls'||x==='ppt'||x==='pptx') return {illisible:'format '+x.toUpperCase()+' non pris en charge (enregistrez en PDF, DOCX ou XLSX)'};
+   if(/^(dwg|dxf|rvt|ifc|dwfx?)$/.test(x)) return {illisible:'format '+x.toUpperCase()+' (dessin ou maquette) non lu comme texte'};
+   return {illisible:'format '+(x?x.toUpperCase():'inconnu')+' non pris en charge'};
+  })).catch(function(e){ return {illisible:'lecture impossible ('+lim(e&&e.message||'erreur',60)+')'}; });
+ }
+ /* pièces déposées dans la sélection (jamais d'autres : la sélection vient des lignes du projet courant) ; la maquette IFC reste traitée à part */
+ async function piecesLues(sel){
+  var ids=[], seen={}; arr(sel).forEach(function(x){ selIds(x).forEach(function(i){ if(!seen[i]){ seen[i]=1; ids.push(i); } }); });
+  var out=[], reste=PIECE_TOT, n=0, lues=0, non=0;
+  for(var k=0;k<ids.length;k++){
+   var o=dpTrouver(ids[k]); if(!o) continue; var rub=dpRub(o); if(rub==='mai') continue;
+   var pjN=dpProjet(o), cx=ctxCourant(); if(pjN&&cx.projet&&nk(pjN)!==nk(cx.projet)) continue; if(cx.missionId&&o.missionId&&o.missionId!==cx.missionId) continue;
+   var nbV=1+arr(o.versions).length, e={rubrique:RUBN[rub]||rub,nom:lim(o.nom||'(sans nom)',90),version:'V'+nbV+(o.indice!=null&&o.indice!==''?' (indice '+lim(o.indice,6)+')':''),date:iso(o.date)||'',dossier:dpDossier(o)==='travail'?'Document de travail':'Dossier projet'};
+   if(n>=PIECE_NB){ e.contenu_non_lisible='non lue : plus de '+PIECE_NB+' pièces dans la sélection (nom seulement)'; out.push(e); non++; continue; }
+   n++;
+   var r=await pcLire(o.id,o.nom);
+   if(r.texte){ var t=r.texte, cap=Math.min(PIECE_MAX,reste); if(cap<=0){ e.contenu_non_lisible='non lue : limite totale de texte atteinte (nom seulement)'; non++; } else { var tr=t.length>cap; t=t.slice(0,cap); reste-=t.length; var ch=[]; for(var p=0;p<t.length;p+=300) ch.push(t.slice(p,p+300)); e.texte=ch; e.caracteres_lus=t.length; if(tr) e.extrait_limite='extrait limité : '+t.length+' caractères sur '+r.texte.length; lues++; } }
+   else { e.contenu_non_lisible=r.illisible||'format non pris en charge'; non++; }
+   out.push(e);
+  }
+  return {liste:out,lues:lues,non:non,total:out.length};
+ }
  function bibCtx(sel){ try{ return BI()?BI().contexte(bibEnv(sel),{niveau:U.niv,lot:U.lot}):null; }catch(e){ try{ console.error('contexte-bibliotheque',e); }catch(_){ } return null; } }
  function rapBody(P,imgs,ctx){
   /* Mode « action » de « fiche-ia » (v601) : le CLIENT envoie un contexte bibliothèque construit à partir de son état local ; le serveur ne lit plus la base. L'IA renvoie des commandes, le client les applique après Valider. */
@@ -64731,13 +64798,13 @@ input[type="date"].ccDf:focus{background-image:none!important}
  var OKS_K={rapport:'Rien n’est modifié dans le projet : un rapport ne change jamais le projet.',suivi:'Rien n’est modifié dans le projet : un suivi ne change jamais le projet.',demande:'L’IA propose seulement : rien n’est modifié dans le projet tant que vous n’avez pas validé. Valider exécute les actions cochées.'};
  var DONE_K={rapport:'Rapport rédigé. Validez-le ou modifiez votre demande.',suivi:'Suivi rédigé. Validez-le ou modifiez votre demande.',demande:'Réponse prête. Validez-la ou modifiez votre demande.'};
  var NOK_K={rapport:'Rapport non reçu',suivi:'Suivi non reçu',demande:'Réponse non reçue'};
- function ctxLine(P){ var c=P&&P.ctxInfo; if(!c) return ''; return '<span class="vgHint" id="vgCtxLu">'+esc(T('Lu par l’IA')+' : '+anaPl(c.ouvrages,T('ouvrage'),T('ouvrages'))+(c.total>c.ouvrages?' ('+T('sur')+' '+c.total+')':'')+', '+anaPl(c.elements,T('élément de maquette'),T('éléments de maquette'))+(P.tours?' · '+anaPl(P.tours,T('lecture ciblée'),T('lectures ciblées')):'')+'.')+'</span>'; }
+ function ctxLine(P){ var c=P&&P.ctxInfo; if(!c) return ''; return '<span class="vgHint" id="vgCtxLu">'+esc(T('Lu par l’IA')+' : '+anaPl(c.ouvrages,T('ouvrage'),T('ouvrages'))+(c.total>c.ouvrages?' ('+T('sur')+' '+c.total+')':'')+', '+anaPl(c.elements,T('élément de maquette'),T('éléments de maquette'))+(P.tours?' · '+anaPl(P.tours,T('lecture ciblée'),T('lectures ciblées')):'')+(P.pieces&&P.pieces.total?' · '+anaPl(P.pieces.lues,T('pièce lue'),T('pièces lues'))+' '+T('sur')+' '+P.pieces.total:'')+'.')+'</span>'; }
  function isIa(P){ return !!(P&&(P.kind==='rapport'||P.kind==='suivi'||P.kind==='demande')); }
  function kOf(P){ return (P&&MSG_OFF_K[P.kind])?P.kind:'rapport'; }
  /* Boucle d'outils pilotée par le client (3 tours au plus) : si le contexte est partiel, l'IA demande une lecture ciblée (lire_ouvrages, lire_maquette, lire_module) ; le serveur la renvoie ici,
     la réponse est lue dans l'état LOCAL puis renvoyée avec la demande. Le serveur ne lit jamais la base. */
  function appelBoucle(P,imgs,live){
-  var res=[], tour=0, ctx=bibCtx(P.sel); P.tours=0; if(ctx&&arr(P.sel).length) ctx.limites=arr(ctx.limites).concat(['Périmètre limité aux éléments choisis par l’utilisateur : '+lim(P.en,500)+'.']); P.ctxInfo=ctx?{docs:arr(ctx.documents).length+arr(ctx.ged).length+arr(ctx.finDocs).length+arr(ctx.consultations).length,ouvrages:arr(ctx.ouvrages&&ctx.ouvrages.liste).length,total:ctx.ouvrages&&ctx.ouvrages.total||0,elements:ctx.maquette&&ctx.maquette.elements||0,partiel:arr(ctx.partiel).slice()}:null;
+  var res=[], tour=0, ctx=bibCtx(P.sel); P.tours=0; if(ctx&&P.pieces&&P.pieces.total){ var pb=P.pieces; ctx.projet=Object.assign({},ctx.projet,{pieces_deposees:pb.liste}); ctx.limites=arr(ctx.limites).concat(['Pièces déposées : '+pb.total+' dans la sélection, '+pb.lues+' lue(s) (texte dans projet.pieces_deposees), '+pb.non+' non lisible(s) (contenu_non_lisible). Une pièce listée existe : ne jamais répondre « aucune donnée » pour elle.']); } if(ctx&&arr(P.sel).length) ctx.limites=arr(ctx.limites).concat(['Périmètre limité aux éléments choisis par l’utilisateur : '+lim(P.en,500)+'.']); P.ctxInfo=ctx?{docs:arr(ctx.documents).length+arr(ctx.ged).length+arr(ctx.finDocs).length+arr(ctx.consultations).length,ouvrages:arr(ctx.ouvrages&&ctx.ouvrages.liste).length,total:ctx.ouvrages&&ctx.ouvrages.total||0,elements:ctx.maquette&&ctx.maquette.elements||0,partiel:arr(ctx.partiel).slice()}:null;
   function un(){
    var body=rapBody(P,imgs,ctx); body.tour=tour; if(res.length) body.resultats_outils=res.slice(0,9);
    return G.dimIaCall(body).then(function(x){
@@ -64755,7 +64822,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
   var end=function(st,msg,code){ if(!live()) return; clearTimeout(tmr); P.tok=0; P.st=st; P.msg=msg||''; P.code=code||''; if(st==='ok') tmpUI.done=T(DONE_K[kOf(P)]); else tmpUI.done=''; acts(); sorties(); if(st==='ok'){ try{ $('#vgView').scrollIntoView({block:'nearest'}); }catch(_){ } } };
   tmr=setTimeout(function(){ end('err',T('Le délai est dépassé : l’IA n’a pas répondu. Vous pouvez réessayer.'),'delai'); },iaDelai());
   if(typeof G.dimIaCall!=='function'||typeof SUPABASE_URL==='undefined'){ setTimeout(function(){ end('off',T(MSG_OFF_K[kOf(P)]),'off'); },0); return; }
-  imgsOf(P).then(function(imgs){
+  imgsOf(P).then(function(imgs){ return piecesLues(P.sel).catch(function(){ return null; }).then(function(pc){ P.pieces=pc; return imgs; }); }).then(function(imgs){
    if(!live()) return null;
    P.thumbs=imgs.map(function(i){ return {nom:i.nom,thumb:i.thumb}; }); P.bigs=imgs.map(function(i){ return 'data:'+i.type+';base64,'+i.data; }); P.sent=imgs.length;
    return appelBoucle(P,imgs,live);
