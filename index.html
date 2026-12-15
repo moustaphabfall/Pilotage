@@ -65775,32 +65775,52 @@ input[type="date"].ccDf:focus{background-image:none!important}
   if(m.every(Boolean)&&m.every(function(x){ return x[1]===m[0][1]; })) return m[0][1]+m.map(function(x){ return x[2]; }).join('-');
   return noms.join('-');
  }
- /* fusion des poutres : longueurs = somme, appuis = extrémités + jonctions (appuis intermédiaires), charges reprises et décalées */
+ /* fusion des poutres : longueurs = somme des longueurs efficaces leff (ln + min(a1 ; h)/2 + min(a2 ; h)/2), appuis = extrémités + jonctions (appuis intermédiaires), charges reprises et décalées de la somme des leff.
+    Sans aucune longueur d'appui saisie, leff = portée saisie : résultat identique à l'ancienne fusion. */
  function fusionPoutres(items,aligner){
-  var ref=items[0].dp, dp=clone(ref), travees=[], appuis=[], charges=[], off=0, nT=0, notes=[];
+  var ref=items[0].dp, dp=clone(ref), travees=[], appuis=[], charges=[], off=0, nT=0, notes=[], debuts=[], aSaisi=false;
   Object.keys(dp).forEach(function(k){ if(k.charAt(0)==='_'&&k!=='_maxStep') delete dp[k]; });
+  function sansA(o){ var c=clone(o); delete c.a_cm; return JSON.stringify(c); }
+  function aVal(o){ return (o&&o.a_cm!=null&&o.a_cm!==''&&+o.a_cm>0)?+o.a_cm:null; }
   items.forEach(function(it,i){
-   var d=it.dp, sp=arr(d.travees).map(function(x){ return +x.portee_m||0; }), L=sp.reduce(function(a,b){ return a+b; },0);
+   var d=it.dp, sp=arr(d.travees).map(function(x){ return +x.portee_m||0; });
+   debuts.push(nT);
    arr(d.travees).forEach(function(x){ travees.push(clone(x)); });
    var ap=arr(d.appuis).map(clone); while(ap.length<sp.length+1) ap.push({raideur_kN_m:null,blocage_rotation:false});
+   ap.forEach(function(x){ if(aVal(x)!=null) aSaisi=true; });
    if(i===0) appuis=ap;
    else{
     var a=appuis[appuis.length-1], b=ap[0];
-    if(JSON.stringify(a)!==JSON.stringify(b)){ appuis[appuis.length-1]={raideur_kN_m:null,blocage_rotation:false}; notes.push(T('Appui entre')+' « '+items[i-1].nom+' » '+T('et')+' « '+it.nom+' » : '+T('réglages différents, appui simple retenu.')); }
+    var aa=aVal(a), ab=aVal(b), amax=(aa==null?ab:(ab==null?aa:Math.max(aa,ab)));
+    if(sansA(a)!==sansA(b)){ appuis[appuis.length-1]={raideur_kN_m:null,blocage_rotation:false}; notes.push(T('Appui entre')+' « '+items[i-1].nom+' » '+T('et')+' « '+it.nom+' » : '+T('réglages différents, appui simple retenu.')); }
+    else if(amax!=null) appuis[appuis.length-1]=a;
+    if(amax!=null){
+     appuis[appuis.length-1].a_cm=amax;
+     if(aa!=null&&ab!=null&&aa!==ab) notes.push(T('Appui entre')+' « '+items[i-1].nom+' » '+T('et')+' « '+it.nom+' » : '+T('longueurs d’appui différentes')+' ('+fr(aa)+' / '+fr(ab)+' cm), '+T('la plus grande est retenue')+' ('+fr(amax)+' cm).');
+     else if(aa==null||ab==null) notes.push(T('Appui entre')+' « '+items[i-1].nom+' » '+T('et')+' « '+it.nom+' » : '+T('longueur d’appui saisie d’un seul côté')+', '+fr(amax)+' cm '+T('retenus.'));
+    }
     appuis=appuis.concat(ap.slice(1));
    }
-   arr(d.charges).forEach(function(c){
-    var n=clone(c), global=(n.repere==='global'||n.repere==null||n.repere==='');
-    if(global){ var nu=+n.nu_gauche_m||0; n.repere='global'; n.nu_gauche_m=r3(nu+off); if(n.forme==='repartie'&&(n.longueur_m==null||n.longueur_m==='')) n.longueur_m=r3(Math.max(L-nu,0)); }
-    else n.repere=String((+n.repere||1)+nT);
-    if(n.groupe!=null&&n.groupe!=='') n.groupe=String(n.groupe)+'@'+(i+1);
-    charges.push(n);
-   });
-   off+=L; nT+=sp.length;
+   nT+=sp.length;
   });
-  dp.travees=travees; dp.appuis=appuis; dp.charges=charges; dp.resultats=null; dp.statut='a_calculer'; dp.convoiActif=false; dp.zone={debut:null,fin:null};
+  dp.travees=travees; dp.appuis=appuis;
+  /* longueurs efficaces de la poutre fusionnée (les appuis de jonction sont maintenant fixés) */
+  var lf=travees.map(function(x,k){ var raw=+x.portee_m||0; try{ if(G.pcSpanCalc){ var c=G.pcSpanCalc(dp,k); if(c&&c.saisi&&isFinite(c.leff)) return c.leff; } }catch(_){ } return raw; });
+  items.forEach(function(it,i){
+   var d=it.dp, n=arr(d.travees).length, L=0; for(var k=debuts[i];k<debuts[i]+n;k++) L+=lf[k];
+   arr(d.charges).forEach(function(c){
+    var n2=clone(c), global=(n2.repere==='global'||n2.repere==null||n2.repere==='');
+    if(global){ var nu=+n2.nu_gauche_m||0; n2.repere='global'; n2.nu_gauche_m=r3(nu+off); if(n2.forme==='repartie'&&(n2.longueur_m==null||n2.longueur_m==='')) n2.longueur_m=r3(Math.max(L-nu,0)); }
+    else n2.repere=String((+n2.repere||1)+debuts[i]);
+    if(n2.groupe!=null&&n2.groupe!=='') n2.groupe=String(n2.groupe)+'@'+(i+1);
+    charges.push(n2);
+   });
+   off+=L;
+  });
+  if(aSaisi) notes.push(T('Longueurs efficaces leff utilisées')+' : '+lf.map(function(v){ return fr(v); }).join(' + ')+' = '+fr(off)+' m.');
+  dp.charges=charges; dp.resultats=null; dp.statut='a_calculer'; dp.convoiActif=false; dp.zone={debut:null,fin:null};
   dp._maxStep=Math.max(1,Math.min.apply(null,items.map(function(it){ return +it.dp._maxStep||1; })));
-  return {dp:dp,notes:notes,total:off,nTravees:nT};
+  return {dp:dp,notes:notes,total:off,nTravees:nT,leffs:lf};
  }
  var MODULES_FUSION={}; MODULES_FUSION[TYPE_POUTRE]={fusion:fusionPoutres,libelle:'poutre continue'};
  G.cvgModulesFusion=MODULES_FUSION;
@@ -65840,7 +65860,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
   var items=a.items; if(opts.ordre){ var o=[]; opts.ordre.forEach(function(id){ items.forEach(function(it){ if(it.t.id===id) o.push(it); }); }); if(o.length===items.length) items=o; }
   a.items=items; a.nom=opts.nom||nomFusion(items.map(function(it){ return it.nom; }));
   var f=MODULES_FUSION[a.module].fusion(items,!!opts.aligner); a.dp=f.dp; a.notes=f.notes; a.total=f.total;
-  a.resume={travees:f.dp.travees.map(function(x){ return +x.portee_m; }),nAppuis:f.dp.appuis.length,nCharges:f.dp.charges.length,total:f.total};
+  a.resume={travees:f.leffs||f.dp.travees.map(function(x){ return +x.portee_m; }),nAppuis:f.dp.appuis.length,nCharges:f.dp.charges.length,total:f.total};
   a.aligne=a.incoh.length>0&&!!opts.aligner;
   a.ok=a.incoh.length===0||!!opts.aligner; a.type=a.incoh.length&&!opts.aligner?'incoherent':'ok';
   return a;
