@@ -64134,6 +64134,10 @@ input[type="date"].ccDf:focus{background-image:none!important}
  var tmpUI={rev:0,pend:null,cur:null,sel:null,files:[],fobjs:[],doc:null,done:''};
  /* v610 : éléments choisis (dossier ou document précis, dans l'Entrée ou la Sortie) pour la demande ; départ VIDE, jamais gardé */
  var SELX=[], SELM=false, SELA=null, LASTL=[];
+ /* v613 : élément affiché au centre quand il est choisi dans la Sortie ({k, id, nom}) ; null = rubrique de l'Entrée (U.ent) */
+ var VSEL=null;
+ function curK(){ return VSEL?VSEL.k:U.ent; }
+ function vsSync(){ if(VSEL&&!SELX.some(function(x){ return x.src==='S'&&x.k===VSEL.k&&(!VSEL.id||String(x.id)===String(VSEL.id)||!x.id); })) VSEL=null; }
  var FOLD=lsGet(KEY_FOLD,{});
  function saveUI(){ lsSet(KEY_UI,{view:U.view,ent:U.ent,pv:U.pv,sub:U.sub,bat:U.bat,mis:U.mis,niv:U.niv,vue:U.vue,f:U.f,lot:U.lot,pt:U.pt,cols:U.cols,kind:U.kind,typ:U.typ,des:U.des,cotes:U.cotes}); }
 
@@ -64144,9 +64148,12 @@ input[type="date"].ccDf:focus{background-image:none!important}
  function lotSel(){ return U.lot?(lots().filter(function(l){ return l.nom===U.lot; })[0]||null):null; }
  function lotOk(nom){ if(!U.lot) return true; if(!nom) return true; return nk(nom)===nk(U.lot); }
  function nivOk(n){ if(!U.niv) return true; if(!n) return true; return n===U.niv; }
- function batNames(){ var S=ST(); return arr(S.batiments).map(function(b){ return (b&&b.nom)||String(b); }).filter(Boolean); }
- function batId(nom){ var b=arr(ST().batiments).filter(function(x){ return ((x&&x.nom)||String(x))===nom; })[0]; return b&&b.id; }
+ function batList(){ var S=ST(), L=arr(S.batiments); if(!isBE()) return L; var pg={}, ok={}, any=false; imports().forEach(function(r){ if(r&&r.projetGuid) pg[r.projetGuid]=1; }); allImports().forEach(function(r){ if(r&&r.id&&pg[r.projetGuid]){ ok[r.id]=1; any=true; } });
+  return L.filter(function(b){ return !(b&&b.ifcImport)||(any&&ok[b.ifcImport]); }); }
+ function batNames(){ return batList().map(function(b){ return (b&&b.nom)||String(b); }).filter(Boolean); }
+ function batId(nom){ var b=batList().filter(function(x){ return ((x&&x.nom)||String(x))===nom; })[0]; return b&&b.id; }
  function nivList(){ var S=ST(), all=arr(S.niveaux), nb=S.nivBat||{}; if(!U.bat||!arr(S.batiments).length||!Object.keys(nb).length) return all.slice(); var id=batId(U.bat); if(id==null) return all.slice(); var r=all.filter(function(n){ return nb[n]===id; }); return r.length?r:all.slice(); }
+ function batCur(){ var L=batNames(); return U.bat&&L.indexOf(U.bat)>=0?U.bat:(L[0]||''); }
  /* ---------- BE : le « bâtiment » de l'Entrée est la MISSION (choix mémorisé dans U.mis ; EG et autres espaces : inchangé) ----------
     U.mis = identifiant de mission, '__none__' = « Sans mission », '' = pas encore choisi (défaut : mission courante de la maquette, sinon la première, sinon « Sans mission »). */
  function misAll(){ if(!isBE()) return []; try{ return typeof G.beMissionsAll==='function'?arr(G.beMissionsAll()).filter(function(m){ return m&&m.id; }):[]; }catch(_){ return []; } }
@@ -64207,8 +64214,32 @@ input[type="date"].ccDf:focus{background-image:none!important}
   return r.filter(function(d){ return lotOk(d.lot)&&nivOk(d.niveau)&&misOk(d.mis); });
  }
  function famAllRows(fam){ var keep=[U.lot,U.niv]; U.lot=''; U.niv=''; var r=famRows(fam); U.lot=keep[0]; U.niv=keep[1]; return r; }
- function imports(){ return arr(ST().ifcImports); }
- function maqGed(){ return arr(ST().ged).filter(function(g){ return g&&g.dossier!=='travail'&&(g.corps==='Maquette numérique'||/^Maquette/i.test(g.type||'')); }); }
+ /* v613 : en BE, la maquette (imports IFC, ligne GED, bâtiments, lecteur 3D) est celle de la MISSION choisie dans l'Entrée.
+    Mission d'un import : mission de sa ligne GED (missionId), sinon missions de ses éléments (tâches liées par ifcImport). EG et autres espaces : inchangé. */
+ var IMC=null;
+ function impMisMap(){
+  if(IMC) return IMC; var S=ST(), m={}, ged={};
+  arr(S.ged).forEach(function(g){ if(g&&g.id) ged[g.id]=g; });
+  arr(S.tasks).forEach(function(t){ if(!t||!t.ifcImport) return; var id=misDe(t); if(!id) return; var o=m[t.ifcImport]=m[t.ifcImport]||{}; o[id]=1; });
+  arr(S.ifcImports).forEach(function(r){ if(!r||!r.id) return; var g=r.gedId&&ged[r.gedId]; if(g&&g.missionId){ var o=m[r.id]=m[r.id]||{}; o[g.missionId]=1; } });
+  /* une réimportation garde la mission de la version précédente du même fichier */
+  arr(S.ifcImports).forEach(function(r){ if(r&&r.id&&!m[r.id]&&r.precedent&&m[r.precedent]) m[r.id]=m[r.precedent]; });
+  IMC=m; setTimeout(function(){ IMC=null; },0); return m;
+ }
+ function impMis(r){ return r&&r.id?Object.keys(impMisMap()[r.id]||{}):[]; }
+ function allImports(){ return arr(ST().ifcImports); }
+ function imports(){ var L=allImports(); if(!isBE()) return L; return L.filter(function(r){ return misOk(impMis(r)); }); }
+ function maqGed(){
+  var L=arr(ST().ged).filter(function(g){ return g&&g.dossier!=='travail'&&(g.corps==='Maquette numérique'||/^Maquette/i.test(g.type||'')); });
+  if(!isBE()) return L; var byImp={}; allImports().forEach(function(r){ if(r&&r.id) byImp[r.id]=r; });
+  return L.filter(function(g){ var ids=g.missionId?[g.missionId]:(g.ifcImport&&byImp[g.ifcImport]?impMis(byImp[g.ifcImport]):[]); return misOk(ids); });
+ }
+ /* clé de la maquette à afficher : quand elle change (autre mission, nouvelle version), le lecteur est vidé et relit la bonne maquette */
+ function maqKey(){ var im=imports(), l=im[im.length-1], g=maqGed(), lg=g[g.length-1]; return (l?l.id:'')+'|'+(lg?lg.id:'')+'|'+(isBE()?((misCur()||{}).id||''):''); }
+ var MQC=[];
+ function mqGarde(){ if(!MQ.M||MQ.key==null) return; MQC=MQC.filter(function(c){ return c.key!==MQ.key; }); MQC.unshift({key:MQ.key,M:MQ.M,geo:MQ.geo}); if(MQC.length>2) MQC.length=2; }
+ function mqSync(){ var k=maqKey(); if(MQ.key===k) return; var had=MQ.key!=null; if(!had&&MQ.M){ MQ.key=k; return; } mqGarde(); MQ.key=k; if(MQ.lire&&MQ.lire.h){ try{ MQ.lire.h.annuler(); }catch(_){ } } MQ.lire=null; MQ.M=null; MQ.geo=null; MQ.etat={}; MQ.tried=0; MQ.msg=''; mqLeave();
+  var c=MQC.filter(function(x){ return x.key===k; })[0]; if(c){ MQ.M=c.M; MQ.geo=c.geo; MQ.tried=1; } }
  function maqInfo(){ var im=imports(), g=maqGed(), has=im.length>0||g.length>0, last=im[im.length-1]; return {has:has,imports:im,ged:g,last:last,n:Math.max(im.length,g.length)}; }
  function maqVec(niv){ var im=imports(); for(var i=im.length-1;i>=0;i--){ var r=im[i], nm=r.niveaux||{}, pv=r.plansVec||{}; for(var g in nm){ if(nm[g]===niv&&pv[g]) return pv[g]; } } return null; }
  function maqVecNames(){ var im=imports(), out=[]; im.forEach(function(r){ var nm=r.niveaux||{}, pv=r.plansVec||{}; for(var g in nm){ if(pv[g]&&out.indexOf(nm[g])<0) out.push(nm[g]); } }); return out; }
@@ -64474,11 +64505,11 @@ input[type="date"].ccDf:focus{background-image:none!important}
 
  /* ---------- cadre central ---------- */
  function topbar(){
-  var isM=U.ent==='mai';
+  var isM=curK()==='mai';
   $('#vgSel3').hidden=!isM;
-  var bats=batNames(), b=U.bat||bats[0]||'—';
+  var b=batCur()||'—';
   $('#vgLbBat').textContent=b; $('#vgLbNiv').textContent=U.niv||T('Tous'); $('#vgLbVue').textContent=U.vue; $('#vgPtBtn').hidden=!(isM&&U.vue==='3D'); var ob=$('#vgObsBtn'); ob.hidden=!(isM&&MQ.M&&obsActif()); if(ob.hidden&&MQ.pose) obsStop(); $('#vgLbPt').textContent=T(PTS[U.pt||'3d']);
-  $('#vgCornT').textContent=isM?'Projet':('Projet · '+DNAME[U.ent]+(U.ent==='bud'&&U.sub?' · '+U.sub:'')+(U.ent==='pla'?' · '+U.pv:''));
+  $('#vgCornT').textContent=VSEL?(T('Sortie')+' · '+T(RUBN[VSEL.k]||VSEL.k)):isM?'Projet':('Projet · '+DNAME[U.ent]+(U.ent==='bud'&&U.sub?' · '+U.sub:'')+(U.ent==='pla'?' · '+U.pv:''));
  }
  function emptyBox(t,btn){ return '<div class="vgEmpty">'+t+(btn||'')+'</div>'; }
  function stageSvg(){
@@ -64571,12 +64602,14 @@ input[type="date"].ccDf:focus{background-image:none!important}
   return '<div class="vgHd"><div><h3>'+esc(T('Organigramme du projet'))+'</h3><small>'+esc(T('Phase')+' '+phase()+' · '+iv.length+' '+T('intervenants')+' · '+le.length+' '+T('lots'))+'</small></div></div><div class="vgHint">'+esc(T('Lecture seule : pour ajouter un intervenant ou un lot, faites une demande (Actions).'))+'</div>'+foldTools(['org-iv','org-lot'].concat(pc.length?['org-pc']:[]))+foldHtml('org-iv','Intervenants',t1,{n:iv.length})+foldHtml('org-lot','Gestion des lots',t2,{n:le.length})+(pc.length?foldHtml('org-pc','Pièces déposées',docTable(pc,false),{n:pc.length}):'');
  }
  function body(){
-  var b=$('#vgBody'), k=U.ent, nomV=(k==='mai'&&U.vue==='Nomenclature'); LASTL=[]; b.className='vgBody'+(k==='mai'&&!nomV?' stage':'');
+  mqSync();
+  var b=$('#vgBody'), k=curK(), nomV=(k==='mai'&&U.vue==='Nomenclature'); LASTL=[]; b.className='vgBody'+(k==='mai'&&!nomV?' stage':'');
   if(nomV){ mqLeave(); b.innerHTML=nomHtml(); return; }
   if(k!=='mai'||!MQ.M||!maqInfo().has) mqLeave();
   if(k==='mai'&&MQ.M&&maqInfo().has){ mqMount(b); return; }
   var sc=scopeName().split(' › ').slice(0,2).join(' › '), lot=U.lot||T('Tous les lots'), html='';
-  if(k==='mai') html=stageSvg();
+  if(VSEL&&k!=='mai') html=sorBody();
+  else if(k==='mai') html=stageSvg();
   else if(k==='org') html=orgHtml();
   else if(k==='pla'&&U.pv!=='Tableau'){
    html='<div class="vgHd"><div><h3>Planning · '+esc(U.pv)+'</h3><small>'+esc(sc+' · '+lot)+'</small></div><button type="button" class="vgSbtn" id="vgPvBtn" aria-haspopup="true" aria-expanded="false"><small>Vue</small><b>'+esc(U.pv)+'</b></button></div>'+(U.pv==='Gantt'?ganttHtml():U.pv==='Graphe'?grapheHtml():objectifsHtml());
@@ -64593,6 +64626,14 @@ input[type="date"].ccDf:focus{background-image:none!important}
    html='<div class="vgHd"><div><h3>'+(isB?'<button type="button" class="vgBack" data-act="sub-back" aria-label="'+esc(T('Retour au budget'))+'">‹ '+esc(T('Budget'))+'</button> · '+esc(U.sub):esc(DNAME[k]))+'</h3><small>'+esc(sc+' · '+lot+' · '+L.length+' '+(L.length>1?'documents':'document')+(ver?' · V'+ver.v+' · '+T('dernière modification')+' : '+ver.t:''))+'</small></div>'+pvBtn+'</div>'+tableTools()+(L.length?docTable(L,isB):'<div class="vgEmpty">'+esc(T('Aucun document pour ce périmètre. Pour en ajouter, faites une demande dans Actions (avec « Joindre »).'))+'</div>');
   }
   b.innerHTML=html;
+ }
+ function sorBody(){
+  var k=VSEL.k, L=sorRub(travailRows(),k), sel=VSEL.id?L.filter(function(r){ return String(r.id)===String(VSEL.id); })[0]:null; if(!sel) sel=L[0]||null;
+  var hd='<div class="vgHd"><div><h3>'+esc(T('Sortie')+' · '+T(RUBN[k]||k))+'</h3><small>'+esc(L.length+' '+T(L.length>1?'documents produits':'document produit'))+'</small></div></div>';
+  if(!L.length) return hd+'<div class="vgEmpty">'+esc(T('Aucun document produit dans cette rubrique de la Sortie pour l’instant.'))+'</div>';
+  var rows=L.map(function(r){ return '<tr data-sorid="'+esc(r.id)+'" data-snom="'+esc(r.nom)+'" tabindex="0" aria-selected="'+(sel&&sel.id===r.id)+'"><td><i class="vgDot"></i>'+esc(r.nom)+'</td><td>'+esc(r.fmt||'—')+'</td><td>'+esc(fdc(r.date))+'</td><td><span class="vgChip">V'+esc(String(r.v))+'</span></td></tr>'; }).join('');
+  var prev=sel?'<div class="vgPaper"><h4>'+esc(sel.nom)+'</h4><div class="vgHint">'+esc([sel.fmt,sel.date?fd(sel.date):'','V'+sel.v].filter(Boolean).join(' · '))+'</div><div class="vgRow vgRowEnd"><button type="button" class="vgBtn" data-sdopen="'+esc(sel.id)+'">'+esc(T('Lire le document'))+'</button></div></div>':'';
+  return hd+'<div class="vgTw"><table class="vgDt"><thead><tr><th>Document</th><th>Format</th><th>Date</th><th>Version</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+prev;
  }
  function center(){ topbar(); body(); }
 
@@ -65326,13 +65367,13 @@ input[type="date"].ccDf:focus{background-image:none!important}
   if(t.closest('#vgExpGo')){ expAller(); return; }
   if(t.closest('#vgExpX')){ tmpUI.exp=null; tmpUI.done=T('Export laissé de côté : rien n’est ajouté à la Sortie.'); acts(); sorties(); return; }
   if((b=t.closest('[data-foldclose]'))){ setFold(b.dataset.foldclose,false); return; }
-  if((b=t.closest('.vgEnt'))){ selPick({src:'E',k:b.dataset.e,id:'',nom:''},e); U.ent=b.dataset.e; U.doc=''; U.sub=''; saveUI(); left(); center(); selRender(); return; }
+  if((b=t.closest('.vgEnt'))){ selPick({src:'E',k:b.dataset.e,id:'',nom:''},e); VSEL=null; U.ent=b.dataset.e; U.doc=''; U.sub=''; saveUI(); left(); center(); selRender(); return; }
   if(t.closest('#vgVbtn')){ var V=versions(); if(!V.length) return; tipHide(); popOpen($('#vgVbtn'),T('Versions du projet'),'<div class="vgHist">'+V.slice().reverse().map(function(v){ return '<div class="vgVerR"><b class="vgVt">V'+v.v+'</b><span>'+esc(v.t)+'<small>'+esc(fd(v.d))+'</small></span></div>'; }).join('')+'</div>'); return; }
   if(t.closest('#vgObsBtn')){ obsToggle(); return; }
-  if((b=t.closest('#vgMisBtn'))){ if(AR()){ toast(T('Bientôt disponible')); return; } var mcu=misCur(), mit=misAll().map(function(m){ return {l:misLib(m),v:m.id,on:!!mcu&&!mcu.none&&mcu.id===m.id}; }); mit.push({l:T('Sans mission'),v:'__none__',on:!!mcu&&mcu.none}); menu(b,T('Mission'),mit,function(v){ SELX=[]; SELA=null; U.mis=v; U.doc=''; U.sub=''; saveUI(); all(); }); return; }
+  if((b=t.closest('#vgMisBtn'))){ if(AR()){ toast(T('Bientôt disponible')); return; } var mcu=misCur(), mit=misAll().map(function(m){ return {l:misLib(m),v:m.id,on:!!mcu&&!mcu.none&&mcu.id===m.id}; }); mit.push({l:T('Sans mission'),v:'__none__',on:!!mcu&&mcu.none}); menu(b,T('Mission'),mit,function(v){ SELX=[]; SELA=null; VSEL=null; U.mis=v; U.doc=''; U.sub=''; saveUI(); all(); }); return; }
   if((b=t.closest('#vgProjBtn'))){ if(AR()){ toast(T('Bientôt disponible')); return; } var pcu=projCur(), pit=projListe().map(function(x){ return {l:x.nom||x.id,v:x.id,on:x.id===pcu.id}; }); menu(b,T('Projet'),pit,function(v){ if(v===pcu.id) return; try{ sessionStorage.setItem('ch_page',PAGE); }catch(_){ } if(typeof G.pilotageSwitchProjet==='function') G.pilotageSwitchProjet(v); else toast(T('Bientôt disponible')); }); return; }
   if((b=t.closest('#vgSel3 .vgSbtn'))){ var key=b.dataset.k, bats=batNames(), it;
-   if(key==='bat') it=(bats.length?bats:['—']).map(function(n){ return {l:n,v:n,on:(U.bat||bats[0])===n}; });
+   if(key==='bat') it=(bats.length?bats:['—']).map(function(n){ return {l:n,v:n,on:batCur()===n}; });
    else if(key==='niv') it=[{l:T('Tous les niveaux'),v:'',on:!U.niv}].concat(nivList().map(function(n){ return {l:n,v:n,on:U.niv===n}; }));
    else if(key==='pt') it=Object.keys(PTS).map(function(k){ return {l:T(PTS[k]),v:k,on:(U.pt||'3d')===k}; });
    else it=['3D','Plan','Coupe','Nomenclature'].map(function(v){ return {l:v==='Plan'?'Vue en plan':v==='Coupe'?'Coupe':v==='Nomenclature'?'Nomenclature':'Vue 3D',v:v,on:U.vue===v}; });
@@ -65347,6 +65388,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
    if(a==='sub-back'){ U.sub=''; U.doc=''; saveUI(); center(); head(); return; }
    if(a==='cancel-cur'){ tmpUI.cur=null; acts(); return; } }
   if((b=t.closest('[data-s]'))&&b.closest('#vgBody')){ U.sub=b.dataset.s; U.doc=''; saveUI(); center(); head(); return; }
+  if((b=t.closest('#vgBody tr[data-sorid]'))&&VSEL){ selPick({src:'S',k:VSEL.k,id:b.dataset.sorid,nom:b.dataset.snom||''},e); VSEL={k:VSEL.k,id:b.dataset.sorid}; vsSync(); var sc2=$('#vgBody').scrollTop; center(); $('#vgBody').scrollTop=sc2; acts(); return; }
   if((b=t.closest('#vgBody tbody tr'))){ var lr=LASTL.filter(function(x){ return String(x.id)===String(b.dataset.id); })[0]; if(lr) selPick({src:'E',k:U.ent,id:String(lr.id),nom:lr.nom||''},e); U.doc=b.dataset.id; var sc=$('#vgBody').scrollTop; center(); $('#vgBody').scrollTop=sc; acts(); return; }
   if(t.closest('#vgTbPp')){ U.pp=!U.pp; center(); return; }
   if(t.closest('#vgTbFl')){ U.fl=!U.fl; if(!U.fl) U.q=''; center(); if(U.fl){ var q=$('#vgTbQ'); if(q) q.focus(); } return; }
@@ -65355,11 +65397,11 @@ input[type="date"].ccDf:focus{background-image:none!important}
   if((b=t.closest('[data-foldtog]'))){ var k2=b.dataset.foldtog; setFold(k2,!(FOLD[k2]===true)); return; }
   if((b=t.closest('[data-foldall]'))){ var open=b.dataset.foldall==='1'; b.dataset.keys.split(',').forEach(function(k3){ setFold(k3,open); }); return; }
   if((b=t.closest('#vgBody .vgLvl'))){ var n=b.getAttribute('data-niv'); U.niv=(U.niv===n)?'':n; saveUI(); all(); return; }
-  if((b=t.closest('[data-dsx]'))){ SELX.splice(+b.dataset.dsx,1); acts(); return; }
-  if(t.closest('#vgDosClear')){ SELX=[]; SELA=null; acts(); return; }
+  if((b=t.closest('[data-dsx]'))){ SELX.splice(+b.dataset.dsx,1); var v0=VSEL; vsSync(); acts(); if(v0!==VSEL) center(); return; }
+  if(t.closest('#vgDosClear')){ SELX=[]; SELA=null; var v1=VSEL; VSEL=null; acts(); if(v1) center(); return; }
   if(t.closest('#vgDosMulti')){ SELM=!SELM; selRender(); return; }
-  if((b=t.closest('.vgSelB'))){ selPick({src:'S',k:b.dataset.sd,id:'',nom:''},e); acts(); return; }
-  if((b=t.closest('.vgSd[data-sk]'))){ selPick({src:'S',k:b.dataset.sk,id:b.dataset.sid,nom:b.dataset.snom||''},e); acts(); return; }
+  if((b=t.closest('.vgSelB'))){ var ts={src:'S',k:b.dataset.sd,id:'',nom:''}; selPick(ts,e); VSEL=selHas('S',ts.k)?{k:ts.k,id:''}:null; vsSync(); acts(); center(); return; }
+  if((b=t.closest('.vgSd[data-sk]'))){ var ts2={src:'S',k:b.dataset.sk,id:b.dataset.sid,nom:b.dataset.snom||''}; selPick(ts2,e); VSEL=selHas('S',ts2.k,ts2.id)?{k:ts2.k,id:ts2.id}:null; vsSync(); acts(); center(); return; }
   if(t.closest('#vgExpConf')){ expConfirmer(); return; }
   if((b=t.closest('#vgRec .vgIt'))){ var id=b.dataset.r; tmpUI.sel=(String(tmpUI.sel)===id)?null:id; reqs(); return; }
   if(t.closest('#vgTreat')&&tmpUI.sel!=null){ var r=recs().filter(function(x){ return String(x.id)===String(tmpUI.sel); })[0]; if(r){ tmpUI.cur=r; if(r.d&&DOMN[r.d]){ SELX=[{src:'E',k:DOMEN[r.d]||'tec',id:'',nom:''}]; SELA=SELX[0]; } U.kind='rapport'; tmpUI.done=''; saveUI(); acts(); } return; }
@@ -65592,7 +65634,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
   U=Object.assign(Udef(),lsGet(KEY_UI,{})); if(!U.cols) U.cols={lot:1,date:1,fmt:0}; SELX=[]; SELA=null; LASTL=[];
   FOLD=lsGet(KEY_FOLD,{}); LAY=Object.assign({},lsGet(KEY_LAY,{}));
   tmpUI.pend=null; tmpUI.rev=0; tmpUI.cur=null; tmpUI.sel=null; tmpUI.files=[]; tmpUI.fobjs=[]; tmpUI.done='';
-  try{ MQ.M=null; MQ.geo=null; MQ.tried=0; MQ.msg=''; }catch(_){ }
+  try{ MQ.M=null; MQ.geo=null; MQ.tried=0; MQ.msg=''; MQ.key=null; MQC=[]; VSEL=null; }catch(_){ }
   var pg=$('#page-'+PAGE);
   if(built&&pg&&!AR()){ var d=$('#vgDesc'); if(d) d.value=lsGet(KEY_DRAFT,''); espLabel(); try{ layApply(); }catch(_){ } if(pg.classList.contains('active')){ all(); try{ layH(); }catch(_){ } } }
  }
@@ -65637,13 +65679,13 @@ input[type="date"].ccDf:focus{background-image:none!important}
  function mqDernierImport(){ var im=imports(); return im[im.length-1]||null; }
  /* lecture seule pour l'affichage (le fichier n'est pas ré-enregistré) : sert au rechargement et à « Relire » */
  function mqLireFichier(f){
-  var tk=MQ.lire={pc:0,etape:'Chargement du lecteur',h:null}; MQ.msg=''; if(U.ent==='mai') center();
+  var tk=MQ.lire={pc:0,etape:'Chargement du lecteur',h:null}; MQ.msg=''; if(curK()==='mai') center();
   if(typeof G.ifcCharger!=='function'){ MQ.lire=null; MQ.msg=T('Le lecteur IFC n’est pas disponible.'); center(); return; }
   G.ifcCharger().then(function(){
    if(MQ.lire!==tk) return;
    tk.h=G.ifcUi.vg.lire(f,{prog:function(pc,et){ if(MQ.lire!==tk) return; tk.pc=pc; tk.etape=et; mqProg(pc,et); },
     fin:function(M,geo){ if(MQ.lire!==tk) return; MQ.lire=null; var d=mqDernierImport(), h0=d&&d.fichier&&d.fichier.hash, h1=M&&M.fichier&&M.fichier.hash;
-     if(h0&&h1&&h0!==h1){ MQ.msg=T('Ce fichier n’est pas celui de la maquette actuelle. Pour la remplacer, utilisez « Déposer » dans l’Entrée.'); } else { MQ.M=M; MQ.geo=geo; MQ.etat={}; MQ.msg=''; }
+     if(h0&&h1&&h0!==h1){ MQ.msg=T('Ce fichier n’est pas celui de la maquette actuelle. Pour la remplacer, utilisez « Déposer » dans l’Entrée.'); } else { MQ.M=M; MQ.geo=geo; MQ.etat={}; MQ.msg=''; MQ.key=maqKey(); mqGarde(); }
      all(); mqFlush(); },
     erreur:function(e){ if(MQ.lire!==tk) return; MQ.lire=null; MQ.msg=mqMsgErr(e); center(); mqFlush(); }});
   },function(){ if(MQ.lire!==tk) return; MQ.lire=null; MQ.msg=T('Le lecteur IFC n’a pas pu être chargé. Vérifiez la connexion une première fois : il fonctionne ensuite hors connexion.'); center(); mqFlush(); });
@@ -65662,6 +65704,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
  var MQ_ATT=[];
  function mqFlush(){ var L=MQ_ATT.splice(0); L.forEach(function(f){ try{ f(MQ.M?MQ:null,MQ.M?'':(MQ.msg||'')); }catch(e){ try{ console.error(e); }catch(_){ } } }); }
  function mqPret(cb){
+  mqSync();
   if(MQ.M&&G.ifcUi&&G.ifcUi.vg){ cb(MQ,''); return; }
   if(!maqInfo().has){ cb(null,T('Aucune maquette n’a encore été lue dans ce projet.')); return; }
   MQ_ATT.push(cb); mqAuto();
@@ -65675,7 +65718,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
  }
  function mqLeave(){ try{ var v=G.ifcUi&&G.ifcUi.vg; if(v&&v.actif()) v.detruire(); }catch(_){ } }
  function mqOpts(){
-  var vg=G.ifcUi.vg, M=MQ.M, c=vg.carte(M), L=lotSel(), bn=U.bat||batNames()[0]||'', bat=null, niv=null;
+  var vg=G.ifcUi.vg, M=MQ.M, c=vg.carte(M), L=lotSel(), bn=batCur(), bat=null, niv=null;
   M.batiments.forEach(function(b){ if(bn&&c.bat[b.id]===bn) bat=b.id; });
   if(U.niv) M.niveaux.forEach(function(n){ if(c.niv[n.id]===U.niv) niv=n.id; });
   var filtre=function(e){ var t=c.tache(e); if(!t) return true; if(t.ifc&&t.ifc.retire) return false; if(L&&t.lotId&&L.id&&t.lotId!==L.id&&nk(t.zone)!==nk(L.nom)) return false; return true; };
@@ -65762,7 +65805,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
   if(a==='mq-stop'){ if(DEP.rd&&DEP.rd.h){ try{ DEP.rd.h.annuler(); }catch(_){ } } DEP.rd=null; DEP.sub=''; DEP.msg=T('Lecture annulée : rien n’a été enregistré.'); depRender(); return; }
   if(a==='ok') depSubmit();
  }
- function depSubmitMaq(){ if(isBE()&&DEP.proj){ U.mis=DEP.proj; } if(maqInfo().has&&!DEP.sub){ DEP.sub='conf'; depRender(); return; } depLire(); }
+ function depSubmitMaq(){ if(isBE()&&DEP.proj){ U.mis=DEP.proj; VSEL=null; if(DEP.proj!=='__none__') G.ifcMissionCourante=DEP.proj; } if(maqInfo().has&&!DEP.sub){ DEP.sub='conf'; depRender(); return; } depLire(); }
  function depKo(msg){ if(!DEP) return; DEP.rd=null; DEP.sub=''; DEP.busy=false; DEP.msg=msg; depRender(); }
  function depLire(){
   var f=DEP.file, tk=DEP.rd={pc:0,etape:'Chargement du lecteur',h:null}; DEP.sub='lecture'; DEP.msg=''; depRender();
@@ -65783,8 +65826,10 @@ input[type="date"].ccDf:focus{background-image:none!important}
    if(!DEP||DEP.rd!==tk) return; var res, lim=G.pgFichierLimite?G.pgFichierLimite(f):{ok:false}, garder=!!(G.PILOTAGE_BLOBS&&lim.ok);
    try{ res=G.ifcUi.vg.importer(M,f,{garder:garder,lot:DEP.lot||'',corps:depCorps(DEP.lot)}); }catch(e){ try{ console.error(e); }catch(_){ } depKo(T('L’import a échoué : ')+((e&&e.message)||'')+'. '+T('Rien n’a été perdu.')); return; }
    if(res.copie) res.copie.catch(function(){ toast(T('La copie du fichier n’a pas été gardée : la maquette, elle, est enregistrée.')); });
-   MQ.M=M; MQ.geo=geo; MQ.etat={}; MQ.msg=''; MQ.lire=null; MQ.tried=1;
-   U.ent='mai'; U.doc=''; U.sub=''; U.niv=''; if(U.bat&&batNames().indexOf(U.bat)<0) U.bat=''; saveUI(); all();
+   try{ depTag({gedId:res.rap&&res.rap.gedId}); }catch(_){ }
+   IMC=null; VSEL=null;
+   U.ent='mai'; U.doc=''; U.sub=''; U.niv=''; if(U.bat&&batNames().indexOf(U.bat)<0) U.bat=''; saveUI();
+   MQ.M=M; MQ.geo=geo; MQ.etat={}; MQ.msg=''; MQ.lire=null; MQ.tried=1; MQ.key=maqKey(); mqGarde(); all();
    var r=res.rap, m=maqInfo(), nv=m.imports.length||m.n, rem=arr(M.avertissements).slice(0,2).join(' ');
    DEP.rd=null; DEP.sub=''; DEP.done=T('Maquette déposée')+' : '+f.name+'. '+T('Version')+' V'+nv+' · '+r.ajoutes.niveaux+' '+T('niveau(x)')+', '+r.ajoutes.pieces+' '+T('pièce(s)')+', '+r.ajoutes.elements+' '+T('élément(s)')+(r.modifies.elements+r.supprimes.elements+r.retires.elements?' ('+r.modifies.elements+' '+T('modifié(s)')+', '+(r.supprimes.elements+r.retires.elements)+' '+T('retiré(s)')+')':'')+'.'+(rem?' '+rem:'')+(!garder?' '+T('La copie du fichier n’est pas gardée dans le projet : il est lu sur cet appareil.'):''); depRender();
   },30);
