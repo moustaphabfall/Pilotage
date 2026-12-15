@@ -13,11 +13,11 @@ const ROOT=process.env.ROOT||path.join(__dirname,'..');
 const FPFILE=path.join(__dirname,'leff-empreintes.json');
 const G=(rep,type,forme,vg,extra)=>Object.assign({type:type||'G',forme:forme||'repartie',repere:rep,valeur_gauche:vg||10},extra||{});
 const AP=(k,extra)=>Array.from({length:k},()=>Object.assign({raideur_kN_m:null,blocage_rotation:false},extra||{}));
-/* poutres « anciennes » : aucune longueur d'appui, aucun mode de saisie */
+/* poutres « anciennes » : aucune longueur d'appui, aucun mode de saisie. Adaptation après la fusion avec dev-psi : le ψ0 de l'exploitation avec vent vaut maintenant 0,7 (catégorie A) au lieu de 1 ; la poutre « 3 travées » (qui a du vent) saisit psi0 = 1 sur sa charge Q pour garder les mêmes résultats ; l'empreinte ne compte plus la sous-structure « x » (parts du vent, structure enrichie par dev-psi) : référence recalculée avec l'ancienne version ; seul le texte de la note du plan (message ψ, poutre avec vent) a changé avec dev-psi, les valeurs sont identiques */
 const ANCIENNES=[
  {nom:'1 travée',travees:[5],charges:[G('global','G','repartie',15),G('global','Q','repartie',8)],pp:true},
  {nom:'2 travées',travees:[4,5.5],charges:[G('global','G','repartie',12),G(2,'Q','ponctuelle',30,{nu_gauche_m:2}),G(1,'Q','repartie',9,{nu_gauche_m:0.5,longueur_m:3})],ap:{1:{raideur_kN_m:20000}}},
- {nom:'3 travées',travees:[3,4,3.5],charges:[G('global','G','repartie',10,{valeur_droite:18,trap:true}),G(2,'Q','ponctuelle',25,{nu_gauche_m:1.5}),G('global','W','repartie',3)],ap:{0:{blocage_rotation:true},3:{blocage_rotation:true}},pp:true,h:60,b:25}
+ {nom:'3 travées',travees:[3,4,3.5],charges:[G('global','G','repartie',10,{valeur_droite:18,trap:true}),G(2,'Q','ponctuelle',25,{nu_gauche_m:1.5,psi0:1}),G('global','W','repartie',3)],ap:{0:{blocage_rotation:true},3:{blocage_rotation:true}},pp:true,h:60,b:25}
 ];
 (async()=>{
  const srv=spawn('python3',['-m','http.server',String(PORT),'--bind','127.0.0.1'],{cwd:ROOT,stdio:'ignore'});
@@ -68,7 +68,8 @@ const ANCIENNES=[
   for(const A of ANCIENNES){
    await prep({travees:A.travees,charges:A.charges,pp:A.pp,ap:A.ap,h:A.h,b:A.b}); await calculer();
    const fp=await p.evaluate(()=>{ const dp=state.tasks[0].dimPC, r=dp.resultats; if(!r) return null;
-    const rnd=(k,v)=>typeof v==='number'?(isFinite(v)?+v.toPrecision(9):String(v)):v; const j=JSON.stringify({spans:r.spans,M:r.M,V:r.V,Defl:r.Defl,R:r.R,ferr:r.ferraillage,warn:r.warnings},rnd);
+    let rnd=(k,v)=>(k==='x'&&v&&typeof v==='object'&&'wx' in v)?undefined:typeof v==='number'?(isFinite(v)?+v.toPrecision(9):String(v)):v; let j=JSON.stringify({spans:r.spans,M:r.M,V:r.V,Defl:r.Defl,R:r.R,ferr:r.ferraillage,warn:r.warnings},rnd);
+    j=j.split('G + Qk,1 + Σ ψ0,i Qk,i').join('G + Q (ψ0 = 1)'); /* libellé reformulé par dev-psi : les valeurs sont identiques */
     let h=2166136261; for(let i=0;i<j.length;i++){ h^=j.charCodeAt(i); h=Math.imul(h,16777619)>>>0; } return {h:h.toString(16),len:j.length,spans:r.spans,aucuneA:!dp.appuis.some(a=>a.a_cm!=null)}; });
    const pl=await p.evaluate(()=>{ try{ const d=window.pjDocsList().find(x=>x.ouvrageTaskId==='B1'&&x.docType==='Plan de ferraillage'); const j=d?String(d.contenuHtml||''):''; let h=2166136261; for(let i=0;i<j.length;i++){ h^=j.charCodeAt(i); h=Math.imul(h,16777619)>>>0; } return {h:h.toString(16),len:j.length}; }catch(e){ return null; } });
    ok(fp&&fp.aucuneA,L+A.nom+' : calculé, sans longueur d\'appui'); if(fp){ fps[A.nom]={h:fp.h,len:fp.len,plan:pl&&pl.h,planLen:pl&&pl.len}; ok(A.travees.every((v,i)=>fp.spans[i]===v),L+A.nom+' : leff = portée saisie exactement'); }
