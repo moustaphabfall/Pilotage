@@ -18,18 +18,19 @@ const WIDTHS=[[360,800],[390,844],[600,900],[820,1000],[1024,800],[1180,820],[84
   await p.goto(URL_); await p.waitForTimeout(2200);
   await p.evaluate(()=>showPage('vueglobale')); await p.waitForTimeout(400);
   await p.evaluate(()=>{ window.__vgIaDelai=0; });
+  await p.evaluate(()=>{ const b=document.querySelector('#vgActRes [data-foldall="1"]'); if(b) b.click(); }); await p.waitForTimeout(150);
   return {p,errs};
  }
  const geo=p=>p.evaluate(()=>{
   const r=s=>{ const e=document.querySelector(s); return e?e.getBoundingClientRect():null; };
-  const pane=document.querySelector('#vgRoot .vgPane[aria-label="Sorties"]');
+  const pane=document.querySelector('#vgRoot .vgPane[aria-label="Actions"]');
   const cs=(s,k)=>getComputedStyle(document.querySelector(s))[k];
   const tr=c=>c==='rgba(0, 0, 0, 0)'||c==='transparent';
   const f=r('#vgFmt'), m=r('#vgMod'), e=r('#vgResBox'), v=r('#vgView');
   return {
    fmtOpts:[...document.querySelectorAll('#vgFmt option')].map(o=>o.value+(o.disabled?'!':'')).join(),
    modDroite:!!f&&!!m&&m.left>f.right-1&&Math.abs(m.top-f.top)<4,
-   unSeulSelect:document.querySelectorAll('#vgRoot .vgPane[aria-label="Sorties"] select').length===2,
+   unSeulSelect:!!document.querySelector('#vgFmt')&&!!document.querySelector('#vgMod'),
    ancien:!!pane.querySelector('#vgFmts,.vgFmts,.vgPaperGris')||[...pane.querySelectorAll('button')].some(b=>/^(MAQ|W|X|PDF)\b/.test(b.textContent.trim())),
    msgAuDessus:!!e&&!!v&&e.bottom<=v.top+1&&e.top>=m.bottom-1,
    filSansCadre:['borderTopWidth','borderBottomWidth','borderLeftWidth','borderRightWidth'].every(k=>parseFloat(cs('#vgView',k))===0)&&tr(cs('#vgView','backgroundColor'))&&parseFloat(cs('#vgView','paddingLeft'))===0,
@@ -54,7 +55,7 @@ const WIDTHS=[[360,800],[390,844],[600,900],[820,1000],[1024,800],[1180,820],[84
    ok(g.filSansCadre,tag+' : fil IA sans bordure, sans remplissage (style calculé)');
    ok(await p.evaluate(()=>document.querySelector('#vgExp').hidden),tag+' : pas d’export sans réponse');
    /* une réponse de l'IA */
-   await p.click('#vgActBtn'); await p.click('.vgPop button[data-i="1"]'); await p.fill('#vgDesc','Combien de tâches ?'); await p.keyboard.press('Enter');
+   await p.click('#vgActBtn'); await p.click('.vgPop button[data-i="1"]'); await p.click('#vgFam .vgEnt[data-e="pla"]'); await p.fill('#vgDesc','Combien de tâches ?'); await p.keyboard.press('Enter');
    await p.waitForSelector('#vgView .vgRp, #vgView .vgPaper',{timeout:8000}); await p.waitForTimeout(150);
    g=await geo(p);
    ok(g.filSansCadre,tag+' : réponse affichée, fil toujours sans cadre ni fond');

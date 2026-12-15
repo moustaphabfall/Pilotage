@@ -27,7 +27,7 @@ const WIDTHS=[[360,800],[390,844],[600,900],[820,1000],[1024,800],[1180,820],[84
 
  /* 1. dépôt de la maquette de test */
  const [fc]=await Promise.all([p.waitForEvent('filechooser',{timeout:5000}),p.click('#vgDep')]); await fc.setFiles({name:'analyse_structure.ifc',mimeType:'application/octet-stream',buffer:fs.readFileSync(path.join(JEU,'analyse_structure.ifc'))});
- await p.waitForSelector('#vgDlg .vgDlgC',{timeout:8000}); await dx('next'); await dx('ent','mai'); await dx('typ','Maquette IFC'); await dx('lot',''); await dx('ok'); await fin();
+ await p.waitForSelector('#vgDlg .vgDlgC',{timeout:8000}); await dx('next'); await p.click('#vgDlg [data-dx="prj"]'); await dx('ent','mai'); await dx('typ','Maquette IFC'); await dx('lot',''); await dx('ok'); await fin();
  const nbTasks=await p.evaluate(()=>state.tasks.filter(t=>t.ifcGuid).length); ok(nbTasks>=14,'éléments lus dans le projet : '+nbTasks); await dx('close');
  await p.waitForSelector('#vgMq canvas:not(#ifcC2)',{timeout:20000}); await p.waitForTimeout(800);
 

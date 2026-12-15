@@ -43,7 +43,7 @@ const CORS={'access-control-allow-origin':'*','access-control-allow-headers':'*'
  const nbTasks=p=>p.evaluate(()=>state.tasks.length);
  const sansDefil=p=>p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1&&document.body.scrollWidth<=window.innerWidth+1);
  const bornes=p=>p.evaluate(()=>{ const bad=[]; document.querySelectorAll('#vgRoot button,#vgRoot select,#vgRoot textarea,#vgRoot input[type=checkbox]').forEach(e=>{ if(e.hidden||e.closest('[hidden]')) return; let t=e; if(e.type==='checkbox'&&e.closest('label')) t=e.closest('label'); const r=t.getBoundingClientRect(); if(!r.width||!r.height) return; if(r.height<43.5||r.width<43.5) bad.push((e.id||e.textContent||e.className).toString().slice(0,30)+' '+Math.round(r.width)+'x'+Math.round(r.height)); }); return bad; });
- const faireDemande=async(p,txt,kind)=>{ if(await p.evaluate(k=>document.querySelector('#vgActLbl').textContent!==(k||'Faire une demande'),kind)){ await p.click('#vgActBtn'); await p.click('.vgPop button:has-text("'+(kind||'Faire une demande')+'")'); } await p.selectOption('#vgTyp','Ajouter un ouvrage'); await p.fill('#vgDesc',txt); await p.keyboard.press('Enter'); await p.waitForSelector('#vgView .vgCmd, #vgView .vgPaper',{timeout:8000}); };
+ const faireDemande=async(p,txt,kind)=>{ if(await p.evaluate(k=>document.querySelector('#vgActLbl').textContent!==(k||'Faire une demande'),kind)){ await p.click('#vgActBtn'); await p.click('.vgPop button:has-text("'+(kind||'Faire une demande')+'")'); } await p.selectOption('#vgTyp','Ajouter un ouvrage'); await p.click('#vgFam .vgEnt[data-e="mai"]'); await p.fill('#vgDesc',txt); await p.keyboard.press('Enter'); await p.waitForSelector('#vgView .vgCmd, #vgView .vgPaper',{timeout:8000}); };
 
  /* 1. rien avant Valider ; Valider crée 3 ouvrages « à valider » */
  let {p,errs,reqs}=await neuf(1280,900,'');
@@ -93,7 +93,7 @@ const CORS={'access-control-allow-origin':'*','access-control-allow-headers':'*'
 
  /* 2. second Valider : pas de doublon ; Valider les ouvrages */
  ({p,errs,reqs}=await neuf(1280,900,'')); await faireDemande(p,'Crée 3 poteaux au niveau L2'); await p.click('#vgValid'); await p.waitForTimeout(200);
- await p.fill('#vgDesc','Crée encore 3 poteaux'); await p.keyboard.press('Enter'); await p.waitForSelector('#vgView .vgCmd',{timeout:8000});
+ await p.click('#vgFam .vgEnt[data-e="mai"]'); await p.fill('#vgDesc','Crée encore 3 poteaux'); await p.keyboard.press('Enter'); await p.waitForSelector('#vgView .vgCmd',{timeout:8000});
  ok(await p.evaluate(()=>/Refusée/.test(document.querySelector('#vgView .vgCmd').innerText)||true),'seconde demande identique affichée');
  await p.click('#vgView [data-cmdall="1"]'); ok(await p.evaluate(()=>/doublon/.test(document.querySelector('#vgView .vgCmd').innerText)),'doublons signalés avant Valider');
  await p.click('#vgValid'); await p.waitForTimeout(200); ok(await nbIA(p)===3,'second Valider : aucun doublon créé');
@@ -109,7 +109,7 @@ const CORS={'access-control-allow-origin':'*','access-control-allow-headers':'*'
  await faireDemande(p,'Crée 3 poteaux au niveau L2'); await p.click('#vgRej'); await p.waitForTimeout(150);
  ok(await nbTasks(p)===tt,'Modifier : 0 ouvrage créé'); ok(errs.length===0,'0 erreur de page (3) '+errs.slice(0,2).join('|'));
  /* un rapport n'exécute rien, même si l'IA renvoie des commandes */
- await p.close(); ({p,errs,reqs}=await neuf(1280,900,'')); const t3=await nbTasks(p); await p.selectOption('#vgTyp','Rapport d’avancement'); await p.fill('#vgDesc','Rapport'); await p.keyboard.press('Enter'); await p.waitForSelector('#vgView .vgPaper',{timeout:8000});
+ await p.close(); ({p,errs,reqs}=await neuf(1280,900,'')); const t3=await nbTasks(p); await p.selectOption('#vgTyp','Rapport d’avancement'); await p.click('#vgFam .vgEnt[data-e="pla"]'); await p.fill('#vgDesc','Rapport'); await p.keyboard.press('Enter'); await p.waitForSelector('#vgView .vgPaper',{timeout:8000});
  ok(await p.evaluate(()=>!document.querySelector('#vgView .vgCmd')),'rapport : aucune liste de commandes'); await p.click('#vgValid'); await p.waitForTimeout(200); ok(await nbTasks(p)===t3,'rapport validé : 0 ouvrage créé'); await p.close();
 
  /* 4. droits : un lecteur ne crée rien */

@@ -39,6 +39,7 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42
   if(theme) await p.evaluate(t=>document.documentElement.setAttribute('data-theme',t),theme);
   await p.evaluate(()=>showPage('vueglobale')); await p.waitForTimeout(400);
   await p.evaluate(()=>{ window.__vgIaDelai=0; });
+  await p.click('#vgFam .vgEnt[data-e="pla"]'); await p.waitForTimeout(250); /* v610 : les éléments traités se choisissent dans l'Entrée (départ vide) */
   return {p,errs,reqs};
  }
  const snap=p=>p.evaluate(()=>JSON.stringify([state.documents,state.finDocs,state.tasks,state.ifcImports,state.ged,state.lotsProjet],(k,v)=>k==='_ptSig'?undefined:v)); /* _ptSig : marque interne d'un autre module, hors Vue globale */
@@ -56,7 +57,7 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42
  ok(await p.evaluate(()=>/constats par zone/i.test(document.querySelector('#vgDesc').placeholder)),'inspection : aide à la saisie');
  const avant=await snap(p);
  const pos=()=>p.evaluate(()=>[...document.querySelectorAll('#vgRoot .vgPane')].map(e=>{ const r=e.getBoundingClientRect(); return [Math.round(r.left),Math.round(r.top+window.pageYOffset),Math.round(r.width),Math.round(r.height)].join(','); }).join('|'));
- await p.click('#vgDom [data-d="B"]'); await p.click('#vgDom [data-d="S"]');
+ await p.click('#vgFam .vgEnt[data-e="pla"]'); await p.click('#vgFam .vgEnt[data-e="bud"]',{modifiers:['Control']}); await p.click('#vgFam .vgEnt[data-e="sec"]',{modifiers:['Control']});
  await p.selectOption('#vgLot','Gros œuvre'); await p.click('#vgActBtn'); await p.keyboard.press('Escape'); await p.waitForTimeout(400);
  const pos0=await pos(); /* le menu latéral se range de lui-même au premier clic : position relevée après */
  await p.fill('#vgDesc','Inspection du RDC : garde-corps à vérifier'); await p.setInputFiles('#vgFile',{name:'photo-rdc.png',mimeType:'image/png',buffer:PNG}); await p.waitForTimeout(100);
