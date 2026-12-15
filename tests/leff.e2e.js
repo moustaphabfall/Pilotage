@@ -70,7 +70,8 @@ const ANCIENNES=[
    const fp=await p.evaluate(()=>{ const dp=state.tasks[0].dimPC, r=dp.resultats; if(!r) return null;
     const rnd=(k,v)=>typeof v==='number'?(isFinite(v)?+v.toPrecision(9):String(v)):v; const j=JSON.stringify({spans:r.spans,M:r.M,V:r.V,Defl:r.Defl,R:r.R,ferr:r.ferraillage,warn:r.warnings},rnd);
     let h=2166136261; for(let i=0;i<j.length;i++){ h^=j.charCodeAt(i); h=Math.imul(h,16777619)>>>0; } return {h:h.toString(16),len:j.length,spans:r.spans,aucuneA:!dp.appuis.some(a=>a.a_cm!=null)}; });
-   ok(fp&&fp.aucuneA,L+A.nom+' : calculé, sans longueur d\'appui'); if(fp){ fps[A.nom]={h:fp.h,len:fp.len}; ok(A.travees.every((v,i)=>fp.spans[i]===v),L+A.nom+' : leff = portée saisie exactement'); }
+   const pl=await p.evaluate(()=>{ try{ const d=window.pjDocsList().find(x=>x.ouvrageTaskId==='B1'&&x.docType==='Plan de ferraillage'); const j=d?String(d.contenuHtml||''):''; let h=2166136261; for(let i=0;i<j.length;i++){ h^=j.charCodeAt(i); h=Math.imul(h,16777619)>>>0; } return {h:h.toString(16),len:j.length}; }catch(e){ return null; } });
+   ok(fp&&fp.aucuneA,L+A.nom+' : calculé, sans longueur d\'appui'); if(fp){ fps[A.nom]={h:fp.h,len:fp.len,plan:pl&&pl.h,planLen:pl&&pl.len}; ok(A.travees.every((v,i)=>fp.spans[i]===v),L+A.nom+' : leff = portée saisie exactement'); }
   }
 
   if(process.env.FP_OUT){ await ctx.close(); break; }
@@ -181,6 +182,23 @@ const ANCIENNES=[
   const note=await p.evaluate(()=>{ try{ const L=window.pjDocsList(); const d=L.find(x=>x.ouvrageTaskId==='B1'&&x.docType==='Note de calcul'); return d?d.contenuHtml:''; }catch(e){ return 'ERR '+e.message; } });
   ok(note&&!/^ERR/.test(note),L+'note de calcul créée après le calcul'+(note&&/^ERR/.test(note)?' ('+note+')':''));
   if(note&&!/^ERR/.test(note)){ ok(/leff \(m\)/.test(note)&&/<td>3,00<\/td><td>50<\/td><td>50<\/td><td>3,50<\/td>/.test(note)&&!/Échelle des plans/.test(note.slice(note.indexOf('leff (m)'),note.indexOf('</table>',note.indexOf('leff (m)')))),L+'note : tableau ln, a1, a2, leff (3,50)'); ok(/valider par l.ingénieur/.test(note)&&/point ouvert/.test(note)&&/Points à confirmer/.test(note),L+'note : points à confirmer'); ok(/Leff1 = 3,50 m/.test(note)&&!/>L1 = /.test(note),L+'note : schéma statique « Leff1 = 3,50 m »'); }
+  /* plan de ferraillage : la largeur d'appui du plan suit la longueur a saisie */
+  const planDoc=()=>p.evaluate(()=>{ try{ const d=window.pjDocsList().find(x=>x.ouvrageTaskId==='B1'&&x.docType==='Plan de ferraillage'); return d?String(d.contenuHtml||''):''; }catch(e){ return ''; } });
+  const planTxt=h=>(h.match(/a = [0-9][0-9,.]* cm/g)||[]);
+  const hypo=h=>{ const m=h.match(/Appuis (de longueur a saisie|supposés de largeur)[^<]{0,120}/); return m?m[0]:''; };
+  await prep({travees:[3],a:[50,50],h:40,charges:[G('global','G','repartie',10)]}); await calculer(); let plA=await planDoc();
+  ok(plA.length>0,L+'plan : créé après le calcul'); ok(planTxt(plA).length>0&&planTxt(plA).every(x=>x==='a = 50 cm'),L+'plan : étiquette « a = 50 cm » quand a = 50 ('+planTxt(plA).join('|')+')'); ok(/Appuis de longueur a saisie \(50 ; 50 cm\)/.test(plA.replace(/&nbsp;/g,' ')),L+'plan : hypothèse « appuis de longueur a saisie (50 ; 50 cm) » ('+hypo(plA)+')');
+  await prep({travees:[3],h:40,charges:[G('global','G','repartie',10)]}); await calculer(); let plO=await planDoc();
+  ok(planTxt(plO).length>0&&planTxt(plO).every(x=>x==='a = 30 cm'),L+'plan sans a saisie : 30 cm par défaut inchangé ('+planTxt(plO).join('|')+')');
+  await prep({travees:[3,4],a:[30,50,24],h:40,charges:[G('global','G','repartie',10)]}); await calculer(); let plM=await planDoc();
+  ok(['a = 30 cm','a = 50 cm','a = 24 cm'].every(x=>plM.indexOf(x)>=0)&&plM.indexOf('a = 30 cm')<plM.indexOf('a = 50 cm')&&plM.indexOf('a = 50 cm')<plM.indexOf('a = 24 cm'),L+'plan 2 travées : étiquettes 30 / 50 / 24 par appui, appui intermédiaire compris ('+planTxt(plM).join('|')+')');
+  /* limite h/2 : h = 40, a = 50 -> largeur 40 */
+  await prep({travees:[3],a:[50,50],h:40,lim:true,charges:[G('global','G','repartie',10)]}); await calculer(); let plL=await planDoc();
+  ok(planTxt(plL).length>0&&planTxt(plL).every(x=>x==='a = 40 cm'),L+'plan avec limite h/2 : a = 40 cm (min(a ; h)) ('+planTxt(plL).join('|')+')');
+  /* ancrage et effort tranchant cohérents : appui plus long => place d'ancrage plus grande, effort à la face plus petit */
+  const calcPlan=(a)=>p.evaluate(a=>{ const dp=JSON.parse(JSON.stringify(state.tasks[0].dimPC)); dp.appuis.forEach(x=>{ x.a_cm=a; }); dp.limiteH2=false; try{ const pl=window.ferraillagePoutrePlan(dp.resultats,dp); return {a:pl.appuisDessin.map(x=>x.w),hyp:(pl.hypotheses||[]).filter(x=>/Appuis/.test(x)).join(' ').slice(0,200),anc:JSON.stringify(pl.travees).length}; }catch(e){ return {err:e.message}; } },a);
+  const c20=await calcPlan(20), c50=await calcPlan(50);
+  ok(c20&&c50&&!c20.err&&!c50.err&&c20.a.every(x=>x===20)&&c50.a.every(x=>x===50)&&c20.anc!==c50.anc,L+'plan (moteur) : appuis 20 puis 50 cm, ancrages/effort à la face différents et cohérents ('+JSON.stringify(c20)+' / '+JSON.stringify(c50)+')');
   if(process.env.SHOTS){ await prep({travees:[3,4,3.5],a:[30,50,24,40],h:40,charges:[G('global','G','repartie',10)]});
    await p.evaluate(()=>{ document.querySelector('#modalBody [data-pc-act="lfAll"][data-pc-open="1"]').click(); }); await p.waitForTimeout(300);
    await p.evaluate(()=>{ const d=document.querySelector('#modalBody .pcBeamDraw'); d.scrollIntoView({block:'start'}); }); await p.waitForTimeout(300);
@@ -192,7 +210,7 @@ const ANCIENNES=[
  }
  /* ---------- empreintes ---------- */
  if(process.env.FP_OUT){ fs.writeFileSync(process.env.FP_OUT,JSON.stringify(fps,null,1)); console.log('empreintes écrites : '+process.env.FP_OUT); }
- else { const ref=JSON.parse(fs.readFileSync(FPFILE,'utf8')); for(const k of Object.keys(ref)) ok(fps[k]&&fps[k].h===ref[k].h&&fps[k].len===ref[k].len,'anciennes données « '+k+' » : empreinte identique à la version précédente ('+(fps[k]&&fps[k].h)+' / '+ref[k].h+')'); }
+ else { const ref=JSON.parse(fs.readFileSync(FPFILE,'utf8')); for(const k of Object.keys(ref)) ok(fps[k]&&fps[k].h===ref[k].h&&fps[k].len===ref[k].len&&(ref[k].plan==null||(fps[k].plan===ref[k].plan&&fps[k].planLen===ref[k].planLen)),'anciennes données « '+k+' » : empreinte identique à la version précédente ('+(fps[k]&&fps[k].h)+' / '+ref[k].h+')'); }
  } finally { await b.close(); srv.kill(); }
  console.log((bad?'ECHEC ':'OK ')+n+' vérifications, '+bad+' échec(s)'); process.exit(bad?1:0);
 })();
