@@ -17,7 +17,7 @@ async function jusque(f,ms){ const t0=Date.now(); while(Date.now()-t0<ms){ try{ 
  ok(r.nom==='BA test.pro','nom du fichier = nom du workspace + .pro ('+r.nom+')');
  ok(r.man.length===0,'structure complète '+r.man.join(', '));
  ok(r.index&&r.index.format==='been11-pro'&&r.index.workspace.id==='P1'&&Array.isArray(r.index.elements)&&r.index.elements.length===0,'index.json : format, workspace, liste vide');
- ok(['administratif/','organigramme/','securite/','planning/','techniques/','budget/','images/','videos/','videos/transcriptions/','schemas/','modeles/'].every(d=>r.noms.includes(d)),'un dossier par rubrique (dont Administratif) + images, vidéos avec transcriptions, schémas, modèles');
+ ok(['administratif/','organigramme/','securite/','planning/','techniques/','budget/','images/','videos/','videos/transcriptions/','audios/','audios/transcriptions/','schemas/','modeles/'].every(d=>r.noms.includes(d)),'un dossier par rubrique (dont Administratif) + images, vidéos et audios avec transcriptions, schémas, modèles');
  ok(r.index.cree_par&&r.index.cree_par.societe==='Société test','signé par l’auteur (nom, société) : '+JSON.stringify(r.index.cree_par));
  /* c'est un vrai zip : un outil extérieur l'ouvre */
  const f=path.join(os.tmpdir(),'test-pro.zip'); fs.writeFileSync(f,Buffer.from(r.b64,'base64'));
