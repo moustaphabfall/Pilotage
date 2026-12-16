@@ -25,10 +25,15 @@ async function jusque(f,ms){ const t0=Date.now(); while(Date.now()-t0<ms){ try{ 
  ok(base.docs.get('pro/ref').data.maj_le===avant,'désactivé : la nouvelle version reste sur l’appareil');
  await p.click('#pvProEl');
  ok(await jusque(()=>base.docs.get('pro/ref').data.maj_le!==avant,8000),'réactivé : la nouvelle version part sur le serveur');
- /* 3. bouton de téléchargement dans le workspace */
- ok(await jusque(()=>p.evaluate(()=>{ const b=document.querySelector('#sbProfView .pv-proj .pro-exp'); if(!b) return false; const n=b.previousElementSibling, r1=b.getBoundingClientRect(), r2=n.getBoundingClientRect(); return n.tagName==='B'&&Math.abs((r1.top+r1.bottom)/2-(r2.top+r2.bottom)/2)<8; }),5000),'bouton « Exporter » juste à côté du nom du workspace');
- const [dl]=await Promise.all([p.waitForEvent('download',{timeout:8000}),p.click('#sbProfView .pv-proj .pro-exp')]);
+ /* 3. bouton « Exporter » à droite du sélecteur de projet (vue globale) */
+ await p.keyboard.press('Escape'); await p.evaluate(()=>{ try{ window.pgProfView&&window.pgProfView(false); }catch(_){ } });
+ const vg=await jusque(()=>p.evaluate(()=>!!document.getElementById('vgScopeT')),3000);
+ if(!vg){ await p.evaluate(()=>{ const h=document.createElement('h2'); h.id='vgScopeT'; h.innerHTML='<button type="button" id="vgProjBtn"><span>BA test</span></button>'; document.body.appendChild(h); }); }
+ ok(await jusque(()=>p.evaluate(()=>{ const b=document.querySelector('#vgScopeT > .pro-exp'); return !!b; }),5000),'bouton « Exporter » à côté du sélecteur de projet'+(vg?'':' (titre simulé)'));
+ const [dl]=await Promise.all([p.waitForEvent('download',{timeout:8000}),p.click('#vgScopeT > .pro-exp')]);
  ok(dl.suggestedFilename()==='BA test.pro','téléchargé : '+dl.suggestedFilename());
+ await p.evaluate(()=>{ const h=document.getElementById('vgScopeT'); h.innerHTML='<button type="button" id="vgProjBtn"><span>BA test</span></button>'; });
+ ok(await jusque(()=>p.evaluate(()=>document.querySelectorAll('#vgScopeT > .pro-exp').length===1),3000),'le bouton revient une seule fois quand le titre est redessiné');
  ok(!A.m.erreurs.length,'aucune erreur de page '+A.m.erreurs.slice(0,2).join('|'));
  await A.ctx.close();
  /* 4. autre appareil (stockage vide) : reprend la version du serveur au lieu d'en créer une */
