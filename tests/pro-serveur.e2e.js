@@ -31,7 +31,7 @@ async function jusque(f,ms){ const t0=Date.now(); while(Date.now()-t0<ms){ try{ 
  if(!vg){ await p.evaluate(()=>{ const h=document.createElement('h2'); h.id='vgScopeT'; h.innerHTML='<button type="button" id="vgProjBtn"><span>BA test</span></button>'; document.body.appendChild(h); }); }
  ok(await jusque(()=>p.evaluate(()=>{ const b=document.querySelector('#vgScopeT > .pro-exp'); return !!b; }),5000),'bouton « Exporter » à côté du sélecteur de projet'+(vg?'':' (titre simulé)'));
  const [dl]=await Promise.all([p.waitForEvent('download',{timeout:8000}),p.click('#vgScopeT > .pro-exp')]);
- ok(dl.suggestedFilename()==='BA test.pro','téléchargé : '+dl.suggestedFilename());
+ ok(dl.suggestedFilename()==='BA test.zip','téléchargé : '+dl.suggestedFilename());
  await p.evaluate(()=>{ const h=document.getElementById('vgScopeT'); h.innerHTML='<button type="button" id="vgProjBtn"><span>BA test</span></button>'; });
  ok(await jusque(()=>p.evaluate(()=>document.querySelectorAll('#vgScopeT > .pro-exp').length===1),3000),'le bouton revient une seule fois quand le titre est redessiné');
  ok(!A.m.erreurs.length,'aucune erreur de page '+A.m.erreurs.slice(0,2).join('|'));
