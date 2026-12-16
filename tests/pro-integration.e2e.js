@@ -30,10 +30,19 @@ async function jusque(f,ms){ const t0=Date.now(); while(Date.now()-t0<ms){ try{ 
   out.xlsx=await BeenPro.integrer(xlsx,{ent:'bud',type:'Situation de travaux'});
   /* organigramme, vidéo, deuxième version du même planning */
   out.org=await BeenPro.integrer(new File(['Directeur de travaux : A. Diallo\nConducteur : M. Fall'],'Organigramme.txt',{type:'text/plain'}),{ent:'org'});
-  out.vid=await BeenPro.integrer(new File([new Uint8Array(100)],'Réunion chantier.mp4',{type:'video/mp4'}),{ent:'adm'});
+  out.vid=await BeenPro.integrer(new File([new Uint8Array(100)],'Réunion chantier.mp4',{type:'video/mp4'}),{ent:'adm',transcrire:false});
+  /* audio : vrai fichier WAV (1,5 s) ; transcripteur remplacé (le modèle n'est pas téléchargeable dans le test) */
+  const sr=8000, ns=12000, wav=new DataView(new ArrayBuffer(44+ns*2)); const W=(o,t)=>{ for(let i=0;i<t.length;i++) wav.setUint8(o+i,t.charCodeAt(i)); };
+  W(0,'RIFF'); wav.setUint32(4,36+ns*2,true); W(8,'WAVE'); W(12,'fmt '); wav.setUint32(16,16,true); wav.setUint16(20,1,true); wav.setUint16(22,1,true); wav.setUint32(24,sr,true); wav.setUint32(28,sr*2,true); wav.setUint16(32,2,true); wav.setUint16(34,16,true); W(36,'data'); wav.setUint32(40,ns*2,true);
+  for(let i=0;i<ns;i++) wav.setInt16(44+i*2,Math.round(8000*Math.sin(i/8000*2*Math.PI*440)),true);
+  let recu=null; BeenPro.transcripteur=async(audio)=>{ recu=audio.length; return {texte:'Bonjour, réunion de chantier.',segments:[{de:0,a:1.2,texte:' Bonjour, réunion de chantier.'}]}; };
+  out.aud=await BeenPro.integrer(new File([wav.buffer],'Compte rendu oral.wav',{type:'audio/wav'}),{ent:'adm'});
+  out.audTr=await out.aud.transcription; out.recu=recu;
+  /* maquette IFC : résumé rangé dans 05-techniques/maquette */
+  out.ifc=await BeenPro.integrer(new File(['ISO-10303-21;'],'Maquette R+5.ifc'),{ent:'mai',maquette:{schema:'IFC4',batiments:[{nom:'Bâtiment A'}],niveaux:[{id:1,nom:'R+0',cote:0},{id:2,nom:'R+1',cote:3.2}],espaces:[{nom:'101',nomLong:'Bureau',niveauId:2}],elements:[{cat:'Murs'},{cat:'Murs'},{cat:'Portes'}]}});
   out.v2=await BeenPro.integrer(pdf,{ent:'pla',titre:'Planning général'});
   const rec=await BeenPro.obtenir('P1'), l=await BeenPro.lire(rec.blob), T=k=>new TextDecoder().decode(l.fichiers[k]||new Uint8Array());
-  out.noms=Object.keys(l.fichiers); out.index=l.index; out.mdPdf=T(out.pdf.fichier); out.mdDocx=T(out.docx.fichier); out.mdX=T(out.xlsx.fichier); out.mdOrg=T(out.org.fichier); out.mdVid=T(out.vid.fichier);
+  out.noms=Object.keys(l.fichiers); out.index=l.index; out.mdPdf=T(out.pdf.fichier); out.mdDocx=T(out.docx.fichier); out.mdX=T(out.xlsx.fichier); out.mdOrg=T(out.org.fichier); out.mdVid=T(out.vid.fichier); out.mdAud=T(out.aud.fichier); out.trAud=T('08-audios/transcriptions/'+out.aud.ref+'.md'); out.mdIfc=T(out.ifc.fichier);
   out.ordre0=out.noms[0]; return out; });
  ok(r.pdf.ok&&r.pdf.fichier==='02-planning/planning-general-v1.md','PDF rangé dans 02-planning ('+r.pdf.fichier+')');
  ok(/Planning général du chantier/.test(r.mdPdf)&&/terrassement du 05\/01 au 20\/01/.test(r.mdPdf),'texte complet du PDF');
@@ -48,6 +57,11 @@ async function jusque(f,ms){ const t0=Date.now(); while(Date.now()-t0<ms){ try{ 
  ok(r.vid.fichier==='09-videos/reunion-chantier-v1.md'&&/Transcription : à faire/.test(r.mdVid),'vidéo référencée, transcription à faire');
  ok(r.v2.ref==='planning-general-v2'&&r.v2.images[0]==='img-003','même document redéposé : version 2, nouvelles références');
  ok(r.ordre0==='00-index.json','index toujours au-dessus');
+ok(r.audTr&&r.audTr.ok&&r.recu===24000,'audio : son ramené à 16 kHz mono puis transcrit ('+r.recu+' échantillons)');
+ ok(/\[0:00\] Bonjour, réunion de chantier\./.test(r.trAud)&&/Durée : 0:02/.test(r.trAud)&&/À relire/.test(r.trAud),'transcription rangée dans 08-audios/transcriptions, avec minutage');
+ ok(/Transcription : faite/.test(r.mdAud),'fiche de l’audio : transcription faite');
+ const ea=r.index.elements.find(e=>e.ref===r.aud.ref); ok(ea&&ea.transcription&&ea.transcription.statut==='fait','index : transcription faite');
+ ok(r.ifc.fichier==='05-techniques/maquette/maquette-r-5-v1.md'&&/Schéma IFC : IFC4/.test(r.mdIfc)&&/\| Murs \| 2 \|/.test(r.mdIfc)&&/\| 101 \| Bureau \| R\+1 \|/.test(r.mdIfc),'maquette IFC : résumé (niveaux, éléments, pièces) dans 05-techniques/maquette');
  const doc=r.index.elements.find(e=>e.ref==='planning-general-v1'); ok(doc&&doc.lot==='GO'&&doc.source.nom==='Planning général.pdf'&&doc.pages===2&&doc.par.societe==='Société test','index : lot, fichier d’origine, pages, auteur');
  ok(await jusque(()=>{ const ref=base.docs.get('pro/ref'); return ref&&ref.data.maj_le===r.index.maj_le; },10000),'le .pro mis à jour part sur le serveur');
  ok(!A.m.erreurs.length,'aucune erreur de page '+A.m.erreurs.slice(0,2).join('|'));
