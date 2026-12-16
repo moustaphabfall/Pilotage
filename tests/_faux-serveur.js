@@ -39,7 +39,7 @@ function creerBase(opt){
 /* script injecté dans la page : faux supabase-js */
 const FAUX_CLIENT=`
 window.supabase={createClient:function(){
- const U=window.__user; const sess={access_token:'jeton-'+U.id,user:{id:U.id,email:U.id+'@test.local'}};
+ const U=window.__user; const md=U.profilVide?{}:{prenom:String(U.nom||'').split(' ')[0],nom_famille:'Test',societe:'Société test'}; const sess={access_token:'jeton-'+U.id,user:{id:U.id,email:U.id+'@test.local',user_metadata:md}};
  function req(q){ return window.__srv(JSON.stringify(q)).then(r=>JSON.parse(r)); }
  function builder(table){ const q={table,op:'select',eq:{}}; const b={
   select(){ if(q.op==='upsert'||q.op==='insert'||q.op==='update'){ return b; } q.op='select'; return b; },
@@ -48,7 +48,7 @@ window.supabase={createClient:function(){
   upsert(p){ q.op='upsert'; q.payload=p; return b; }, insert(p){ q.op='insert'; q.payload=p; return b; }, update(p){ q.op='update'; q.payload=p; return b; }, delete(){ q.op='delete'; return b; },
   then(ok,ko){ return req(q).then(ok,ko); } }; return b; }
  return {
-  auth:{ getSession:async()=>({data:{session:sess}}), getUser:async()=>({data:{user:sess.user}}), refreshSession:async()=>({data:{session:sess}}), onAuthStateChange(){ return {data:{subscription:{unsubscribe(){}}}}; }, signOut:async()=>({}), signInWithPassword:async()=>({data:{session:sess}}) },
+  auth:{ getSession:async()=>({data:{session:sess}}), getUser:async()=>({data:{user:sess.user}}), updateUser:async o=>{ if(o&&o.data) Object.assign(sess.user.user_metadata,o.data); (window.__majProfil=window.__majProfil||[]).push(o); return {data:{user:sess.user},error:null}; }, refreshSession:async()=>({data:{session:sess}}), onAuthStateChange(){ return {data:{subscription:{unsubscribe(){}}}}; }, signOut:async()=>({}), signInWithPassword:async()=>({data:{session:sess}}) },
   from:builder,
   rpc:(n,a)=>req({rpc:n,args:a}),
   channel(){ const ch={ on(t,f,cb){ (window.__rt=window.__rt||[]).push(()=>cb({})); return ch; }, subscribe(){ return ch; }, unsubscribe(){} }; return ch; },

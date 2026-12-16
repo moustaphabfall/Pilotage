@@ -182,12 +182,13 @@
       const draw = err=>{
         const d = screen('<form><div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.7">Been11</div><h2>🔐 Créez votre compte</h2><p>'+who+'</p>'+(mail?'<small>Identifiant : '+H(mail)+'</small><br>':'')
           +'<input name="prenom" type="text" placeholder="Prénom" required autocomplete="given-name" maxlength="60" value="'+H(nomActuel.split(/\s+/)[0]||'')+'"><input name="nom" type="text" placeholder="Nom" required autocomplete="family-name" maxlength="60" value="'+H(nomActuel.split(/\s+/).slice(1).join(' '))+'">'
+          +'<input name="societe" type="text" placeholder="Nom de ma société" required autocomplete="organization" maxlength="80" value="'+H(md.societe||'')+'">'
           +'<small>Votre adresse e-mail est vérifiée. Choisissez maintenant votre mot de passe (8 caractères minimum) : personne d’autre ne le verra, pas même l’administrateur.</small>'
           +'<input name="p1" type="password" placeholder="Nouveau mot de passe" minlength="8" required autocomplete="new-password"><input name="p2" type="password" placeholder="Confirmer le mot de passe" minlength="8" required autocomplete="new-password"><div class="e">'+(err||'')+'</div><button type="submit">Enregistrer et entrer</button></form>');
         d.querySelector('form').onsubmit = async ev=>{ ev.preventDefault(); const f = new FormData(ev.target), a = f.get('p1'), b = f.get('p2');
           if(a!==b){ draw('Les deux mots de passe ne sont pas identiques.'); return; }
           const fullName = (String(f.get('prenom')||'').trim()+' '+String(f.get('nom')||'').trim()).trim();
-          const {error} = await sb.auth.updateUser({password:a, data:{nom:fullName}}); if(error){ draw(error.message); return; }
+          const {error} = await sb.auth.updateUser({password:a, data:{nom:fullName, prenom:String(f.get('prenom')||'').trim(), nom_famille:String(f.get('nom')||'').trim(), societe:String(f.get('societe')||'').trim()}}); if(error){ draw(error.message); return; }
           try{ await sb.rpc('pg_set_my_name', {p_nom: fullName}); }catch(e){}   /* au mieux : si la base n'a pas encore la fonction, le compte reste utilisable, seul le nom restera celui saisi par l'administrateur */
           try{ history.replaceState(null,'',location.pathname); }catch(e){}
           await sb.auth.signOut();   /* la personne se connecte ensuite elle-même avec son nouveau mot de passe */
@@ -210,7 +211,7 @@
       }
       window.PILOTAGE_ESSAI = (st && st.essai) ? st : null;
       const {data, error} = await sb.from('profiles').select('nom,role,approuve').eq('id', user.id).maybeSingle();
-      if(!error && data && data.approuve){ me = {id:user.id, nom:data.nom||user.email, role:data.role}; return; }
+      if(!error && data && data.approuve){ me = {id:user.id, nom:data.nom||user.email, role:data.role}; await profilComplet(user); return; }
       await new Promise(res=>{
         const d = screen(`<div class="box"><h2>⏳ Accès en attente</h2><p>Votre compte (${user.email}) doit être validé par un administrateur du chantier.</p><button id="pgRe">Vérifier</button><button class="l" id="pgOut">Se déconnecter</button></div>`);
         d.querySelector('#pgRe').onclick = ()=>res(); d.querySelector('#pgOut').onclick = async ()=>{ await sb.auth.signOut(); location.reload(); };
@@ -219,6 +220,64 @@
     }
   }
 
+  /* Profil de l'utilisateur (étape 0 du .pro) : prénom, nom, e-mail et nom de sa société.
+     Obligatoire à la première connexion : tant qu'il n'est pas complet, on ne peut rien faire d'autre (seulement se déconnecter).
+     Rangé dans les métadonnées du compte (aucune table à créer) ; le nom complet reste aussi dans « profiles » via pg_set_my_name. */
+  function profilVals(u){
+    const md = (u && u.user_metadata) || {}, base = String(me && me.nom && !/@/.test(me.nom) ? me.nom : (md.nom||'')).trim().split(/\s+/).filter(Boolean);
+    return {prenom:String(md.prenom||base[0]||'').trim(), nomF:String(md.nom_famille||base.slice(1).join(' ')||'').trim(), soc:String(md.societe||'').trim(), email:(u&&u.email)||''};
+  }
+  function profilApply(v){
+    me.prenom = v.prenom; me.nomFamille = v.nomF; me.societe = v.soc; me.email = v.email;
+    if(v.prenom || v.nomF) me.nom = (v.prenom+' '+v.nomF).trim();
+    window.PILOTAGE_USER = Object.assign(window.PILOTAGE_USER||{}, {id:me.id, nom:me.nom, prenom:me.prenom, nomFamille:me.nomFamille, societe:me.societe, email:me.email});
+  }
+  function profilOk(v){ return !!(v.prenom && v.nomF && v.soc); }
+  function profilForm(u, v, oblig){
+    const H = t=>String(t||'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+    return new Promise(res=>{
+      const draw = err=>{
+        const d = screen('<form novalidate><div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.7">Been11</div><h2>👤 Mon profil</h2>'
+          +(oblig?'<p>Avant de commencer, complétez votre profil. Vos saisies seront signées avec ces informations.</p>':'')
+          +'<input name="prenom" type="text" placeholder="Prénom" aria-label="Prénom" required autocomplete="given-name" maxlength="60" value="'+H(v.prenom)+'">'
+          +'<input name="nom" type="text" placeholder="Nom" aria-label="Nom" required autocomplete="family-name" maxlength="60" value="'+H(v.nomF)+'">'
+          +'<input name="email" type="email" aria-label="Adresse e-mail" value="'+H(v.email)+'" readonly title="L’adresse e-mail est celle du compte" style="opacity:.7">'
+          +'<input name="societe" type="text" placeholder="Nom de ma société" aria-label="Nom de ma société" required autocomplete="organization" maxlength="80" value="'+H(v.soc)+'">'
+          +'<div class="e" role="alert">'+(err||'')+'</div><button type="submit">'+(oblig?'Enregistrer et entrer':'Enregistrer')+'</button>'
+          +(oblig?'<button type="button" class="l" id="pfOut">Se déconnecter</button>':'<button type="button" class="l" id="pfCancel">Annuler</button>')+'</form>');
+        const out = d.querySelector('#pfOut'); if(out) out.onclick = async ()=>{ try{ await sb.auth.signOut(); }catch(e){} location.reload(); };
+        const cn = d.querySelector('#pfCancel'); if(cn) cn.onclick = ()=>{ close(); res(false); };
+        if(!oblig) d.addEventListener('pointerdown', e=>{ if(e.target===d){ close(); res(false); } });
+        d.querySelector('form').onsubmit = async ev=>{ ev.preventDefault(); const f = new FormData(ev.target);
+          const n = {prenom:String(f.get('prenom')||'').trim(), nomF:String(f.get('nom')||'').trim(), soc:String(f.get('societe')||'').trim(), email:v.email};
+          if(!n.prenom){ draw('Indiquez votre prénom.'); return; } if(!n.nomF){ draw('Indiquez votre nom.'); return; } if(!n.soc){ draw('Indiquez le nom de votre société.'); return; }
+          const bt = ev.target.querySelector('button[type=submit]'); bt.disabled = true; bt.textContent = 'Enregistrement…';
+          const full = (n.prenom+' '+n.nomF).trim();
+          const {error} = await sb.auth.updateUser({data:{nom:full, prenom:n.prenom, nom_famille:n.nomF, societe:n.soc}});
+          if(error){ v = n; draw(navigator.onLine===false?'Pas de connexion : réessayez avec du réseau.':error.message); return; }
+          try{ await sb.rpc('pg_set_my_name', {p_nom: full}); }catch(e){}
+          profilApply(n); try{ snapSave({email:n.email}); }catch(e){}
+          if(!oblig) close(); res(true); };
+        if(innerWidth>700){ const a = d.querySelector('input[name="'+(!v.prenom?'prenom':!v.nomF?'nom':'societe')+'"]'); if(a) setTimeout(()=>a.focus(), 60); }
+      };
+      draw('');
+    });
+  }
+  async function profilComplet(user){
+    let u = user; try{ const r = await sb.auth.getUser(); if(r && r.data && r.data.user) u = r.data.user; }catch(e){}
+    const v = profilVals(u); profilApply(v);
+    if(!profilOk(v)) await profilForm(u, v, true);
+  }
+  /* depuis l'application (carte de profil) : modifier son profil */
+  window.PILOTAGE_PROFIL_EDIT = async ()=>{
+    if(window.PILOTAGE_OFFLINE || navigator.onLine===false){ alert('Le profil se modifie avec du réseau.'); return false; }
+    let u = null; try{ const r = await sb.auth.getUser(); u = r && r.data && r.data.user; }catch(e){}
+    if(!u) return false;
+    const v = profilVals(u); if(me && me.prenom!==undefined){ v.prenom = v.prenom||me.prenom; v.nomF = v.nomF||me.nomFamille; v.soc = v.soc||me.societe; }
+    const ok = await profilForm(u, v, false);
+    if(ok){ try{ if(typeof userChipRender==='function') userChipRender(); }catch(e){} try{ window.pgSidebarRefresh && window.pgSidebarRefresh(); }catch(e){} }
+    return ok;
+  };
   /* Projet : chaque utilisateur appartient à un ou plusieurs projets (rôle, fonctionnalités et validité propres à chacun). */
   async function chooseProjet(pre){
     const today = new Date().toISOString().slice(0,10), glob = me.role==='admin';
@@ -401,7 +460,7 @@
   function startOffline(sn){
     me = sn.me; PJ = sn.PJ; window.PILOTAGE_PROJET = PJ; window.PILOTAGE_OFFLINE = true;
     try{ window.PILOTAGE_USER_EMAIL = sn.email; }catch(e){}
-    window.PILOTAGE_USER = {id:me.id, nom:me.nom};
+    window.PILOTAGE_USER = {id:me.id, nom:me.nom, prenom:me.prenom||'', nomFamille:me.nomFamille||'', societe:me.societe||'', email:me.email||window.PILOTAGE_USER_EMAIL||''};
     close();
     try{ if(typeof userChipRender==='function') userChipRender(); }catch(e){}
     addMenu();
@@ -425,7 +484,7 @@
     try{ window.PILOTAGE_USER_EMAIL = session.user.email; }catch(e){}
     await openStore();
     close();
-    window.PILOTAGE_USER = {id:me.id, nom:me.nom};
+    window.PILOTAGE_USER = {id:me.id, nom:me.nom, prenom:me.prenom||'', nomFamille:me.nomFamille||'', societe:me.societe||'', email:me.email||window.PILOTAGE_USER_EMAIL||''};
     if(PJ.role==='lecteur') window.PILOTAGE_RO = true;
     if(store && PJ.role!=='lecteur' && store.probe){ store.probe().then(ok=>{ if(!ok){ window.PILOTAGE_RO = true; console.warn('Hébergement en lecture seule pour ce compte'); } }); }
     try{ if(typeof userChipRender==='function') userChipRender(); }catch(e){}
