@@ -61,6 +61,8 @@ Test-BE.workspace          (espace dédié à un type d'acteur : entreprise gén
       └─ missions/         des missions d'ingénierie : conception, suivi, formation
 ```
 
+**Choix à l'inscription** : l'utilisateur choisit son profil, entreprise générale, bureau d'études, ou les deux. S'il a les deux, il a les deux activités (.construction et .ingénierie).
+
 L'espace BE décrit dans ce fichier est le contenu du **.ingénierie**.
 
 ## 1 bis. L'arborescence de l'espace BE
@@ -354,6 +356,7 @@ Chaque pièce cite ses sources : les données d'entrée, la visite, les calculs,
 
 ## Journal
 
+- 17/12/2026 — activité choisie à l'inscription, dans le profil : EG, BE, ou les deux.
 - 17/12/2026 — .workspace (espace dédié à un type d'acteur) → .activité : .construction (vu EG, projets) ou .ingénierie (vu BE, missions) ; l'écran traduit les zip.
 - 17/12/2026 — formation : l'utilisateur donne des évaluations et des notes ; ses enregistrements audio et vidéo deviennent des supports.
 - 17/12/2026 — arborescence : .be (synthèse) → métiers → .réglementation par métier → types de réglementation → réglementations en Markdown ; missions avec input, données utilisateur, sortie.
