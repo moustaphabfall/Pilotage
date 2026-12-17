@@ -1952,7 +1952,10 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
  function verifierReduction(prev,next){
   var r=[]; if(!prev) return {danger:false,raisons:r};
   if((prev.size|0)>=MIN_TAILLE && (next.size|0)<SEUIL*(prev.size|0)) r.push('taille');
-  if(prev.cnt&&next.cnt) Object.keys(MINS).forEach(function(k){ var p=prev.cnt[k]||0, n=next.cnt[k]||0; if(p>=MINS[k] && n<SEUIL*p) r.push(k); });
+  if(prev.cnt&&next.cnt){ Object.keys(MINS).forEach(function(k){ var p=prev.cnt[k]||0, n=next.cnt[k]||0; if(p>=MINS[k] && n<SEUIL*p) r.push(k); });
+   /* contenu compté des deux côtés et rien ne baisse : une baisse de taille seule vient des fichiers sortis de l'état (images, pièces jointes rangées à part), ce n'est pas une perte */
+   var baisse=Object.keys(MINS).some(function(k){ return (next.cnt[k]||0)<(prev.cnt[k]||0); });
+   if(!baisse) r=r.filter(function(x){ return x!=='taille'; }); }
   return {danger:r.length>0,raisons:r};
  }
  /* qui garder dans l'historique : les 10 plus récentes + la plus récente de chaque jour sur 14 jours + les copies de protection récentes ; borne de taille totale */
@@ -2250,7 +2253,7 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
  G.protRestaurer=function(id,quand){
   miniConfirm('Restaurer la version du '+quand+' ? L’état actuel est archivé avant, vous pourrez y revenir.',async function(){
    try{ var P=await G.sbProt(), r=await P.restaurer(id);
-    try{ var st=mergeState(heavyParse(r.str)); state=st; localStorage.setItem('pilotage_state',lightJSON(st)); localStorage.setItem('pilotage_synced','1'); localStorage.removeItem('pilotage_dirty'); if(G.protBaseSet) G.protBaseSet(r.meta.ts); }catch(_){}
+    try{ var st=mergeState(heavyParse(r.str)); state=st; lsEtatSet(lightJSON(st)); localStorage.setItem('pilotage_synced','1'); localStorage.removeItem('pilotage_dirty'); if(G.protBaseSet) G.protBaseSet(r.meta.ts); }catch(_){}
     if(typeof sbHold!=='undefined') sbHold=false;
     closeModal(); miniAlert('Version restaurée. L’application se recharge.'); setTimeout(function(){ (G.protReload||function(){ location.reload(); })(); },900);
    }catch(e){ miniAlert('Restauration impossible : '+((e&&e.message)||e)); }
@@ -7891,7 +7894,7 @@ async function sbDb(){ if(window.PILOTAGE_SB) return await window.PILOTAGE_SB();
 function protPid(){ return (window.PILOTAGE_PROJET&&window.PILOTAGE_PROJET.id)||'local'; }
 function protBaseSet(ts){ try{ if(ts) localStorage.setItem('pilotage_base_'+protPid(),ts); }catch(e){} }
 window.protBaseSet=protBaseSet;
-function protOk(v){ const P=window._protInst; if(P) P.charge=(v!==false); }
+function protOk(v){ const P=window._protInst; if(P) P.charge=(v!==false); if(v!==false){ try{ const p=lsEtatPid(); if(p) localStorage.setItem('pilotage_state_pid',p); }catch(e){} } }   /* état en mémoire validé : la copie de l'appareil est désormais celle de ce workspace */
 /* Garde-fous de sauvegarde (moteur protEng) : aucune sauvegarde tant que le chargement n'est pas terminé et validé, refus d'écraser par un état beaucoup plus petit ou plus ancien, copie de l'état précédent avant écriture */
 async function sbProt(){
   if(window._protInst) return window._protInst;
@@ -7930,6 +7933,20 @@ async function sbPush(data){
   try{ localStorage.setItem('pilotage_known_'+protPid(),'1'); }catch(e){}
   try{ if(typeof window.chResumeEcrire==='function') await window.chResumeEcrire(db); }catch(e){ /* le résumé est un plus : il ne bloque jamais la sauvegarde */ }
 }
+/* Copie locale de l'état : elle porte le projet (workspace) auquel elle appartient. Un seul emplacement sur l'appareil pour tous les workspaces :
+   sans cette étiquette, un autre onglet (ou un autre workspace) pouvait y laisser SES données, qu'un rechargement envoyait ensuite en ligne dans le mauvais workspace.
+   Si l'écriture échoue (stockage plein), la copie est marquée périmée pour ce projet : elle ne sera jamais envoyée en ligne au démarrage. */
+function lsEtatPid(){ return (window.PILOTAGE_PROJET&&window.PILOTAGE_PROJET.id)||''; }
+function lsEtatSet(s){
+  const p=lsEtatPid();
+  try{ localStorage.setItem('pilotage_state',s); }catch(e){ try{ if(p) localStorage.setItem('pilotage_state_ko',p); }catch(_){} throw e; }
+  /* l'étiquette n'est posée (et la marque « périmée » levée) qu'une fois la version en ligne chargée et validée : avant, l'état en mémoire est
+     encore la copie de l'appareil, peut-être celle d'un autre workspace, et l'étiqueter la ferait passer pour celle de ce workspace */
+  try{ if(p&&window._protInst&&window._protInst.charge){ localStorage.setItem('pilotage_state_pid',p); localStorage.removeItem('pilotage_state_ko'); } }catch(_){}
+}
+window.lsEtatSet=lsEtatSet;
+/* Annuler / Rétablir repartent de zéro quand l'état affiché est remplacé par la version en ligne : reculer ne doit jamais ramener l'ancienne copie de l'appareil (autre workspace, copie périmée) */
+function undoReset(){ try{ _undoStack.length=0; _redoStack.length=0; _undoLast=lightJSON(state); _undoT=0; undoRefresh(); }catch(e){} }
 function sbDirty(v){ try{ if(v===undefined) return localStorage.getItem('pilotage_dirty')==='1'; if(v) localStorage.setItem('pilotage_dirty','1'); else localStorage.removeItem('pilotage_dirty'); }catch(e){ return false; } }
 
 function setSyncStatus(kind, text){
@@ -7988,8 +8005,8 @@ function _persistNow(){
       else if(_js!==_undoLast){ const now=Date.now(); if(now-_undoT>800){ _undoStack.push(_undoLast); if(_undoStack.length>15) _undoStack.shift(); } _redoStack.length=0; _undoT=now; _undoLast=_js; }
     }
     undoRefresh();
-    if(_bPending.size){ const _j=_js; blobFlush().then(ok=>{ try{ localStorage.setItem('pilotage_state', ok?_j:JSON.stringify(state)); }catch(e){ setSyncStatus('ko','Stockage local plein'); } }); }
-    else localStorage.setItem('pilotage_state', _js); }
+    if(_bPending.size){ const _j=_js; blobFlush().then(ok=>{ try{ lsEtatSet(ok?_j:JSON.stringify(state)); }catch(e){ setSyncStatus('ko','Stockage local plein'); } }); }
+    else lsEtatSet(_js); }
   catch(e){ console.error('Stockage local plein', e); setSyncStatus('ko','Stockage local plein (photos trop lourdes ?)'); }
   scheduleSupabaseSync();
 }
@@ -8001,7 +8018,7 @@ function _applySnap(snap,msg){
     try{ if(_cur&&state){ ['missions','corbeilleMissions'].forEach(function(k){ if(_cur[k]!==undefined) state[k]=_cur[k]; else delete state[k]; }); } }catch(_){}
     try{ snap=lightJSON(state); }catch(_){}
     _undoLast=snap; _undoT=0;
-    try{ localStorage.setItem('pilotage_state',snap); }catch(e){}
+    try{ lsEtatSet(snap); }catch(e){}
     scheduleSupabaseSync();
     renderAll();
     try{ const pp=document.getElementById('page-plans'); if(pp&&pp.classList.contains('active')) renderPlans(true); }catch(e){}
@@ -8118,7 +8135,8 @@ async function initSupabaseSyncImpl(opt){
     lectSet(null); clearTimeout(_initT); clearInterval(_initCpt); protFermerFenetre();
     /* Les données locales appartiennent-elles à un autre projet ? (changement de projet sur cet appareil) */
     const pidNow = (window.PILOTAGE_PROJET&&window.PILOTAGE_PROJET.id)||''; let pidOld=''; try{ pidOld=localStorage.getItem('pilotage_pid')||''; }catch(e){}
-    if(pidNow && pidOld && pidOld!==pidNow){
+    let lsOwner='', lsKo=''; try{ lsOwner=localStorage.getItem('pilotage_state_pid')||''; lsKo=localStorage.getItem('pilotage_state_ko')||''; }catch(e){}
+    if(pidNow && ((pidOld && pidOld!==pidNow) || (lsOwner && lsOwner!==pidNow))){
       try{ localStorage.setItem('pilotage_bak_local', JSON.stringify({ts:Date.now(),n:(state.tasks||[]).length,s:lightJSON(state)})); }catch(e){}
       try{ localStorage.removeItem('pilotage_synced'); localStorage.removeItem('pilotage_dirty'); }catch(e){}
       if(remote && remote.data){ state = mergeState(remote.data); }
@@ -8126,8 +8144,8 @@ async function initSupabaseSyncImpl(opt){
         state = mergeState(JSON.parse(JSON.stringify(SEED_STATE)));
         state.projet = Object.assign({id:pidNow}, {nom:(window.PILOTAGE_PROJET&&window.PILOTAGE_PROJET.nom)||pidNow});
       }
-      try{ localStorage.setItem('pilotage_state', lightJSON(state)); localStorage.setItem('pilotage_pid', pidNow); localStorage.setItem('pilotage_synced','1'); }catch(e){}
-      renderAll(); try{ renderTravaux(); }catch(e){}
+      try{ lsEtatSet(lightJSON(state)); localStorage.setItem('pilotage_pid', pidNow); localStorage.setItem('pilotage_synced','1'); }catch(e){}
+      undoReset(); renderAll(); try{ renderTravaux(); }catch(e){}
       protOk(true); protBaseSet(remote&&remote.updated_at);
       if(!(remote&&remote.data)) await pushToSupabase();
       setSyncStatus('ok','Synchronisé'+((remote&&remote.data)?' (données en ligne)':' (projet vide)')); try{ blobPullMissing(); }catch(e){}
@@ -8136,11 +8154,11 @@ async function initSupabaseSyncImpl(opt){
     try{ if(pidNow) localStorage.setItem('pilotage_pid', pidNow); }catch(e){}
     const nr = remote&&remote.data ? (remote.data.tasks||[]).length : 0, nl = (state.tasks||[]).length;
     const snap=(key,obj,n)=>{ try{ localStorage.setItem(key, JSON.stringify({ts:Date.now(),n,s:lightJSON(obj)})); return true; }catch(e){ return false; } };
-    const adopt=()=>{ sbHold=false;
-      if(!snap('pilotage_bak_local',state,nl)) exportData();
+    const adopt=(sansCopie)=>{ sbHold=false;
+      if(!sansCopie && !snap('pilotage_bak_local',state,nl)) exportData();
       state = mergeState(remote.data);
-      try{ userRebase(); }catch(e){}
-      try{ localStorage.setItem('pilotage_state', lightJSON(state)); localStorage.setItem('pilotage_synced','1'); }catch(e){}
+      try{ userRebase(); }catch(e){} undoReset();
+      try{ lsEtatSet(lightJSON(state)); localStorage.setItem('pilotage_synced','1'); }catch(e){}
       sbDirty(false); protBaseSet(remote.updated_at); protOk(true);
       renderAll();
       if(document.getElementById('page-travaux').classList.contains('active')) renderTravaux();
@@ -8154,6 +8172,8 @@ async function initSupabaseSyncImpl(opt){
     const autre = !!(remote&&remote.data&&baseTs&&remote.updated_at&&remote.updated_at!==baseTs);
     const diffCnt = !!(cR && Object.keys(cR).some(k=>cL[k]!==cR[k]));
     const conflit = !!(remote && remote.data && sbDirty() && (autre || (!baseTs && diffCnt)));
+    /* copie locale périmée (l'appareil n'a pas pu l'enregistrer, stockage plein) : elle ne contient pas les dernières saisies, elle n'est jamais envoyée ; la version en ligne est adoptée */
+    if(remote && remote.data && lsKo && lsKo===pidNow){ adopt(true); return; }
     if(conflit){
       adopt(); setTimeout(()=>{ try{ miniAlert('Des modifications de cet appareil n’avaient pas encore été enregistrées en ligne et un autre appareil a enregistré entre-temps. La version en ligne est affichée ; vos modifications sont gardées de côté (bouton 🛟).'); }catch(e){} },400);
       return;
@@ -8187,8 +8207,8 @@ function protGerer(e){
 async function protAdopterCloud(){
   const remote = await sbPull(); if(!(remote&&remote.data)) throw new Error('aucune donnée en ligne');
   try{ localStorage.setItem('pilotage_bak_local', JSON.stringify({ts:Date.now(),n:(state.tasks||[]).length,s:lightJSON(state)})); }catch(e){}
-  state = mergeState(remote.data); try{ userRebase(); }catch(e){}
-  try{ localStorage.setItem('pilotage_state', lightJSON(state)); localStorage.setItem('pilotage_synced','1'); }catch(e){}
+  state = mergeState(remote.data); try{ userRebase(); }catch(e){} undoReset();
+  try{ lsEtatSet(lightJSON(state)); localStorage.setItem('pilotage_synced','1'); }catch(e){}
   sbDirty(false); protBaseSet(remote.updated_at); protOk(true); sbHold=false;
   renderAll(); try{ renderTravaux(); }catch(e){}
   setSyncStatus('ok','Synchronisé (données en ligne)'); try{ blobPullMissing(); }catch(e){}
@@ -8228,7 +8248,7 @@ window.pilotageDistant=async function(ts){
     const now=Date.now(); _sd.t=_sd.t.filter(x=>now-x<SYNC_RAFALE_MS); _sd.t.push(now);
     if(_sd.t.length>SYNC_RAFALE_MAX){ sbSyncPause(); return false; }      /* disjoncteur */
     state=next; try{ userRebase(); }catch(e){}
-    try{ localStorage.setItem('pilotage_state', lightJSON(state)); localStorage.setItem('pilotage_synced','1'); }catch(e){}
+    try{ lsEtatSet(lightJSON(state)); localStorage.setItem('pilotage_synced','1'); }catch(e){}
     protBaseSet(remote.updated_at);
     renderAll();
     try{ if(document.getElementById('page-travaux').classList.contains('active')) renderTravaux(); }catch(e){}
@@ -24055,7 +24075,7 @@ body.lv-etudes .fp-btn[data-k=taches]{display:none !important}
       o2.querySelector('[data-n]').onclick=()=>o2.remove(); o2.addEventListener('pointerdown',e=>{ if(e.target===o2) o2.remove(); });
       o2.querySelector('[data-y]').onclick=async()=>{ if(inp.value.trim().toLowerCase()!==String(p.nom).trim().toLowerCase()){ o2.querySelector('#gpCm').textContent='Le nom ne correspond pas.'; return; }
         try{ await window.PILOTAGE_PROJ.supprimer(p.id); o2.remove(); list=list.filter(x=>x.id!==p.id);
-          if(p.id===cur.id){ try{ localStorage.removeItem('pg_projet'); localStorage.removeItem('pilotage_pid'); localStorage.removeItem('pilotage_state'); localStorage.removeItem('pilotage_synced'); localStorage.removeItem('pilotage_dirty'); }catch(e){} location.reload(); return; }
+          if(p.id===cur.id){ try{ localStorage.removeItem('pg_projet'); localStorage.removeItem('pilotage_pid'); localStorage.removeItem('pilotage_state'); localStorage.removeItem('pilotage_state_pid'); localStorage.removeItem('pilotage_state_ko'); localStorage.removeItem('pilotage_synced'); localStorage.removeItem('pilotage_dirty'); }catch(e){} location.reload(); return; }
           sel=cur.id; draw('Projet supprimé.',true);
         }catch(e){ o2.querySelector('#gpCm').textContent=e.message||String(e); } };
     }
@@ -28641,7 +28661,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
 
 /* ===== Mode test : étiquette TEST, bouton Évaluation, demandes d'accès et comptes d'essai (administrateur général) ===== */
 (function(){
-  const VER='v619';
+  const VER='v620';
   window.PILOTAGE_VER=VER;
   const E=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const P=()=>window.PILOTAGE_PROJET||{}, glob=()=>!!P().global, ACC=b=>window.PILOTAGE_ACC?window.PILOTAGE_ACC(b):Promise.reject(new Error('Hors connexion'));

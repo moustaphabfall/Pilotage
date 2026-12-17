@@ -8,7 +8,7 @@ async function jusque(f,ms){ const t0=Date.now(); while(Date.now()-t0<ms){ try{ 
  const {srv,url}=await S.serveur(); const b=await chromium.launch({args:['--no-sandbox']});
  const pdf=fs.readFileSync(path.join(__dirname,'fixtures','planning-essai.pdf')).toString('base64'), docx=fs.readFileSync(path.join(__dirname,'fixtures','ppsps-essai.docx')).toString('base64');
  const base=S.creerBase({etat:{tasks:[{id:'T-1',quoi:'Mur 1',niveau:'R+1',etat:'afaire',pct:0,ifcImport:'IMP1',ifc:{cat:'Murs'}},{id:'T-2',quoi:'Mur 2',niveau:'R+1',etat:'afaire',pct:0,ifcImport:'IMP1',ifc:{cat:'Murs'}},{id:'T-3',quoi:'Porte',niveau:'R+0',etat:'afaire',pct:0,ifcImport:'IMP1',ifc:{cat:'Portes'}}],missions:[],
-  ged:[{id:'G1',nom:'Planning contractuel',type:'Planning',corps:'GO',fichier:{data:'data:application/pdf;base64,'+pdf,name:'Planning contractuel.pdf',type:'application/pdf'}},{id:'G2',nom:'PPSPS',type:'PPSPS',corps:'',fichier:{data:'data:application/octet-stream;base64,'+docx,name:'PPSPS.docx'}},{id:'G-IFC-IMP1',nom:'Mosquée.ifc',type:'Maquette IFC',corps:'Maquette numérique',ifcImport:'IMP1'}],
+  ged:[{id:'G1',nom:'Planning contractuel',type:'Planning',corps:'GO',fichier:{data:'data:application/pdf;base64,'+pdf,name:'Planning contractuel.pdf',type:'application/pdf'}},{id:'G2',nom:'PPSPS',type:'PPSPS',corps:'',fichier:{data:'data:application/octet-stream;base64,'+docx,name:'PPSPS.docx'}},{id:'G3',nom:'Note sans pièce jointe',type:'Note',corps:'GO'},{id:'G-IFC-IMP1',nom:'Mosquée.ifc',type:'Maquette IFC',corps:'Maquette numérique',ifcImport:'IMP1'}],
   ifcImports:[{id:'IMP1',gedId:'G-IFC-IMP1',indice:'A',projetGuid:'PG',fichier:{nom:'Mosquée.ifc',schema:'IFC4'}}],niveaux:['R+0','R+1'],niveauCotes:{'R+0':{cote:0,ifcGuid:'n0'},'R+1':{cote:3.2,ifcGuid:'n1'}},
   zonesChantier:[{id:'Z1',nom:'101',niveau:'R+1',ifcImport:'IMP1',ifcGuid:'z1',ifc:{nomLong:'Bureau'}}],batiments:['A']}});
  const A=await S.ouvrirClient(b,base,url,'A'); const p=A.page;
@@ -16,11 +16,12 @@ async function jusque(f,ms){ const t0=Date.now(); while(Date.now()-t0<ms){ try{ 
  /* reprise automatique au chargement */
  ok(await jusque(()=>p.evaluate(async()=>{ const l=await BeenPro.lire((await BeenPro.obtenir('P1')).blob); return l.index.reprise&&(l.index.documents||[]).length>=3; }),60000),'reprise automatique faite à l’ouverture');
  const r=await p.evaluate(async()=>{ const l=await BeenPro.lire((await BeenPro.obtenir('P1')).blob), T=k=>new TextDecoder().decode(l.fichiers[k]||new Uint8Array()); const d=l.index.documents; const m=d.find(x=>x.ged==='G-IFC-IMP1');
-  return {docs:d.map(x=>[x.ged,x.json]),mq:m?T(m.md):'',pl:d.find(x=>x.ged==='G1'),again:await BeenPro.reintegrer({silencieux:true})}; });
+  return {docs:d.map(x=>[x.ged,x.json]),mq:m?T(m.md):'',pl:d.find(x=>x.ged==='G1'),toasts:[...document.querySelectorAll('.toast,[class*=toast]')].map(t=>t.textContent).join(' | '),again:await BeenPro.reintegrer({silencieux:true})}; });
+ ok(!r.docs.some(x=>x[0]==='G3'),'fiche sans fichier joint : ignorée, pas intégrée');
  ok(r.docs.some(x=>x[0]==='G1'&&x[1].startsWith('02-planning/'))&&r.docs.some(x=>x[0]==='G2'&&x[1].startsWith('04-securite/')),'documents existants rangés dans la bonne rubrique (planning, sécurité)');
  ok(r.pl&&r.pl.planning&&r.pl.planning.taches===36&&r.pl.planning.jalons===5,'planning existant relu par la nouvelle extraction (36 tâches, 5 jalons)');
  ok(/\| Murs \| 2 \|/.test(r.mq)&&/\| Portes \| 1 \|/.test(r.mq)&&/\| 101 \| Bureau \| R\+1 \|/.test(r.mq)&&/\| R\+1 \| 3\.2 \|/.test(r.mq),'maquette déjà déposée : niveaux, éléments et pièces relus depuis le projet');
- ok(r.again.total===0,'deuxième passage : rien n’est refait');
+ ok(r.again.total===1&&r.again.integres===0&&r.again.echecs.length===0&&r.again.sansFichier.length===1,'deuxième passage : rien n’est refait, la fiche sans fichier n’est pas comptée comme un échec '+JSON.stringify(r.again));
  ok(!A.m.erreurs.length,'aucune erreur de page '+A.m.erreurs.slice(0,2).join('|'));
  await A.ctx.close(); await b.close(); srv.close();
  console.log((n-bad)+'/'+n+' vérifications réussies'); process.exit(bad?1:0);
