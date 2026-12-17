@@ -71,8 +71,8 @@ BE.be   (un zip : il range et s'exporte)
 └─ missions/                         une liste de clients
    └─ <Client>.client
       ├─ TEST.projet                 un projet du client, une ou deux parties :
-      │  ├─ .conception              vue Conception : input/ · .design (travail de conception, les ouvrages) · output/ (livrables)
-      │  └─ .suivi                   vue Suivi : input/ · .visite (déjà développée) · output/ (rapports de suivi)
+      │  ├─ .conception              vue Conception : base-de-travail/ (dossier archi, notices) · .calcul (dimensionnement, calcul) · livrables/
+      │  └─ .suivi                   vue Suivi : base-de-travail/ (dossier de conception) · .visite (déjà développée) · rapports/
       └─ .formation                  module Formation (module existant)
          ├─ input/  evaluations-notes/  sortie/
 Chaque dossier a son 00-dossier.md.
@@ -320,7 +320,7 @@ Chaque pièce cite ses sources : les données d'entrée, la visite, les calculs,
 
 ## Journal
 
-- 17/12/2026 — conception = input › design › livrables ; suivi = input › visite › rapports ; la réglementation est un index utilisé par les deux (intégration à définir).
+- 17/12/2026 — conception = base de travail › dimensionnement, calcul › livrables ; suivi = base de travail › visite › rapports ; la réglementation est un index utilisé par les deux (intégration à définir).
 - 17/12/2026 — client : missions › client › projet (conception, suivi) ou formation ; l'arborescence et les zip évoluent ensemble.
 - 17/12/2026 — fusion : .been11 (grand index) › .be (missions) et .eg (projets : .pro, .action, .exe) ; .mission à types multiples (.conception, .suivi, .formation), chacun un module ; menu Activité › Missions › Conception / Suivi / Formation ; reprise TEST, BA, JO, NET.
 - 17/12/2026 — activité choisie à l'inscription, dans le profil : EG, BE, ou les deux.
