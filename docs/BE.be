@@ -31,6 +31,30 @@ Le moteur, en **mode manuel** comme en **mode assisté** (avec IA), lit le Markd
 
 ---
 
+## 0. Le .workspace
+
+Le **.workspace** est le niveau au-dessus. Il a une **activité** :
+
+- **entreprise générale** : il contient **un projet** (.pro) si le projet est grand, ou **plusieurs projets** s'ils sont petits ;
+- **bureau d'études** : il contient un **.be**.
+
+Le menu de l'appli montre ces fichiers : on ouvre un workspace, et on voit ses .pro ou son .be.
+
+```
+Mon-workspace.workspace   (zip, avec son 00-index.md)
+├─ 00-index.json            activité : entreprise générale ou bureau d'études
+├─ 00-index.md              la synthèse du workspace
+│
+│  si l'activité = entreprise générale
+├─ projets/
+│  ├─ 00-dossier.md
+│  ├─ Mosquee-KEBE.pro      un seul projet si le projet est grand…
+│  └─ Bureaux-R5.pro        …ou plusieurs projets s'ils sont petits
+│
+│  si l'activité = bureau d'études
+└─ espace.be                métiers, réglementation, missions
+```
+
 ## 1 bis. L'arborescence de l'espace BE
 
 Le .be a son Markdown de synthèse (`00-index.md`), puis les métiers, puis les missions.
@@ -322,6 +346,7 @@ Chaque pièce cite ses sources : les données d'entrée, la visite, les calculs,
 
 ## Journal
 
+- 17/12/2026 — .workspace : activité entreprise générale (un ou plusieurs .pro) ou bureau d'études (un .be) ; le menu montre ces fichiers.
 - 17/12/2026 — formation : l'utilisateur donne des évaluations et des notes ; ses enregistrements audio et vidéo deviennent des supports.
 - 17/12/2026 — arborescence : .be (synthèse) → métiers → .réglementation par métier → types de réglementation → réglementations en Markdown ; missions avec input, données utilisateur, sortie.
 - 17/12/2026 — lecture : un Markdown par dossier, lu en mode manuel ou assisté (comme le .pro, v622).
