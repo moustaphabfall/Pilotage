@@ -36,7 +36,7 @@ Le moteur, en **mode manuel** comme en **mode assisté** (avec IA), lit le Markd
 Le .be a son Markdown de synthèse (`00-index.md`), puis les métiers, puis les missions.
 Un dossier par métier ; dans chaque métier, sa réglementation (un .réglementation, zip lui aussi) ;
 dans la réglementation, un dossier par type de réglementation du métier ; dedans, chaque réglementation en Markdown.
-Les missions, c'est là que l'utilisateur travaille et produit : il y met ses propres données (données de calcul, de visite…).
+Les missions, c'est là que l'utilisateur travaille et produit : il y met ses propres données (données de calcul, de visite, évaluations et notes de formation).
 
 ```
 espace.be   (un zip : il range et s'exporte)
@@ -72,8 +72,10 @@ espace.be   (un zip : il range et s'exporte)
    │  ├─ donnees-visite/             ce que l'utilisateur relève en visite
    │  └─ sortie/                     les rapports de suivi
    └─ formation/
-      ├─ input/                      supports de cours + réglementation
-      ├─ donnees-session/            à confirmer : participants, présences, réponses
+      ├─ input/                      supports (cours, enregistrements audio et vidéo) + réglementation
+      ├─ donnees-formation/
+      │  ├─ evaluations/             les évaluations qu'il donne (différentes des cours)
+      │  └─ notes/                   les notes des participants
       └─ sortie/                     supports et évaluations, attestations
 Chaque dossier a son 00-dossier.md.
 ```
@@ -320,6 +322,7 @@ Chaque pièce cite ses sources : les données d'entrée, la visite, les calculs,
 
 ## Journal
 
+- 17/12/2026 — formation : l'utilisateur donne des évaluations et des notes ; ses enregistrements audio et vidéo deviennent des supports.
 - 17/12/2026 — arborescence : .be (synthèse) → métiers → .réglementation par métier → types de réglementation → réglementations en Markdown ; missions avec input, données utilisateur, sortie.
 - 17/12/2026 — lecture : un Markdown par dossier, lu en mode manuel ou assisté (comme le .pro, v622).
 - 17/12/2026 — création : métier, .mission (conception, suivi, formation), input selon la mission, .réglementation (infrastructure, structure).
