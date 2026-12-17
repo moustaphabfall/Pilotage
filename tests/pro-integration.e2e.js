@@ -52,7 +52,7 @@ async function jusque(f,ms){ const t0=Date.now(); while(Date.now()-t0<ms){ try{ 
  const im=r.index.images.find(e=>e.ref==='img-001'); ok(im&&im.document==='planning-general-v1'&&im.page===2,'index : image liée au document et à la page');
  ok(r.docx.fichier==='04-securite/ppsps-v1.md'&&/Plan de prévention[\s\S]*\[img-002\][\s\S]*Port du casque/.test(r.mdDocx),'Word : texte avec l’image à sa place');
  ok(/\| Risque \| Mesure \|/.test(r.mdDocx),'Word : tableaux lus');
- ok(r.xlsx.fichier==='03-budget/situation-4-v1.md'&&/## Situation 4/.test(r.mdX)&&/\| Gros œuvre \| 125000 \|/.test(r.mdX),'Excel : feuille en tableau dans 03-budget');
+ ok(r.xlsx.fichier==='03-finance/situation-4-v1.md'&&/## Situation 4/.test(r.mdX)&&/\| Gros œuvre \| 125000 \|/.test(r.mdX),'Excel : feuille en tableau dans 03-finance');
  ok(r.org.fichier==='01-administratif/organigramme/organigramme-v1.md'&&/Conducteur : M\. Fall/.test(r.mdOrg),'organigramme rangé dans Administratif');
  ok(r.vid.fichier==='09-videos/transcriptions/reunion-chantier-v1.md'&&/Transcription : a_faire/.test(r.mdVid)&&r.noms.includes('09-videos/transcriptions/reunion-chantier-v1.json'),'vidéo référencée (.md + .json), transcription à faire');
  ok(r.v2.ref==='planning-general-v2'&&r.v2.images[0]==='img-003','même document redéposé : version 2, nouvelles références');
