@@ -25,6 +25,10 @@ La **finance** (.finance) concerne la société, pas la mission : elle sera trai
 Même logique que le reste de Been11 :
 - **entrée** (comme le .pro) → **action** (l'utilisateur à la main, ou l'IA) → **sortie** (comme le .exe).
 
+Lecture : chaque fichier de l'espace BE (input, .mission, .réglementation, .conception…) est un zip qui range et s'exporte,
+avec **un Markdown par dossier** (`00-dossier.md`) et un `00-index.md` à la racine, comme le .pro.
+Le moteur, en **mode manuel** comme en **mode assisté** (avec IA), lit le Markdown du dossier qui correspond à la demande.
+
 ---
 
 ## 2. Le dossier .mission
@@ -269,4 +273,5 @@ Chaque pièce cite ses sources : les données d'entrée, la visite, les calculs,
 
 ## Journal
 
+- 17/12/2026 — lecture : un Markdown par dossier, lu en mode manuel ou assisté (comme le .pro, v622).
 - 17/12/2026 — création : métier, .mission (conception, suivi, formation), input selon la mission, .réglementation (infrastructure, structure).
