@@ -226,7 +226,7 @@
      Rangé dans les métadonnées du compte (aucune table à créer) ; le nom complet reste aussi dans « profiles » via pg_set_my_name. */
   function profilVals(u){
     const md = (u && u.user_metadata) || {}, base = String(me && me.nom && !/@/.test(me.nom) ? me.nom : (md.nom||'')).trim().split(/\s+/).filter(Boolean);
-    return {prenom:String(md.prenom||base[0]||'').trim(), nomF:String(md.nom_famille||base.slice(1).join(' ')||'').trim(), soc:String(md.societe||'').trim(), email:(u&&u.email)||'', acts:Array.isArray(md.activites)?md.activites.filter(a=>PF_ACT[a]):[], mets:Array.isArray(md.metiers)?md.metiers.map(String):[]};
+    return {miss:(md.missions&&typeof md.missions==='object')?md.missions:{}, cli:(md.clients&&typeof md.clients==='object')?md.clients:{}, prenom:String(md.prenom||base[0]||'').trim(), nomF:String(md.nom_famille||base.slice(1).join(' ')||'').trim(), soc:String(md.societe||'').trim(), email:(u&&u.email)||'', acts:Array.isArray(md.activites)?md.activites.filter(a=>PF_ACT[a]):[], mets:Array.isArray(md.metiers)?md.metiers.map(String):[]};
   }
   /* v622 : activité et métier dans le profil (le menu Been11 en découle) */
   const PF_ACT = {ing:'Ingénierie', con:'Construction'};
@@ -237,8 +237,17 @@
     me.prenom = v.prenom; me.nomFamille = v.nomF; me.societe = v.soc; me.email = v.email;
     if(v.prenom || v.nomF) me.nom = (v.prenom+' '+v.nomF).trim();
     me.activites = v.acts||[]; me.metiers = v.mets||[];
-    window.PILOTAGE_USER = Object.assign(window.PILOTAGE_USER||{}, {id:me.id, nom:me.nom, prenom:me.prenom, nomFamille:me.nomFamille, societe:me.societe, email:me.email, activites:me.activites, metiers:me.metiers});
+    me.missions = v.miss||me.missions||{}; me.clients = v.cli||me.clients||{};
+    window.PILOTAGE_USER = Object.assign(window.PILOTAGE_USER||{}, {id:me.id, nom:me.nom, prenom:me.prenom, nomFamille:me.nomFamille, societe:me.societe, email:me.email, activites:me.activites, metiers:me.metiers, missions:me.missions||{}, clients:me.clients||{}});
   }
+  /* v623 : type de mission (conception, suivi) et client de chaque projet d'ingénierie, rangés dans le profil */
+  window.PILOTAGE_SET_MISSION = async function(pid, types, client){
+    const U = window.PILOTAGE_USER = window.PILOTAGE_USER||{};
+    const miss = Object.assign({}, me.missions||U.missions||{}, {[pid]:(types||[]).filter(t=>t==='conception'||t==='suivi')});
+    const cli = Object.assign({}, me.clients||U.clients||{}); if(client!=null){ const c=String(client).trim(); if(c) cli[pid]=c; else delete cli[pid]; }
+    me.missions = miss; me.clients = cli; U.missions = miss; U.clients = cli;
+    const {error} = await sb.auth.updateUser({data:{missions:miss, clients:cli}}); if(error) throw error;
+  };
   function profilOk(v){ return !!(v.prenom && v.nomF && v.soc && (v.acts||[]).length && (v.mets||[]).length); }
   function profilForm(u, v, oblig){
     const H = t=>String(t||'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -471,7 +480,7 @@
   function startOffline(sn){
     me = sn.me; PJ = sn.PJ; window.PILOTAGE_PROJET = PJ; window.PILOTAGE_OFFLINE = true;
     try{ window.PILOTAGE_USER_EMAIL = sn.email; }catch(e){}
-    window.PILOTAGE_USER = {id:me.id, nom:me.nom, prenom:me.prenom||'', nomFamille:me.nomFamille||'', societe:me.societe||'', email:me.email||window.PILOTAGE_USER_EMAIL||'', activites:me.activites||null, metiers:me.metiers||[]};
+    window.PILOTAGE_USER = {id:me.id, nom:me.nom, prenom:me.prenom||'', nomFamille:me.nomFamille||'', societe:me.societe||'', email:me.email||window.PILOTAGE_USER_EMAIL||'', activites:me.activites||null, metiers:me.metiers||[], missions:me.missions||{}, clients:me.clients||{}};
     close();
     try{ if(typeof userChipRender==='function') userChipRender(); }catch(e){}
     addMenu();
@@ -495,7 +504,7 @@
     try{ window.PILOTAGE_USER_EMAIL = session.user.email; }catch(e){}
     await openStore();
     close();
-    window.PILOTAGE_USER = {id:me.id, nom:me.nom, prenom:me.prenom||'', nomFamille:me.nomFamille||'', societe:me.societe||'', email:me.email||window.PILOTAGE_USER_EMAIL||'', activites:me.activites||null, metiers:me.metiers||[]};
+    window.PILOTAGE_USER = {id:me.id, nom:me.nom, prenom:me.prenom||'', nomFamille:me.nomFamille||'', societe:me.societe||'', email:me.email||window.PILOTAGE_USER_EMAIL||'', activites:me.activites||null, metiers:me.metiers||[], missions:me.missions||{}, clients:me.clients||{}};
     if(PJ.role==='lecteur') window.PILOTAGE_RO = true;
     if(store && PJ.role!=='lecteur' && store.probe){ store.probe().then(ok=>{ if(!ok){ window.PILOTAGE_RO = true; console.warn('Hébergement en lecture seule pour ce compte'); } }); }
     try{ if(typeof userChipRender==='function') userChipRender(); }catch(e){}
