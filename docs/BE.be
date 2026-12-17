@@ -31,6 +31,53 @@ Le moteur, en **mode manuel** comme en **mode assisté** (avec IA), lit le Markd
 
 ---
 
+## 1 bis. L'arborescence de l'espace BE
+
+Le .be a son Markdown de synthèse (`00-index.md`), puis les métiers, puis les missions.
+Un dossier par métier ; dans chaque métier, sa réglementation (un .réglementation, zip lui aussi) ;
+dans la réglementation, un dossier par type de réglementation du métier ; dedans, chaque réglementation en Markdown.
+Les missions, c'est là que l'utilisateur travaille et produit : il y met ses propres données (données de calcul, de visite…).
+
+```
+espace.be   (un zip : il range et s'exporte)
+├─ 00-index.json
+├─ 00-index.md                       la synthèse de l'espace BE (lue en premier)
+├─ metiers/
+│  ├─ 00-dossier.md                  la liste des métiers
+│  ├─ ingenieur-structure/           un dossier par métier
+│  │  ├─ 00-dossier.md
+│  │  └─ ingenieur-structure.reglementation   (un zip aussi)
+│  │     ├─ 00-index.md
+│  │     ├─ eurocodes/               un dossier par type de réglementation
+│  │     │  ├─ 00-dossier.md
+│  │     │  ├─ nf-en-1990.md         chaque réglementation en Markdown
+│  │     │  └─ nf-en-1992-1-1.md …
+│  │     ├─ normes-application/      NF P94-261, NF P94-262, NF P94-500…
+│  │     ├─ dtu/                     NF DTU 13.1, 13.2, 13.3, 21…
+│  │     ├─ cctg-fascicules/         Fascicules 65, 68…
+│  │     └─ anciens-reglements/      BAEL 91, CCBA 68
+│  └─ ingenieur-infrastructure/
+│     └─ ingenieur-infrastructure.reglementation
+│        ├─ eurocodes-ponts/         NF EN 1991-2, 1992-2…
+│        ├─ cctg-fascicules/         2, 25, 27, 65, 70, 71…
+│        ├─ guides-techniques/       SETRA-LCPC, GTR, ICTAAL, ITSEOA…
+│        └─ normes/                  NF P98-086, NF EN 1610…
+└─ missions/                         là où l'utilisateur travaille et produit
+   ├─ conception/
+   │  ├─ input/                      conception archi + réglementation
+   │  ├─ donnees-calcul/             ce que l'utilisateur saisit pour calculer
+   │  └─ sortie/                     le .conception
+   ├─ suivi/
+   │  ├─ input/                      dossier de conception technique + réglementation
+   │  ├─ donnees-visite/             ce que l'utilisateur relève en visite
+   │  └─ sortie/                     les rapports de suivi
+   └─ formation/
+      ├─ input/                      supports de cours + réglementation
+      ├─ donnees-session/            à confirmer : participants, présences, réponses
+      └─ sortie/                     supports et évaluations, attestations
+Chaque dossier a son 00-dossier.md.
+```
+
 ## 2. Le dossier .mission
 
 Il regroupe les trois types de missions.
@@ -273,5 +320,6 @@ Chaque pièce cite ses sources : les données d'entrée, la visite, les calculs,
 
 ## Journal
 
+- 17/12/2026 — arborescence : .be (synthèse) → métiers → .réglementation par métier → types de réglementation → réglementations en Markdown ; missions avec input, données utilisateur, sortie.
 - 17/12/2026 — lecture : un Markdown par dossier, lu en mode manuel ou assisté (comme le .pro, v622).
 - 17/12/2026 — création : métier, .mission (conception, suivi, formation), input selon la mission, .réglementation (infrastructure, structure).
