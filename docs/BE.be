@@ -31,29 +31,37 @@ Le moteur, en **mode manuel** comme en **mode assisté** (avec IA), lit le Markd
 
 ---
 
-## 0. Le .workspace
+## 0. Le .workspace et le .activité
 
-Le **.workspace** est le niveau au-dessus. Il a une **activité** :
+Le **.workspace** (espace dédié à un type d'acteur : entreprise générale, bureau d'études, etc.).
 
-- **entreprise générale** : il contient **un projet** (.pro) si le projet est grand, ou **plusieurs projets** s'ils sont petits ;
-- **bureau d'études** : il contient un **.be**.
+Sa branche est le **.activité**, qui est l'un des deux :
 
-Le menu de l'appli montre ces fichiers : on ouvre un workspace, et on voit ses .pro ou son .be.
+| Dans le zip | L'utilisateur voit | Contenu |
+|---|---|---|
+| **.construction** | EG (entreprise générale) | des **projets de construction** (.pro) : un seul si le projet est grand, plusieurs s'ils sont petits |
+| **.ingénierie** | BE (bureau d'études) | des **missions d'ingénierie** (conception, suivi, formation), avec les métiers et leur réglementation |
+
+**Règle d'interface : l'écran traduit les zip.** Ce que l'utilisateur voit et clique correspond exactement aux fichiers : dans le workspace, l'interface du .workspace ; dans l'activité, l'interface du .activité (.construction ou .ingénierie) ; dans un projet, celle du .pro ; dans une mission, celle de la mission.
 
 ```
-Mon-workspace.workspace   (zip, avec son 00-index.md)
-├─ 00-index.json            activité : entreprise générale ou bureau d'études
-├─ 00-index.md              la synthèse du workspace
-│
-│  si l'activité = entreprise générale
-├─ projets/
-│  ├─ 00-dossier.md
-│  ├─ Mosquee-KEBE.pro      un seul projet si le projet est grand…
-│  └─ Bureaux-R5.pro        …ou plusieurs projets s'ils sont petits
-│
-│  si l'activité = bureau d'études
-└─ espace.be                métiers, réglementation, missions
+Test-BE.workspace          (espace dédié à un type d'acteur : entreprise générale, bureau d'études…)
+├─ 00-index.json
+├─ 00-index.md             la synthèse du workspace
+└─ .activité               une branche du .workspace, deux possibles :
+   │
+   ├─ .construction        affiché « EG » (entreprise générale)
+   │  ├─ 00-dossier.md
+   │  ├─ Mosquee-KEBE.pro  des projets de construction :
+   │  └─ Bureaux-R5.pro    un seul si le projet est grand, plusieurs s'ils sont petits
+   │
+   └─ .ingénierie          affiché « BE » (bureau d'études)
+      ├─ 00-dossier.md
+      ├─ metiers/          métiers et leur .réglementation
+      └─ missions/         des missions d'ingénierie : conception, suivi, formation
 ```
+
+L'espace BE décrit dans ce fichier est le contenu du **.ingénierie**.
 
 ## 1 bis. L'arborescence de l'espace BE
 
@@ -346,7 +354,7 @@ Chaque pièce cite ses sources : les données d'entrée, la visite, les calculs,
 
 ## Journal
 
-- 17/12/2026 — .workspace : activité entreprise générale (un ou plusieurs .pro) ou bureau d'études (un .be) ; le menu montre ces fichiers.
+- 17/12/2026 — .workspace (espace dédié à un type d'acteur) → .activité : .construction (vu EG, projets) ou .ingénierie (vu BE, missions) ; l'écran traduit les zip.
 - 17/12/2026 — formation : l'utilisateur donne des évaluations et des notes ; ses enregistrements audio et vidéo deviennent des supports.
 - 17/12/2026 — arborescence : .be (synthèse) → métiers → .réglementation par métier → types de réglementation → réglementations en Markdown ; missions avec input, données utilisateur, sortie.
 - 17/12/2026 — lecture : un Markdown par dossier, lu en mode manuel ou assisté (comme le .pro, v622).
