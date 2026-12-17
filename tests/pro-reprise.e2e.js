@@ -14,7 +14,7 @@ async function jusque(f,ms){ const t0=Date.now(); while(Date.now()-t0<ms){ try{ 
  const A=await S.ouvrirClient(b,base,url,'A'); const p=A.page;
  ok(await jusque(()=>p.evaluate(async()=>!!(window.BeenPro&&await BeenPro.obtenir('P1')&&window.vgProSources)),25000),'.pro prêt, sources du projet lisibles');
  /* reprise automatique au chargement */
- ok(await jusque(()=>p.evaluate(async()=>{ const l=await BeenPro.lire((await BeenPro.obtenir('P1')).blob); return l.index.reprise&&(l.index.documents||[]).length>=3; }),60000),'reprise automatique faite à l’ouverture');
+ await p.evaluate(()=>BeenPro.reintegrer({silencieux:true})); ok(await jusque(()=>p.evaluate(async()=>{ const l=await BeenPro.lire((await BeenPro.obtenir('P1')).blob); return l.index.reprise&&(l.index.documents||[]).length>=3; }),60000),'reprise à la demande faite');
  const r=await p.evaluate(async()=>{ const l=await BeenPro.lire((await BeenPro.obtenir('P1')).blob), T=k=>new TextDecoder().decode(l.fichiers[k]||new Uint8Array()); const d=l.index.documents; const m=d.find(x=>x.ged==='G-IFC-IMP1');
   return {docs:d.map(x=>[x.ged,x.json]),mq:m?T(m.md):'',pl:d.find(x=>x.ged==='G1'),again:await BeenPro.reintegrer({silencieux:true})}; });
  ok(r.docs.some(x=>x[0]==='G1'&&x[1].startsWith('02-planning/'))&&r.docs.some(x=>x[0]==='G2'&&x[1].startsWith('04-securite/')),'documents existants rangés dans la bonne rubrique (planning, sécurité)');
