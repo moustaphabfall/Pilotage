@@ -21,6 +21,9 @@ async function jusque(f,ms){ const t0=Date.now(); while(Date.now()-t0<ms){ try{ 
  ok(r.pl&&r.pl.planning&&r.pl.planning.taches===36&&r.pl.planning.jalons===5,'planning existant relu par la nouvelle extraction (36 tâches, 5 jalons)');
  ok(/\| Murs \| 2 \|/.test(r.mq)&&/\| Portes \| 1 \|/.test(r.mq)&&/\| 101 \| Bureau \| R\+1 \|/.test(r.mq)&&/\| R\+1 \| 3\.2 \|/.test(r.mq),'maquette déjà déposée : niveaux, éléments et pièces relus depuis le projet');
  ok(r.again.total===0,'deuxième passage : rien n’est refait');
+ /* un document déjà lu par l'ancienne intégration n'est pas relu ; un nouveau dépôt seul est lu */
+ const r2=await p.evaluate(async()=>{ state.ged.push({id:'G9',nom:'Note',type:'Note',corps:'',fichier:{data:'data:text/plain;base64,'+btoa('Consignes du jour'),name:'Note.txt',type:'text/plain'}}); return await BeenPro.reintegrer({silencieux:true}); });
+ ok(r2.total===1&&r2.integres===1,'seul le fichier jamais lu est lu ('+r2.total+')');
  ok(!A.m.erreurs.length,'aucune erreur de page '+A.m.erreurs.slice(0,2).join('|'));
  await A.ctx.close(); await b.close(); srv.close();
  console.log((n-bad)+'/'+n+' vérifications réussies'); process.exit(bad?1:0);
