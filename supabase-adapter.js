@@ -28,6 +28,7 @@
   css.textContent += '#pgAuth .e{color:var(--err);font-size:14px;line-height:1.4;min-height:0}#pgAuth .e:empty{display:none}#pgAuth .e.ok{color:var(--ok)}#pgAuth small{color:var(--soft);font-size:13px;line-height:1.4;text-align:center}#pgAuth .alt{text-align:center;color:var(--soft);font-size:15px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:2px 4px}';
   css.textContent += '#pgAuth .pw{position:relative}#pgAuth .pw input{padding-inline-end:52px}#pgAuth .pw button.eye{position:absolute;inset-inline-end:2px;top:2px;width:44px;height:44px;min-height:44px;padding:0;border:0;background:none;color:var(--ink);border-radius:10px}';
   css.textContent += '#pgAuth .tst{align-self:center;background:#0E0E0E;color:#FFC400;font:700 11px/1 system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;padding:6px 10px;border-radius:999px}';
+  css.textContent += '#pgAuth .pf-fs{border:1.5px solid var(--gold);border-radius:14px;padding:8px 12px 10px;margin:0;display:grid;gap:6px}#pgAuth .pf-fs legend{padding:0 6px;font-weight:700}#pgAuth .pf-fs small{opacity:.7}#pgAuth .pf-mg{display:grid;gap:4px}#pgAuth .pf-mg[hidden],#pgAuth .pf-mh[hidden]{display:none}#pgAuth .pf-ch{display:flex;flex-wrap:wrap;gap:6px}#pgAuth .pf-ch label{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 12px;border:1px solid var(--gold);border-radius:999px;cursor:pointer;font-size:14px}#pgAuth .pf-ch input{display:inline-block;width:16px;height:16px;min-height:0;padding:0;margin:0;accent-color:#F2A900}#pgAuth .pf-ch label{margin:0;font-weight:500}#pgAuth .pf-ch label:has(input:checked){background:#F2A900;color:#0E0E0E}#pgAuth form{max-height:calc(100dvh - 32px);overflow:auto}';
   css.textContent += '@media (max-height:540px){#pgAuth .lgo{width:120px}#pgAuth form,#pgAuth .box{padding:16px;gap:10px}}';
   document.head.appendChild(css);
   try{ if(window.BeenAccueil) window.BeenAccueil.style(); }catch(e){}
@@ -225,14 +226,20 @@
      Rangé dans les métadonnées du compte (aucune table à créer) ; le nom complet reste aussi dans « profiles » via pg_set_my_name. */
   function profilVals(u){
     const md = (u && u.user_metadata) || {}, base = String(me && me.nom && !/@/.test(me.nom) ? me.nom : (md.nom||'')).trim().split(/\s+/).filter(Boolean);
-    return {prenom:String(md.prenom||base[0]||'').trim(), nomF:String(md.nom_famille||base.slice(1).join(' ')||'').trim(), soc:String(md.societe||'').trim(), email:(u&&u.email)||''};
+    return {prenom:String(md.prenom||base[0]||'').trim(), nomF:String(md.nom_famille||base.slice(1).join(' ')||'').trim(), soc:String(md.societe||'').trim(), email:(u&&u.email)||'', acts:Array.isArray(md.activites)?md.activites.filter(a=>PF_ACT[a]):[], mets:Array.isArray(md.metiers)?md.metiers.map(String):[]};
   }
+  /* v622 : activité et métier dans le profil (le menu Been11 en découle) */
+  const PF_ACT = {ing:'Ingénierie', con:'Construction'};
+  const PF_MET = {ing:['Ingénieur structure','Ingénieur fluides','Ingénieur électricité','Ingénieur VRD','Ingénieur géotechnicien','Ingénieur ouvrages d’art','Économiste de la construction'],
+                  con:['Directeur de travaux','Conducteur de travaux','Chef de chantier','Maître compagnon','Chef d’équipe','Compagnon']};
+  window.PILOTAGE_METIERS_LISTE = PF_MET; window.PILOTAGE_ACTIVITES_LISTE = PF_ACT;
   function profilApply(v){
     me.prenom = v.prenom; me.nomFamille = v.nomF; me.societe = v.soc; me.email = v.email;
     if(v.prenom || v.nomF) me.nom = (v.prenom+' '+v.nomF).trim();
-    window.PILOTAGE_USER = Object.assign(window.PILOTAGE_USER||{}, {id:me.id, nom:me.nom, prenom:me.prenom, nomFamille:me.nomFamille, societe:me.societe, email:me.email});
+    me.activites = v.acts||[]; me.metiers = v.mets||[];
+    window.PILOTAGE_USER = Object.assign(window.PILOTAGE_USER||{}, {id:me.id, nom:me.nom, prenom:me.prenom, nomFamille:me.nomFamille, societe:me.societe, email:me.email, activites:me.activites, metiers:me.metiers});
   }
-  function profilOk(v){ return !!(v.prenom && v.nomF && v.soc); }
+  function profilOk(v){ return !!(v.prenom && v.nomF && v.soc && (v.acts||[]).length && (v.mets||[]).length); }
   function profilForm(u, v, oblig){
     const H = t=>String(t||'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
     return new Promise(res=>{
@@ -243,17 +250,21 @@
           +'<input name="nom" type="text" placeholder="Nom" aria-label="Nom" required autocomplete="family-name" maxlength="60" value="'+H(v.nomF)+'">'
           +'<input name="email" type="email" aria-label="Adresse e-mail" value="'+H(v.email)+'" readonly title="L’adresse e-mail est celle du compte" style="opacity:.7">'
           +'<input name="societe" type="text" placeholder="Nom de ma société" aria-label="Nom de ma société" required autocomplete="organization" maxlength="80" value="'+H(v.soc)+'">'
+          +'<fieldset class="pf-fs"><legend>Quelle est votre activité ?</legend><div class="pf-ch">'+Object.keys(PF_ACT).map(k=>'<label><input type="checkbox" name="act" value="'+k+'"'+((v.acts||[]).includes(k)?' checked':'')+'><span>'+H(PF_ACT[k])+'</span></label>').join('')+'</div><small>Une ou plusieurs.</small></fieldset>'
+          +'<fieldset class="pf-fs"><legend>Votre métier</legend>'+Object.keys(PF_MET).map(k=>'<div class="pf-mg" data-mg="'+k+'"'+((v.acts||[]).includes(k)?'':' hidden')+'><b>'+H(PF_ACT[k])+'</b><div class="pf-ch">'+PF_MET[k].map(m=>'<label><input type="checkbox" name="met" value="'+H(m)+'"'+((v.mets||[]).includes(m)?' checked':'')+'><span>'+H(m)+'</span></label>').join('')+'</div></div>').join('')+'<small class="pf-mh"'+((v.acts||[]).length?' hidden':'')+'>Choisissez d’abord une activité.</small></fieldset>'
           +'<div class="e" role="alert">'+(err||'')+'</div><button type="submit">'+(oblig?'Enregistrer et entrer':'Enregistrer')+'</button>'
           +(oblig?'<button type="button" class="l" id="pfOut">Se déconnecter</button>':'<button type="button" class="l" id="pfCancel">Annuler</button>')+'</form>');
+        d.querySelectorAll('input[name=act]').forEach(c=>c.onchange=()=>{ const on=[...d.querySelectorAll('input[name=act]:checked')].map(x=>x.value); d.querySelectorAll('[data-mg]').forEach(g=>{ g.hidden=!on.includes(g.dataset.mg); }); d.querySelector('.pf-mh').hidden=!!on.length; });
         const out = d.querySelector('#pfOut'); if(out) out.onclick = async ()=>{ try{ await sb.auth.signOut(); }catch(e){} location.reload(); };
         const cn = d.querySelector('#pfCancel'); if(cn) cn.onclick = ()=>{ close(); res(false); };
         if(!oblig) d.addEventListener('pointerdown', e=>{ if(e.target===d){ close(); res(false); } });
         d.querySelector('form').onsubmit = async ev=>{ ev.preventDefault(); const f = new FormData(ev.target);
-          const n = {prenom:String(f.get('prenom')||'').trim(), nomF:String(f.get('nom')||'').trim(), soc:String(f.get('societe')||'').trim(), email:v.email};
-          if(!n.prenom){ draw('Indiquez votre prénom.'); return; } if(!n.nomF){ draw('Indiquez votre nom.'); return; } if(!n.soc){ draw('Indiquez le nom de votre société.'); return; }
+          const acts = f.getAll('act').map(String).filter(a=>PF_ACT[a]), mets = [...ev.target.querySelectorAll('[data-mg]:not([hidden]) input[name=met]:checked')].map(x=>x.value);
+          const n = {prenom:String(f.get('prenom')||'').trim(), nomF:String(f.get('nom')||'').trim(), soc:String(f.get('societe')||'').trim(), email:v.email, acts:acts, mets:mets};
+          if(!n.prenom){ draw('Indiquez votre prénom.'); return; } if(!n.nomF){ draw('Indiquez votre nom.'); return; } if(!n.soc){ draw('Indiquez le nom de votre société.'); return; } if(!n.acts.length){ v = n; draw('Choisissez votre activité.'); return; } if(!n.mets.length){ v = n; draw('Choisissez au moins un métier.'); return; }
           const bt = ev.target.querySelector('button[type=submit]'); bt.disabled = true; bt.textContent = 'Enregistrement…';
           const full = (n.prenom+' '+n.nomF).trim();
-          const {error} = await sb.auth.updateUser({data:{nom:full, prenom:n.prenom, nom_famille:n.nomF, societe:n.soc}});
+          const {error} = await sb.auth.updateUser({data:{nom:full, prenom:n.prenom, nom_famille:n.nomF, societe:n.soc, activites:n.acts, metiers:n.mets}});
           if(error){ v = n; draw(navigator.onLine===false?'Pas de connexion : réessayez avec du réseau.':error.message); return; }
           try{ await sb.rpc('pg_set_my_name', {p_nom: full}); }catch(e){}
           profilApply(n); try{ snapSave({email:n.email}); }catch(e){}
@@ -273,7 +284,7 @@
     if(window.PILOTAGE_OFFLINE || navigator.onLine===false){ alert('Le profil se modifie avec du réseau.'); return false; }
     let u = null; try{ const r = await sb.auth.getUser(); u = r && r.data && r.data.user; }catch(e){}
     if(!u) return false;
-    const v = profilVals(u); if(me && me.prenom!==undefined){ v.prenom = v.prenom||me.prenom; v.nomF = v.nomF||me.nomFamille; v.soc = v.soc||me.societe; }
+    const v = profilVals(u); if(me && me.prenom!==undefined){ v.prenom = v.prenom||me.prenom; v.nomF = v.nomF||me.nomFamille; v.soc = v.soc||me.societe; if(!(v.acts||[]).length) v.acts = me.activites||[]; if(!(v.mets||[]).length) v.mets = me.metiers||[]; }
     const ok = await profilForm(u, v, false);
     if(ok){ try{ if(typeof userChipRender==='function') userChipRender(); }catch(e){} try{ window.pgSidebarRefresh && window.pgSidebarRefresh(); }catch(e){} }
     return ok;
@@ -460,7 +471,7 @@
   function startOffline(sn){
     me = sn.me; PJ = sn.PJ; window.PILOTAGE_PROJET = PJ; window.PILOTAGE_OFFLINE = true;
     try{ window.PILOTAGE_USER_EMAIL = sn.email; }catch(e){}
-    window.PILOTAGE_USER = {id:me.id, nom:me.nom, prenom:me.prenom||'', nomFamille:me.nomFamille||'', societe:me.societe||'', email:me.email||window.PILOTAGE_USER_EMAIL||''};
+    window.PILOTAGE_USER = {id:me.id, nom:me.nom, prenom:me.prenom||'', nomFamille:me.nomFamille||'', societe:me.societe||'', email:me.email||window.PILOTAGE_USER_EMAIL||'', activites:me.activites||null, metiers:me.metiers||[]};
     close();
     try{ if(typeof userChipRender==='function') userChipRender(); }catch(e){}
     addMenu();
@@ -484,7 +495,7 @@
     try{ window.PILOTAGE_USER_EMAIL = session.user.email; }catch(e){}
     await openStore();
     close();
-    window.PILOTAGE_USER = {id:me.id, nom:me.nom, prenom:me.prenom||'', nomFamille:me.nomFamille||'', societe:me.societe||'', email:me.email||window.PILOTAGE_USER_EMAIL||''};
+    window.PILOTAGE_USER = {id:me.id, nom:me.nom, prenom:me.prenom||'', nomFamille:me.nomFamille||'', societe:me.societe||'', email:me.email||window.PILOTAGE_USER_EMAIL||'', activites:me.activites||null, metiers:me.metiers||[]};
     if(PJ.role==='lecteur') window.PILOTAGE_RO = true;
     if(store && PJ.role!=='lecteur' && store.probe){ store.probe().then(ok=>{ if(!ok){ window.PILOTAGE_RO = true; console.warn('Hébergement en lecture seule pour ce compte'); } }); }
     try{ if(typeof userChipRender==='function') userChipRender(); }catch(e){}

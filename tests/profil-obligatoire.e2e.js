@@ -18,9 +18,17 @@ async function jusque(f,ms){ const t0=Date.now(); while(Date.now()-t0<ms){ try{ 
  await p.click('#pgAuth button[type=submit]');
  ok(await jusque(()=>p.evaluate(()=>/votre nom/.test(document.querySelector('#pgAuth .e').textContent)),3000),'champ manquant : message clair, on reste sur l’écran');
  await p.fill('#pgAuth input[name="nom"]','Diallo'); await p.fill('#pgAuth input[name="societe"]','Bâtir Sahel');
+ ok(await p.evaluate(()=>[...document.querySelectorAll('#pgAuth [data-mg]')].every(g=>g.hidden)),'métiers cachés tant qu’aucune activité n’est choisie');
+ await p.click('#pgAuth button[type=submit]');
+ ok(await jusque(()=>p.evaluate(()=>/activité/.test(document.querySelector('#pgAuth .e').textContent)),3000),'activité obligatoire : message clair');
+ await p.check('#pgAuth input[name="act"][value="ing"]');
+ ok(await p.evaluate(()=>!document.querySelector('#pgAuth [data-mg="ing"]').hidden&&document.querySelector('#pgAuth [data-mg="con"]').hidden),'Ingénierie cochée : ses métiers apparaissent (structure, fluides, électricité…)');
+ await p.click('#pgAuth button[type=submit]');
+ ok(await jusque(()=>p.evaluate(()=>/métier/.test(document.querySelector('#pgAuth .e').textContent)),3000),'métier obligatoire : message clair');
+ await p.check('#pgAuth input[name="met"][value="Ingénieur structure"]');
  await p.click('#pgAuth button[type=submit]');
  ok(await jusque(()=>p.evaluate(()=>window.PILOTAGE_USER&&window.PILOTAGE_USER.societe==='Bâtir Sahel'),20000),'profil enregistré : la société est connue de l’application');
- ok(await p.evaluate(()=>(window.__majProfil||[]).some(o=>o.data&&o.data.societe==='Bâtir Sahel'&&o.data.prenom==='Awa'&&o.data.nom_famille==='Diallo')),'enregistré dans le compte (prénom, nom, société)');
+ ok(await p.evaluate(()=>(window.__majProfil||[]).some(o=>o.data&&o.data.societe==='Bâtir Sahel'&&o.data.prenom==='Awa'&&o.data.nom_famille==='Diallo'&&JSON.stringify(o.data.activites)==='["ing"]'&&JSON.stringify(o.data.metiers)==='["Ingénieur structure"]')),'enregistré dans le compte (prénom, nom, société, activité, métier)');
  ok(await jusque(()=>p.evaluate(()=>!!document.getElementById('pgFabBtn')),20000),'l’application s’ouvre après le profil');
  /* 2. carte de profil : société + modifier */
  await p.click('#pgFabBtn');

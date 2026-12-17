@@ -40,7 +40,7 @@ function creerBase(opt){
 /* script injecté dans la page : faux supabase-js */
 const FAUX_CLIENT=`
 window.supabase={createClient:function(){
- const U=window.__user; const md=U.profilVide?{}:{prenom:String(U.nom||'').split(' ')[0],nom_famille:'Test',societe:'Société test'}; const sess={access_token:'jeton-'+U.id,user:{id:U.id,email:U.id+'@test.local',user_metadata:md}};
+ const U=window.__user; const md=U.profilVide?{}:Object.assign({prenom:String(U.nom||'').split(' ')[0],nom_famille:'Test',societe:'Société test',activites:['ing','con'],metiers:['Ingénieur structure','Conducteur de travaux']},U.md||{}); const sess={access_token:'jeton-'+U.id,user:{id:U.id,email:U.id+'@test.local',user_metadata:md}};
  function req(q){ return window.__srv(JSON.stringify(q)).then(r=>JSON.parse(r)); }
  function builder(table){ const q={table,op:'select',eq:{}}; const b={
   select(){ if(q.op==='upsert'||q.op==='insert'||q.op==='update'){ return b; } q.op='select'; return b; },
