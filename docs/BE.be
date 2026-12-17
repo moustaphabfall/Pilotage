@@ -45,7 +45,7 @@ Been11.been11            le grand index
 **Profil** : à l'inscription, ou quand un administrateur l'ajoute, l'utilisateur répond à « Quelle est votre activité ? »
 (choix multiple : Ingénierie, Construction, Nettoyage). Le menu ne montre que ses activités.
 
-**Menu** : Activité → Missions (ingénierie) → dans une mission : Conception, Suivi, Formation (séparés par un trait, sans titre).
+**Menu** : Activité → Métier → Missions → Client → Projet (Conception, Suivi) ou Formation.
 Input, données et sortie ne sont pas dans le menu : ils s'affichent dans l'espace du module.
 
 **Règle d'interface : l'écran traduit les zip.** Ce que l'utilisateur voit et clique correspond exactement aux fichiers.
@@ -68,20 +68,15 @@ BE.be   (un zip : il range et s'exporte)
 │  └─ ingenieur-infrastructure/
 │     └─ ingenieur-infrastructure.reglementation
 │        └─ eurocodes-ponts/  cctg-fascicules/  guides-techniques/  normes/
-└─ TEST.mission                      une mission (un zip) ; une ou plusieurs parties, au choix :
-   ├─ 00-index.md
-   ├─ .conception                    module Conception : les ouvrages du projet (.ouvrage, module existant)
-   │  ├─ input/                      conception archi + réglementation
-   │  ├─ donnees-calcul/             ce que l'ingénieur saisit
-   │  └─ sortie/                     notes de calcul, dossier de conception
-   ├─ .suivi                         module Suivi : sur le modèle de la maquette « relevé ouvrage d'art »
-   │  ├─ input/                      dossier de conception technique + réglementation
-   │  ├─ donnees-visite/             ce que l'ingénieur relève en visite
-   │  └─ sortie/                     rapports de suivi
-   └─ .formation                     module Formation : le module existant
-      ├─ input/                      supports (cours, enregistrements audio et vidéo) + réglementation
-      ├─ evaluations-notes/          évaluations données, notes des participants
-      └─ sortie/                     supports, attestations
+└─ missions/                         une liste de clients
+   └─ <Client>.client
+      ├─ TEST.projet                 un projet du client, une ou deux parties :
+      │  ├─ .conception              module Conception : les ouvrages du projet (module existant)
+      │  │  ├─ input/  donnees-calcul/  sortie/
+      │  └─ .suivi                   module Suivi : sur le modèle du « relevé ouvrage d'art »
+      │     ├─ input/  donnees-visite/  sortie/
+      └─ .formation                  module Formation (module existant)
+         ├─ input/  evaluations-notes/  sortie/
 Chaque dossier a son 00-dossier.md.
 ```
 
@@ -327,6 +322,7 @@ Chaque pièce cite ses sources : les données d'entrée, la visite, les calculs,
 
 ## Journal
 
+- 17/12/2026 — client : missions › client › projet (conception, suivi) ou formation ; l'arborescence et les zip évoluent ensemble.
 - 17/12/2026 — fusion : .been11 (grand index) › .be (missions) et .eg (projets : .pro, .action, .exe) ; .mission à types multiples (.conception, .suivi, .formation), chacun un module ; menu Activité › Missions › Conception / Suivi / Formation ; reprise TEST, BA, JO, NET.
 - 17/12/2026 — activité choisie à l'inscription, dans le profil : EG, BE, ou les deux.
 - 17/12/2026 — .workspace (espace dédié à un type d'acteur) → .activité : .construction (vu EG, projets) ou .ingénierie (vu BE, missions) ; l'écran traduit les zip.
