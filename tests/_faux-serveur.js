@@ -23,8 +23,8 @@ function creerBase(opt){
     if(q.rpc){ if(q.rpc==='pj_essai_statut') return ok({essai:false,expire:false}); return ok(null); }
     const eqs=q.eq||{}, T=q.table;
     if(T==='profiles'){ const us=Object.values(B.users).find(x=>x.id===eqs.id); return ok(us?{nom:us.nom,role:'admin',approuve:true}:null); }
-    if(T==='projets'){ if(q.op==='select') return ok(q.single?{id:B.PID,nom:'BA test',type:'entreprise_generale'}:[{id:B.PID,nom:'BA test',hebergement:null,type:'entreprise_generale',types_autorises:null,archive:false}]); return ok(null); }
-    if(T==='projet_membres'){ return ok(q.single?null:[{projet_id:B.PID,role:'admin',fonctions:{},valide_jusqu:null,actif:true,types_autorises:null,fonction:'',lots:null,user_id:u}]); }
+    if(T==='projets'){ const PL=B.projets||[{id:B.PID,nom:'BA test',type:'entreprise_generale'}]; if(q.op==='select') return ok(q.single?Object.assign({},PL.find(x=>x.id===(eqs.id||B.PID))||PL[0]):PL.map(x=>Object.assign({hebergement:null,types_autorises:null,archive:false},x))); return ok(null); }
+    if(T==='projet_membres'){ return ok(q.single?null:(B.projets||[{id:B.PID}]).map(x=>({projet_id:x.id,role:'admin',fonctions:{},valide_jusqu:null,actif:true,types_autorises:null,fonction:'',lots:null,user_id:u}))); }
     if(T==='media'){ B.media=B.media||new Map(); if(q.op==='upsert'){ const row=q.payload; if(!B.media.has(row.id)) B.media.set(row.id,row.data); return ok(null); } if(q.op==='select'){ if(eqs.id!==undefined){ const d=B.media.get(eqs.id); return ok(d?{data:d}:null); } return ok([...(B.media||new Map()).keys()].map(id=>({id}))); } return ok(null); }
     if(T==='docs'){
       if(q.op==='select'){ const r=[]; B.docs.forEach((v,k)=>{ if(eqs.path!==undefined&&eqs.path!==k) return; r.push({projet_id:B.PID,path:k,data:v.data,updated_by:v.updated_by,updated_at:v.updated_at}); }); return ok(q.single?(r[0]||null):r); }
