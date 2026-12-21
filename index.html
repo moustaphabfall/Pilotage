@@ -1987,9 +1987,10 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
    Même champ modifié des deux côtés : la version en ligne l'emporte (la copie de secours garde la nôtre). Tout lève une exception en cas de doute : l'appelant retombe sur fusionner. */
  function egal(a,b){ return JSON.stringify(a)===JSON.stringify(b); }
  function fusion3(base,local,cloud){
-  var n={appliques:0,conflits:0};
+  var n={appliques:0,conflits:0,liste:[]};
   function idObj(a){ return Array.isArray(a)&&a.length>0&&a.every(function(x){ return x&&typeof x==='object'&&!Array.isArray(x)&&x.id!=null; }); }
-  function rec(b,l,c){
+  function rec(b,l,c,p){
+   p=p||'';
    if(egal(l,b)) return c;
    if(egal(c,b)){ n.appliques++; return l; }
    if(egal(l,c)) return c;
@@ -1997,25 +1998,25 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
     var bb=(b&&typeof b==='object'&&!Array.isArray(b))?b:{}, out={}, ks={}; Object.keys(c).forEach(function(k){ ks[k]=1; }); Object.keys(l).forEach(function(k){ ks[k]=1; });
     Object.keys(ks).forEach(function(k){
      var inL=k in l, inC=k in c, inB=k in bb;
-     if(inL&&inC) out[k]=rec(bb[k],l[k],c[k]);
+     if(inL&&inC) out[k]=rec(bb[k],l[k],c[k],p+'/'+k);
      else if(inL){ if(!inB||!egal(l[k],bb[k])){ out[k]=l[k]; n.appliques++; } }          /* nouveau chez nous (ou modifié alors que l'autre l'a retiré) */
-     else if(inC){ if(inB&&egal(c[k],bb[k])) n.appliques++; else out[k]=c[k]; }   /* retiré chez nous et resté intact en ligne : on retire ; sinon on garde la version en ligne */
+     else if(inC){ if(inB&&egal(c[k],bb[k])) n.appliques++; else { out[k]=c[k]; if(inB){ n.conflits++; n.liste.push(p+'/'+k+' (retiré ici, modifié en ligne)'); } } }   /* retiré chez nous et resté intact en ligne : on retire ; sinon on garde la version en ligne */
     });
     return out; }
    if(idObj(l)&&idObj(c)&&(b===undefined||b===null||Array.isArray(b))){
     var B={}, L={}, C={}; (b||[]).forEach(function(x){ if(x&&x.id!=null) B[x.id]=x; }); l.forEach(function(x){ L[x.id]=x; }); c.forEach(function(x){ C[x.id]=x; });
     var res=[]; c.forEach(function(x){
      var id=x.id, hasL=id in L, hasB=id in B;
-     if(hasL) res.push(rec(B[id],L[id],x));
-     else if(hasB){ if(egal(x,B[id])){ n.appliques++; } else { res.push(x); n.conflits++; } }   /* supprimé chez nous : on suit, sauf si l'autre l'a modifié */
+     if(hasL) res.push(rec(B[id],L[id],x,p+'['+id+']'));
+     else if(hasB){ if(egal(x,B[id])){ n.appliques++; } else { res.push(x); n.conflits++; n.liste.push(p+'['+id+'] (supprimé ici, modifié en ligne)'); } }   /* supprimé chez nous : on suit, sauf si l'autre l'a modifié */
      else res.push(x);                                                                        /* ajouté par l'autre */
     });
     l.forEach(function(x){ if(!(x.id in C)){ if(x.id in B){ /* supprimé en ligne : on garde si nous l'avons modifié */ if(!egal(x,B[x.id])){ res.push(x); n.appliques++; } } else { res.push(x); n.appliques++; } } });
     return res; }
-   n.conflits++; return c;
+   n.conflits++; n.liste.push(p); return c;
   }
-  var etat=rec(JSON.parse(JSON.stringify(base)),JSON.parse(JSON.stringify(local)),JSON.parse(JSON.stringify(cloud)));
-  return {etat:etat,ajoutes:n.appliques,conflits:n.conflits};
+  var etat=rec(JSON.parse(JSON.stringify(base)),JSON.parse(JSON.stringify(local)),JSON.parse(JSON.stringify(cloud)),'');
+  return {etat:etat,ajoutes:n.appliques,conflits:n.conflits,liste:n.liste};
  }
  /* extraction tolérante dans un texte JSON abîmé (début manquant) : tableaux complets d'une clé donnée */
  function equilibre(t,i){ var d=0,s=false,e=false; for(var j=i;j<t.length;j++){ var c=t.charCodeAt(j); if(s){ if(e) e=false; else if(c===92) e=true; else if(c===34) s=false; continue; } if(c===34) s=true; else if(c===91||c===123) d++; else if(c===93||c===125){ d--; if(d===0) return j; } } return -1; }
@@ -2232,7 +2233,7 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
     +'<p style="font-size:13px;opacity:.8">Dans tous les cas, une copie de l’état en ligne est gardée dans les versions précédentes.</p>';
    b='<button class="ghost" data-pa="garder-ligne">Garder l’état actuel</button><button class="primary" data-pa="envoyer">Envoyer quand même</button>';
   } else if(c==='conflit'){
-   h='<h3>Un autre appareil a enregistré</h3><p>La version en ligne est la seule référence : elle est affichée. Vos dernières modifications sont gardées de côté (bouton 🛟).</p>';
+   h='<h3>Un autre appareil a enregistré</h3><p>La version en ligne est la seule référence : elle est affichée. Vos modifications y sont rattachées quand c’est possible ; sinon une copie est gardée dans 🛟.</p>';
    b='<button class="primary" data-pa="garder-ligne">Afficher la version en ligne</button>';
   } else if(c==='introuvable'){
    h='<h3>Données en ligne introuvables</h3><p>Ce projet avait des données en ligne mais elles ne sont pas lisibles pour l’instant. Il s’agit probablement d’un souci de connexion. Rien n’est envoyé.</p>';
@@ -7927,7 +7928,11 @@ const SB_HDR = {apikey:SUPABASE_KEY, 'Content-Type':'application/json'};
 const SB_VERIF_MS = 1200; const SB_CHUNK = 80000; let _sbLast = [];
 async function sbDb(){ if(window.PILOTAGE_SB) return await window.PILOTAGE_SB(); const c = window.claude && window.claude.use ? await window.claude.use('db') : null; if(!c) throw new Error('stockage en ligne indisponible (connexion claude.ai requise)'); return c; }
 function protPid(){ return (window.PILOTAGE_PROJET&&window.PILOTAGE_PROJET.id)||'local'; }
-function protBaseSet(ts){ try{ if(ts) localStorage.setItem('pilotage_base_'+protPid(),ts); }catch(e){} }
+function protBaseSet(ts){ try{ if(ts) localStorage.setItem('pilotage_base_'+protPid(),ts); }catch(e){}
+  /* état commun connu (ce qui est en ligne à cet instant) gardé sur l'appareil : base de la fusion à trois si l'application est fermée avec des saisies non envoyées */
+  try{ const P=window._protInst; const k='pilotage_basestate_'+protPid();
+    if(ts&&P&&P.meta&&P.meta.ts===ts&&P.parts&&P.parts.length){ const str=P.parts.join(''); try{ localStorage.setItem(k,JSON.stringify({ts:ts,s:str})); }catch(e){ try{ localStorage.removeItem(k); }catch(_){} } } }catch(e){} }
+function protBaseEtat(ts){ try{ const o=JSON.parse(localStorage.getItem('pilotage_basestate_'+protPid())||'null'); return (o&&o.ts&&o.ts===ts&&o.s)?o.s:''; }catch(e){ return ''; } }
 window.protBaseSet=protBaseSet;
 function protOk(v){ const P=window._protInst; if(P) P.charge=(v!==false); if(v!==false){ try{ const p=lsEtatPid(); if(p) localStorage.setItem('pilotage_state_pid',p); }catch(e){} } }   /* état en mémoire validé : la copie de l'appareil est désormais celle de ce workspace */
 /* Garde-fous de sauvegarde (moteur protEng) : aucune sauvegarde tant que le chargement n'est pas terminé et validé, refus d'écraser par un état beaucoup plus petit ou plus ancien, copie de l'état précédent avant écriture */
@@ -8210,9 +8215,9 @@ async function initSupabaseSyncImpl(opt){
     }
     try{ if(pidNow) localStorage.setItem('pilotage_pid', pidNow); }catch(e){}
     const nr = remote&&remote.data ? (remote.data.tasks||[]).length : 0, nl = (state.tasks||[]).length;
-    const adopt=(sansCopie)=>{ sbHold=false;
+    const adopt=(sansCopie,donnees)=>{ sbHold=false;
       if(!sansCopie) protCopie('Avant d’afficher la version en ligne (démarrage)');
-      state = mergeState(remote.data);
+      state = mergeState(donnees||remote.data);
       try{ userRebase(); }catch(e){} undoReset();
       try{ lsEtatSet(lightJSON(state)); localStorage.setItem('pilotage_synced','1'); }catch(e){}
       sbDirty(false); protBaseSet(remote.updated_at); protOk(true);
@@ -8229,9 +8234,35 @@ async function initSupabaseSyncImpl(opt){
     const diffCnt = !!(cR && Object.keys(cR).some(k=>cL[k]!==cR[k]));
     const conflit = !!(remote && remote.data && sbDirty() && (autre || (!baseTs && diffCnt)));
     /* copie locale périmée (l'appareil n'a pas pu l'enregistrer, stockage plein) : elle ne contient pas les dernières saisies, elle n'est jamais envoyée ; la version en ligne est adoptée */
-    if(remote && remote.data && lsKo && lsKo===pidNow){ adopt(true); return; }
+    if(remote && remote.data && lsKo && lsKo===pidNow){ protCopie('Copie de cet appareil avant la version en ligne (copie périmée)'); adopt(true); return; }
     if(conflit){
-      adopt(); setTimeout(()=>{ try{ miniAlert('Des modifications de cet appareil n’avaient pas encore été enregistrées en ligne et un autre appareil a enregistré entre-temps. La version en ligne est affichée ; vos modifications sont gardées de côté (bouton 🛟).'); }catch(e){} },400);
+      /* saisies non envoyées + version en ligne plus récente : copie datée AVANT toute adoption, puis fusion à trois (base = état commun connu), repli ajouts seulement, dernier recours version en ligne seule. Rien n'est mis de côté sauf un même champ changé des deux côtés. */
+      const avant=lightJSON(state), cloud=mergeState(remote.data), diff=(avant!==lightJSON(cloud));
+      if(!diff){ adopt(true); window._initTry=0; return; }
+      const copieOk=protCopie('Vos modifications avant la version en ligne (démarrage)');
+      const now=Date.now(); _concil.t=_concil.t.filter(x=>now-x<120000); const boucle=_concil.t.length>=3; _concil.t.push(now);
+      let fus=null, avecBase=false;
+      if(!boucle){
+        let baseObj=null; try{ const bs=protBaseEtat(baseTs); if(bs) baseObj=JSON.parse(lightJSON(mergeState(heavyParse(bs)))); }catch(e){ baseObj=null; }
+        if(baseObj){ try{ fus=window.protEng.fusion3(baseObj, JSON.parse(avant), JSON.parse(lightJSON(cloud))); if(!fus||!fus.etat||typeof fus.etat!=='object') fus=null; else avecBase=true; }catch(e){ fus=null; } }
+        if(!fus){ try{ fus=window.protEng.fusionner(JSON.parse(JSON.stringify(cloud)), JSON.parse(avant)); if(!fus||!fus.etat) fus=null; }catch(e){ fus=null; } }
+      }
+      let etatFus=null; if(fus){ try{ etatFus=mergeState(fus.etat); }catch(e){ etatFus=null; fus=null; } }
+      adopt(true, etatFus?fus.etat:null);
+      const vraisConf=(fus&&avecBase)?(fus.liste||[]).filter(p=>!/\/(majLe|majPar|_ptSig|_a)( |$)/.test(String(p))):[];   /* champs techniques (date/auteur de mise à jour) : jamais signalés */
+      const ajoutes=fus?(fus.ajoutes|0):0, conflits=vraisConf.length;
+      if(fus&&ajoutes>0){ sbDirty(true); setSyncStatus('pending','Enregistrement…'); clearTimeout(sbSyncTimer); sbSyncTimer=setTimeout(pushToSupabase,400); }
+      const sec=copieOk?' Une copie de vos modifications est gardée dans 🛟 Sauvegardes de sécurité.':' ⚠ La copie de secours n’a pas pu être écrite.';
+      let msg='';
+      if(!fus) msg='La version en ligne est affichée. Vos modifications n’ont pas pu être rattachées automatiquement : elles sont dans 🛟 Sauvegardes de sécurité.'+(copieOk?'':' ⚠ La copie de secours n’a pas pu être écrite.');
+      else if(conflits>0){
+        const noms=vraisConf.slice(0,3).map(p=>{ const m=String(p).match(/^\/?(\w+)\[([^\]]+)\](\/[^ ]+)?/); if(!m) return p||'(élément)'; let nom=''; try{ const it=(state[m[1]]||[]).find(x=>x&&String(x.id)===m[2]); nom=it&&(it.quoi||it.nom||it.titre||it.theme)||''; }catch(e){} return (nom?'« '+nom+' »':m[1]+' '+m[2])+(m[3]?' (champ '+m[3].slice(1).replace(/\//g,' › ')+')':'')+(/\((supprimé|retiré)/.test(p)?' ('+p.slice(p.indexOf('(')+1,-1)+')':''); });
+        msg=(ajoutes>0?'Vos modifications ont été rattachées à la version en ligne, sauf '+(conflits>1?conflits+' éléments changés des deux côtés':'un élément changé des deux côtés')+' : ':'La version en ligne est affichée. Changé des deux côtés : ')+noms.join(' ; ')+(conflits>3?' …':'')+'. La version en ligne a été gardée ; votre valeur est dans 🛟 Sauvegardes de sécurité.'+(copieOk?'':' ⚠ La copie de secours n’a pas pu être écrite.');
+      }
+      else if(ajoutes>0) msg=avecBase?'Vos modifications ont été rattachées à la version en ligne.':'Vos ajouts ont été rattachés à la version en ligne. Les changements faits sur des éléments existants ne peuvent pas être rattachés sans base : ils sont dans 🛟 Sauvegardes de sécurité.';
+      if(fus&&!avecBase&&!(ajoutes>0)) msg='La version en ligne est affichée ; aucun ajout de cet appareil n’était à reporter. Votre ancienne version est dans 🛟 Sauvegardes de sécurité.';
+      if(msg) setTimeout(()=>{ try{ miniAlert(msg); }catch(e){} },400);
+      window._initTry=0; setTimeout(()=>{ try{ window.protNotifierOrphelins(window._protInst); }catch(e){} },1500);
       return;
     }
     if(remote && remote.data && !sbDirty()){

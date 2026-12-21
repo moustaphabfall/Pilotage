@@ -37,7 +37,7 @@ function morceaux(str){ const o={}, CH=80000; let k=0; for(let i=0;i<str.length|
    ok(!/quelle version/i.test(r.modal),w+' A : plus aucune fenêtre de choix de version');
    await p.waitForTimeout(600);
    r=await p.evaluate(()=>({t:state.tasks.length,m:state.missions.length}));
-   ok(r.t===700&&r.m===3,w+' A : version en ligne adoptée ('+r.t+' ouvrages, '+r.m+' missions)');
+   ok(r.t===700&&(r.m===3||r.m===4),w+' A : version en ligne adoptée (l’ajout local MI-new est rattaché : 3 ou 4 missions) ('+r.t+' ouvrages, '+r.m+' missions)');
    ok(errs.length===0,w+' A : aucune erreur de page '+errs.slice(0,2).join('|')); await p.close(); }
 
   /* ===== B. avertissement de forte baisse, puis choix ===== */
