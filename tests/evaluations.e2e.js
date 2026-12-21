@@ -92,7 +92,7 @@ const LEC={message:'six questions lues',questions:[
  await p.click('[data-evl="ef_nouvelle"]'); await p.waitForTimeout(150);
  ok(await p.evaluate(()=>document.querySelectorAll('[data-efq]').length===1),'seuls les questionnaires validés sont proposés');
  await p.click('[data-evl="ef_save"]'); ok(await p.evaluate(()=>!document.getElementById('efE').hidden),'titre requis'); await p.fill('#efT','Évaluation finale'); await p.click('[data-evl="ef_save"]'); ok(await p.evaluate(()=>!document.getElementById('efE').hidden),'questionnaire requis');
- await p.click('[data-efq]'); await p.fill('#efM','ab'); await p.click('[data-evl="ef_save"]'); ok(await p.evaluate(()=>/Durée/.test(document.getElementById('efE').textContent)),'durée invalide refusée'); await p.fill('#efM','30'); await p.click('[data-evl="ef_save"]'); await p.waitForTimeout(200);
+ await p.click('[data-evl="ef_dep_anc"]'); await p.click('[data-efq]'); await p.fill('#efM','ab'); await p.click('[data-evl="ef_save"]'); ok(await p.evaluate(()=>/Durée/.test(document.getElementById('efE').textContent)),'durée invalide refusée'); await p.fill('#efM','30'); await p.click('[data-evl="ef_save"]'); await p.waitForTimeout(200);
  ok(await p.evaluate(()=>state.evalSessions.length===1&&state.evalSessions[0].statut==='brouillon'&&state.evalSessions[0].dureeMin===30),'évaluation créée en brouillon');
  ok(await p.evaluate(()=>/Brouillon/.test(document.querySelector('.evlSt').innerText)),'statut Brouillon visible');
  await p.click('[data-evl="ef_envoyer"]'); await p.waitForTimeout(200); ok(await p.evaluate(()=>/aucun élève/.test(document.body.innerText)),'envoi refusé : aucun élève'); await okAlerte(p);
