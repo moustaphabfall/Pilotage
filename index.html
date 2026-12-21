@@ -10574,7 +10574,7 @@ function archTreeHtml(o,only){
     ${only?'':'<div style="margin-top:10px"><button type="button" class="primary" onclick="archAddBat()">＋ Ajouter un bâtiment</button></div>'}
   </div>`;
 }
-function archLvHtml(bid,o){ const L=o.filter(n=>state.nivBat[n]===bid);
+function archLvHtml(bid,o){ if(window.pgSansNiveaux&&pgSansNiveaux()) return ''; const L=o.filter(n=>state.nivBat[n]===bid);
   return '<div class="pa-grid" id="archLv">'+L.map((n,i)=>'<button type="button" class="pa-app lv-t" data-lv="'+esc(n)+'"><span class="pa-ic lv-n">'+(L.length-i)+'</span><span class="pa-lb">'+esc(n)+'</span></button>').join('')+'<button type="button" class="pa-app" onclick="archLvNew()"><span class="pa-ic">＋</span><span class="pa-lb">Créer un niveau</span></button></div><div id="archLvF"></div>'; }
 window.archLvNew=function(){ const f=document.getElementById('archLvF'); if(!f) return; f.innerHTML='<div class="pa-f" style="margin-top:6px"><label>Nom du niveau</label><div style="display:flex;gap:8px"><input type="text" id="archLvN" placeholder="R+1" style="flex:1" onkeydown="if(event.key===\'Enter\')archLvOk()"><button type="button" class="primary" onclick="archLvOk()">Valider</button></div></div>'; const i=document.getElementById('archLvN'); if(i) i.focus(); };
 window.archLvOk=function(){ const v=((document.getElementById('archLvN')||{}).value||'').trim(); if(!v) return; const bid=(window.__paApp||'').split(':')[1]; if(state.niveaux.some(x=>x.toLowerCase()===v.toLowerCase())){ miniAlert('Ce niveau existe déjà.'); return; } archEns(); const ord=nbOrder().slice(); state.niveaux.push(v); state.nivBat[v]=bid||state.batiments[0].id; ord.push(v); nbRibSave(ord); };
@@ -10601,7 +10601,8 @@ window.paIsAdmin=function(){ const P=window.PILOTAGE_PROJET; return !P||P.mrole=
 window.paIvRestore=function(){ const h=document.getElementById('paIvHost'), pg=document.getElementById('page-interloc'); if(!h||!pg) return; [...h.children].forEach(c=>pg.appendChild(c)); };
 { const cm0=window.closeModal; if(cm0&&!cm0.__pa){ const cm=function(){ try{ paIvRestore(); }catch(e){} window.__paApp=''; window.__paEdit=false; const w=document.getElementById('paWin'); if(w) w.remove(); return cm0.apply(this,arguments); }; cm.__pa=1; window.closeModal=cm; } }
 const PA_APPS_ALL=[['interv','👥','Intervenants'],['phases','🚦','Phases'],['archi','🏛','Architecture'],['lots','🧱','Gestion des lots'],['obj','🎯','Objectifs planning']];
-function paAppsVisible(){ try{ if(window.pilotageType && pilotageType()!=='entreprise_generale') return PA_APPS_ALL.filter(x=>x[0]!=='lots'); }catch(e){} return PA_APPS_ALL; }
+function paAppsVisible(){ try{ if(window.pgSansNiveaux&&pgSansNiveaux()) return PA_APPS_ALL.filter(x=>!['lots','archi','obj'].includes(x[0]));   /* v629 : BE = ni niveaux (Architecture) ni objectifs par niveau */
+  if(window.pilotageType && pilotageType()!=='entreprise_generale') return PA_APPS_ALL.filter(x=>x[0]!=='lots'); }catch(e){} return PA_APPS_ALL; }
 const PA_LOTS=[['CEA','🎨','Lots CEA','Corps d’état architecturaux'],['GO','🏗️','Lots gros œuvre / structure','Gros œuvre / Structure'],['CC','🏠','Lots clos couvert','Clos et couvert'],['CET','⚙️','Lots CET','Corps d’état techniques']];
 function paBtns(items,onclickFn){ return '<div class="pa-grid">'+items.map(x=>!x?'<span></span>':'<button type="button" class="pa-app" onclick="'+onclickFn+'(\''+x[0]+'\')"><span class="pa-ic">'+x[1]+'</span><span class="pa-lb">'+esc(x[2])+'</span></button>').join('')+'</div>'; }
 window.paOpen=function(k){ window.__paApp=k||''; projParamEdit(); };
@@ -19803,8 +19804,28 @@ document.addEventListener('click',ev=>{ const b=ev.target.closest&&ev.target.clo
   window.pilotageType=function(){ const p=window.PILOTAGE_PROJET; return pgTypeKey((p&&p.type) || (typeof state!=='undefined'&&state&&state.projet&&state.projet.type) || 'entreprise_generale'); };
   window.pilotageModuleName=function(){ const t=pilotageType(); return t==='nettoyage' ? 'Pilotage Nettoyage' : t==='logistique' ? 'Pilotage Logistique' : 'Been11'; };
   /* Espace de type BE : masque les boutons de vue/filtre/plan de la base Travaux (pjViewBtn/pjFiltBtn/pjPlanBtn/pjBackBtn), inutiles dans ce type d'espace */
+  /* v629 : espace Bureau d'études (activité Ingénierie) = aucune notion de niveau dans l'interface.
+     Les niveaux déjà saisis restent dans les données (rien n'est effacé) : on les masque seulement.
+     Les espaces Construction (et les autres) gardent leurs niveaux. */
+  window.pgSansNiveaux=function(){ try{ return window.pilotageType()==='bureau_etudes'; }catch(_){ return false; } };
   (function(){
-   function applyBeNoPj(){ try{ document.body.classList.toggle('be-no-pj', window.pilotageType()==='bureau_etudes'); }catch(_){} }
+   const CSS='body.pg-sans-niv .pg-sn-off{display:none !important}';
+   try{ const st=document.createElement('style'); st.id='pgSansNivCss'; st.textContent=CSS; document.head.appendChild(st); }catch(_){}
+   const LAB=/^\s*(vers le |tous les )?niveaux?\b/i, IDN=/(^|[-_])niv(eau|eaux)?($|[-_])|niveau/i;
+   function hideEl(el){ if(el&&!el.classList.contains('pg-sn-off')) el.classList.add('pg-sn-off'); }
+   function sweep(root){ try{ if(!window.pgSansNiveaux()) return; root=root||document;
+     root.querySelectorAll('select,input,textarea').forEach(c=>{ const id=(c.id||'')+' '+(c.name||'')+' '+(c.dataset&&(c.dataset.f||c.dataset.k||'')); if(!IDN.test(id)||/zone|niveau-?de-?charge/i.test(id)) return;
+       const w=c.closest('.field,.pa-f,.tf-row,label'); hideEl(w||c); });
+     root.querySelectorAll('.field > label:first-child, .pa-f > label:first-child').forEach(l=>{ if(LAB.test(l.textContent||'')) hideEl(l.parentElement); });
+     root.querySelectorAll('[data-niv],[data-lv],.niv-lbl,#travauxNiveauTabs,.niveau-tabs,.nb-head,#pgNiv,.vgSbtn[data-k="niv"],.vgLvl').forEach(hideEl);
+     root.querySelectorAll('dl.pm-b dt').forEach(dt=>{ if(LAB.test(dt.textContent||'')){ hideEl(dt); if(dt.nextElementSibling&&dt.nextElementSibling.tagName==='DD') hideEl(dt.nextElementSibling); } });
+     root.querySelectorAll('[data-df="niveau"]').forEach(c=>hideEl(c.closest('.field')||c));
+     root.querySelectorAll('select').forEach(c=>{ const f=c.options&&c.options[0]; if(f&&/^\s*(niveau \(tous\)|tous les niveaux)\s*$/i.test(f.text)) hideEl(c.closest('label')||c); });
+   }catch(_){} }
+   let tm=0; function later(){ if(tm) return; tm=setTimeout(()=>{ tm=0; sweep(); },30); }
+   window.pgSweepNiveaux=sweep;
+   try{ new MutationObserver(later).observe(document.documentElement,{childList:true,subtree:true}); }catch(_){}
+   function applyBeNoPj(){ try{ document.body.classList.toggle('be-no-pj', window.pilotageType()==='bureau_etudes'); document.body.classList.toggle('pg-sans-niv', window.pgSansNiveaux()); sweep(); }catch(_){} }
    applyBeNoPj();
    try{ const ra=window.renderAll; if(typeof ra==='function'){ window.renderAll=function(){ const r=ra.apply(this,arguments); applyBeNoPj(); return r; }; } }catch(_){}
   })();
@@ -20002,7 +20023,7 @@ const PG_FEATS=[
     {k:'cadre.suivi',l:'✅ Cadre Suivi',o:['État','Notes'],d:['etat','emetteur','indice','liens','code','numero','ouvrage']}
   ];
   PG_CADRES.forEach(c=>PG_FEATS.push({k:c.k,l:c.l,subs:c.o.map(x=>({k:'ch.o.'+x,l:'Ouvrage · '+x})).concat(c.d.map(x=>({k:'ch.d.'+x,l:'Document · '+PG_DL[x]})))}));
-  window.pgFieldOn=function(t,k){ const p=PJ(); if(!p||p.role==='admin') return true; for(const c of PG_CADRES){ if((t==='o'?c.o:c.d).includes(k)) return pgCan(c.k)&&pgCan('ch.'+t+'.'+k); } return true; };
+  window.pgFieldOn=function(t,k){ if(String(k).toLowerCase()==='niveau'&&window.pgSansNiveaux&&window.pgSansNiveaux()) return false; const p=PJ(); if(!p||p.role==='admin') return true; for(const c of PG_CADRES){ if((t==='o'?c.o:c.d).includes(k)) return pgCan(c.k)&&pgCan('ch.'+t+'.'+k); } return true; };
   function pgFields(){ const p=PJ(); const css=[]; if(p&&p.role!=='admin'){ PG_CADRES.forEach(c=>c.d.forEach(k=>{ if(!pgFieldOn('d',k)) css.push('.modal .field:has([data-df="'+k+'"])'); })); }
     let el=document.getElementById('pgxFld'); if(!el){ el=document.createElement('style'); el.id='pgxFld'; document.head.appendChild(el); } el.textContent=css.length?css.join(',')+'{display:none!important}':''; hideOuv(); }
   function hideOuv(){ const p=PJ(); if(!p||p.role==='admin') return; document.querySelectorAll('dl.pm-b dt').forEach(dt=>{ const l=dt.textContent.trim(); const f=PG_CADRES.some(c=>c.o.includes(l)); if(!f) return; const on=pgFieldOn('o',l); dt.style.display=on?'':'none'; if(dt.nextElementSibling&&dt.nextElementSibling.tagName==='DD') dt.nextElementSibling.style.display=on?'':'none'; }); }
@@ -26306,7 +26327,8 @@ nav.tab-menu button.tab,#pjBar .pj-it,#pjBar .pj-n{border-radius:7px !important}
   if(!P&&!(C.projets&&C.projets.length)) return;
   const cid=pid||C.cur, cur=P?{id:P.id,nom:P.nom}:{id:cid,nom:((C.projets||[]).find(x=>x.id===cid)||{}).nom||''};
   const L=(P&&P.projets&&P.projets.length)?P.projets:((C.projets&&C.projets.length)?C.projets:[cur]);
-  const niv=ready?(S.niveaux||[]):((C.niv&&C.niv[cur.id])||[]);
+  const sansNiv=(()=>{ try{ const q=(L.find(x=>x.id===cur.id)||P||{}); let k=q.type; try{ k=window.pgTypeKey?window.pgTypeKey(k):k; }catch(_){} return k==='bureau_etudes'; }catch(_){ return false; } })();   /* v629 : espace BE = aucun niveau dans le menu */
+  const niv=sansNiv?[]:(ready?(S.niveaux||[]):((C.niv&&C.niv[cur.id])||[]));
   if(P){ const nc=JSON.stringify({cur:cur.id,projets:L.map(x=>({id:x.id,nom:x.nom,type:x.type,mlots:x.mlots||null})),niv:ready?Object.assign({},C.niv||{},{[cur.id]:niv}):(C.niv||{})}); if(nc!==JSON.stringify(C)){ try{ localStorage.setItem('pj_cache',nc); }catch(_){} } }
   let act=null; try{ act=travauxNiveauActif; }catch(_){}
   const onTrav=(document.querySelector('#tabMenu .tab.active')||{}).dataset&&document.querySelector('#tabMenu .tab.active').dataset.page==='travaux';
@@ -26324,7 +26346,7 @@ nav.tab-menu button.tab,#pjBar .pj-it,#pjBar .pj-n{border-radius:7px !important}
   const shA=shut();
   const item=x=>{ const c=(L.length===1)||x.id===cur.id;
     return '<button type="button" class="pj-it'+(c?' cur':'')+'" data-pj="'+esc(x.id)+'"><span class="pj-nm">'+esc(x.nom)+'</span>'+tag(x)+'</button>'
-     +(c?'<div class="pj-lvw"><div class="pj-lv">'+niv.map(n=>'<button type="button" class="pj-n'+((onTrav&&n===act)?' on':'')+'" data-niv="'+esc(n)+'">'+esc(n)+'</button>').join('')+'</div></div>':''); };
+     +(c&&niv.length?'<div class="pj-lvw"><div class="pj-lv">'+niv.map(n=>'<button type="button" class="pj-n'+((onTrav&&n===act)?' on':'')+'" data-niv="'+esc(n)+'">'+esc(n)+'</button>').join('')+'</div></div>':''); };
   const actVis=a=>L.some(x=>actOf(x)===a[0])&&(!UACT||!['ing','con'].includes(a[0])||UACT.includes(a[0]));
   const html='<div class="pj-lbl">Activité</div>'+ACT.filter(actVis).map(a=>{
     const xs=L.filter(x=>actOf(x)===a[0]), op=shA['act:'+a[0]]==null?(a[0]===curAct):!shA['act:'+a[0]];
@@ -26795,13 +26817,14 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
  const paInfer=t=>(t.mbf&&t.mbf.pieceArchi)||({mur:'Murs / cloisons',sol:'Sols',plafond:'Plafonds'})[t.support]||'';
  const MBF=['emetteur','phase','periode','zone','discipline','type','numero','indice'];
  /* colonnes de l'ouvrage modifiables directement dans le tableau (confirmation si une valeur existait) */
+ const SN=()=>{ try{ return !!(window.pgSansNiveaux&&window.pgSansNiveaux()); }catch(_){ return false; } };   /* v629 : espace BE = ni colonne ni filtre « Niveau » */
  const TED=['tache','niveau','batiment','ouvrage'];
  const DEF=['projet','niveau','batiment','pieceArchi','piece','ouvrage','tache'];
  const CW0={projet:160,niveau:110,batiment:140,piece:170,ouvrage:200,tache:300,metier:160,etat:120,debut:110,fin:110,avancement:110, emetteur:110, phase:90, periode:100, zone:90, discipline:110, type:90, numero:80, indice:80, code:380, pieceArchi:170};
  let CW=LS('pj_cw',{})||{}; const cw=k=>Math.max(50,+CW[k]||CW0[k]||160);
  (function(){ try{ if(!localStorage.getItem('pj_cols_v2')){ const c=LS('pj_cols',null); if(c&&!c.includes('pieceArchi')){ const i=c.indexOf('niveau'); c.splice(i>=0?i+1:c.length,0,'pieceArchi'); LSset('pj_cols',c); } localStorage.setItem('pj_cols_v2','1'); } }catch(_){} })();
  (function(){ try{ if(!localStorage.getItem('pj_cols_v3')){ const c=LS('pj_cols',null); if(c&&!c.includes('batiment')){ const i=c.indexOf('niveau'); c.splice(i>=0?i+1:c.length,0,'batiment'); LSset('pj_cols',c); } localStorage.setItem('pj_cols_v3','1'); } }catch(_){} })();
- const colsOn=()=>{ try{ if(window.DimProps) window.DimProps.regCols(COLS); }catch(_){} const c=(LS('pj_cols',DEF)||DEF).filter(k=>COLS[k]); return c.length?c:DEF; };
+ const colsOn=()=>{ try{ if(window.DimProps) window.DimProps.regCols(COLS); }catch(_){} const c=(LS('pj_cols',DEF)||DEF).filter(k=>COLS[k]&&!(k==='niveau'&&SN())); return c.length?c:DEF; };
  let FL={niv:[],met:[],etat:[],bat:[],coord:[],lot:[],from:'',to:'',metLock:'',metLockNom:'',projLock:''}; /* aucun filtre actif au démarrage ; metLock/projLock = filtres verrouillés (mode dimensionnement), non persistés */
  try{ const sv=LS('pj_fl',null); if(sv&&typeof sv==='object'){ ['niv','met','etat','bat','coord','lot','dos','prj','rub'].forEach(k=>{ if(Array.isArray(sv[k])) FL[k]=sv[k]; }); FL.from=sv.from||''; FL.to=sv.to||''; } }catch(_){}
  /* v608 : filtres Dossier / Projet / Type de document (les clés peuvent manquer après une réinitialisation : lecture sûre) */
@@ -26811,7 +26834,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
  const dpPrjOf=x=>{ try{ return window.docParam?window.docParam.projet(dpDoc(x)):''; }catch(_){ return ''; } };
  const dpDosOf=x=>(dpDoc(x)&&dpDoc(x).dossier==='travail')?'travail':'projet';
  let SORT=LS('pj_sort',null);
- const nAct=()=>(FL.bat.length?1:0)+(FL.coord.length?1:0)+(FL.lot.length?1:0)+(FL.niv.length?1:0)+(FL.met.length?1:0)+(FL.etat.length?1:0)+((FL.from||FL.to)?1:0)+(flA('dos').length?1:0)+(flA('prj').length?1:0)+(flA('rub').length?1:0);
+ const nAct=()=>(FL.bat.length?1:0)+(FL.coord.length?1:0)+(FL.lot.length?1:0)+((FL.niv.length&&!SN())?1:0)+(FL.met.length?1:0)+(FL.etat.length?1:0)+((FL.from||FL.to)?1:0)+(flA('dos').length?1:0)+(flA('prj').length?1:0)+(flA('rub').length?1:0);
  const saveFl=()=>{ LSset('pj_fl',FL); };
  const frDate=d=>{ const v=String(d==null?'':d).trim(); let m=/^(\d{4})-(\d{2})-(\d{2})/.exec(v); if(m) return m[3]+'/'+m[2]+'/'+m[1]; m=/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})/.exec(v); if(m) return ('0'+m[1]).slice(-2)+'/'+('0'+m[2]).slice(-2)+'/'+m[3]; return '\u2014'; };
  /* ---------- données ---------- */
@@ -26846,7 +26869,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
   if(FL.metLock&&r.metId!==FL.metLock&&(r.metier||'').trim().toLowerCase()!==(FL.metLockNom||'').trim().toLowerCase()) return false;
   if(beOn()&&FL.metLock){ const mA=missionActive(); if(mA){ if(!window.beOuvrageDansMission(r.t,mA)) return false; } else return false; }
   else if(FL.projLock&&r.projet!==FL.projLock) return false;
-  if(FL.niv.length&&!FL.niv.includes(r.niveau)) return false;
+  if(FL.niv.length&&!SN()&&!FL.niv.includes(r.niveau)) return false;
   if(FL.etat.length&&!FL.etat.includes(r.etatK)) return false;
   if(FL.met.length&&!FL.met.includes(r.metId)) return false;
   if(FL.from||FL.to){ const a=r.debut||r.fin, b=r.fin||r.debut; if(!a) return false; if(FL.from&&b<FL.from) return false; if(FL.to&&a>FL.to) return false; }
@@ -27068,7 +27091,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
   const a=(on)=>on?' act':'';
   let dOn=false; try{ dOn=(mode==='etude'&&view==='table'); }catch(_){}
   f.innerHTML=(dOn?'<button type="button" class="fc'+a(FL.bat.length)+'" data-k="bat"><b>Bâtiment</b> · '+esc(sumTxt('bat'))+' ▸</button>':'')
-   +'<button type="button" class="fc'+a(view==='plan'||FL.niv.length)+'" data-k="niv"><b>Niveau</b> · '+esc(sumTxt('niv'))+' ▸</button>'
+   +(SN()?'':'<button type="button" class="fc'+a(view==='plan'||FL.niv.length)+'" data-k="niv"><b>Niveau</b> · '+esc(sumTxt('niv'))+' ▸</button>')
    +(dOn?'<button type="button" class="fc'+a(FL.lot.length)+'" data-k="lot"><b>Lot</b> · '+esc(sumTxt('lot'))+' ▸</button>':'')
    +(dOn?'<button type="button" class="fc'+a(flA('dos').length)+'" data-k="dos"><b>Dossier</b> · '+esc(sumTxt('dos'))+' ▸</button><button type="button" class="fc'+a(flA('prj').length)+'" data-k="prj"><b>Projet</b> · '+esc(sumTxt('prj'))+' ▸</button><button type="button" class="fc'+a(flA('rub').length)+'" data-k="rub"><b>Type de document</b> · '+esc(sumTxt('rub'))+' ▸</button>':'')
    +(dOn?'':'<button type="button" class="fc'+a(FL.etat.length)+'" data-k="etat"><b>État</b> · '+esc(sumTxt('etat'))+' ▸</button>'
@@ -27246,7 +27269,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
   if(SORT&&cs.includes(SORT.k)){ const k=SORT.k, s=SORT.d; R.sort((a,b)=>{ const x=String(a[k]||''), y=String(b[k]||''); const nx=parseFloat(x), ny=parseFloat(y); const c=(k==='pieceArchi')?((PA.indexOf(x)<0?99:PA.indexOf(x))-(PA.indexOf(y)<0?99:PA.indexOf(y))):(k==='avancement'&&!isNaN(nx)&&!isNaN(ny))?nx-ny:x.localeCompare(y,'fr',{numeric:true}); return c*s; }); }
   const P=window.PILOTAGE_PROJET||{}, pn=P.nom||(ST().projet&&ST().projet.nom)||'';
   const chips=[]; const S=ST();
-  if(FL.niv.length) chips.push(['niv','Niveau',sumTxt('niv')]); if(FL.from||FL.to) chips.push(['chrono','Chronologie',sumTxt('chrono')]); if(FL.etat.length) chips.push(['etat','État',sumTxt('etat')]); if(FL.met.length) chips.push(['met','Métier',sumTxt('met')]);
+  if(FL.niv.length&&!SN()) chips.push(['niv','Niveau',sumTxt('niv')]); if(FL.from||FL.to) chips.push(['chrono','Chronologie',sumTxt('chrono')]); if(FL.etat.length) chips.push(['etat','État',sumTxt('etat')]); if(FL.met.length) chips.push(['met','Métier',sumTxt('met')]);
   const cell=(r,k)=>cell0(r,k).replace('@@PEN@@','<span class="pjd-slot"><button type="button" class="pjd-edb" data-edtache aria-label="Renommer la désignation" title="Renommer la désignation">✎</button></span>')+((k==='nom'&&r._nf)?'<em class="pjd-nf"> · aucune pièce jointe</em>':'');
   /* Icônes de pièces liées (Note de calcul / Plan de ferraillage), directement sur la ligne de
      l'ouvrage en mode Exé — évite de devoir ouvrir l'ouvrage pour savoir si le dimensionnement a déjà
@@ -27410,7 +27433,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
    else if(k==='traitplan'){ if(window.docTrait) window.docTrait.choisirPlan(); }
    else if(k==='filt'){ filtToggle(); }
    else if(k==='mbf'){ exportMbf(); }
-   else if(k==='props'){ popOpen(a,'<div class="pp-t">Propriétés</div>'+Object.keys(COLS).filter(c=>c.indexOf('p:')!==0).map(c=>'<label class="pp-i"><input type="checkbox" data-c="'+c+'"'+(colsOn().includes(c)?' checked':'')+'><span>'+COLS[c]+'</span></label>').join('')+'<button type="button" class="pp-lnk" data-def="1">Colonnes par défaut</button>'+(window.DimProps?window.DimProps.propsPopHtml(window.__dpPopTs||'',colsOn()):''),d=>{
+   else if(k==='props'){ popOpen(a,'<div class="pp-t">Propriétés</div>'+Object.keys(COLS).filter(c=>c.indexOf('p:')!==0&&!(c==='niveau'&&SN())).map(c=>'<label class="pp-i"><input type="checkbox" data-c="'+c+'"'+(colsOn().includes(c)?' checked':'')+'><span>'+COLS[c]+'</span></label>').join('')+'<button type="button" class="pp-lnk" data-def="1">Colonnes par défaut</button>'+(window.DimProps?window.DimProps.propsPopHtml(window.__dpPopTs||'',colsOn()):''),d=>{
      const dpTs=d.querySelector('[data-dppopts]'); if(dpTs) dpTs.onchange=()=>{ window.__dpPopTs=dpTs.value; popClose(); setTimeout(()=>{ const b=document.querySelector('[data-act="props"]'); if(b) b.click(); },0); };
      d.querySelectorAll('[data-dpcol]').forEach(i=>i.onchange=()=>{ let cs=colsOn(); const c=i.dataset.dpcol; if(i.checked&&!cs.includes(c)){ cs.push(c); try{ window.DimProps.regCols(COLS); const pr=window.DimProps.colProp(c); if(pr) COLS[c]=pr.lbl; }catch(_){} } if(!i.checked) cs=cs.filter(k=>k!==c); LSset('pj_cols',cs); dbRender(); });
      d.querySelectorAll('[data-c]').forEach(i=>i.onchange=()=>{ let cs=colsOn(); const c=i.dataset.c; if(i.checked&&!cs.includes(c)){ cs=Object.keys(COLS).filter(k=>cs.includes(k)||k===c); } if(!i.checked) cs=cs.filter(k=>k!==c); if(!cs.length){ i.checked=true; return; } LSset('pj_cols',cs); dbRender(); });
@@ -27550,7 +27573,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
      compare directement au Lot du document) + projet de la mission */
   /* le verrou de métier ne s'applique pas aux documents (un document n'a pas toujours de métier) ; le verrou de projet ne masque que les documents rattachés à un AUTRE projet : un document déposé avant la mission (sans projet) reste visible */
   if(FL.projLock&&x.projetMission&&x.projetMission!==FL.projLock) return false;
-  if(FL.niv.length&&!FL.niv.includes(x.niveau)) return false;
+  if(FL.niv.length&&!SN()&&!FL.niv.includes(x.niveau)) return false;
   if(FL.bat.length&&!FL.bat.includes(x.batiment)) return false;
   if(FL.lot.length&&!FL.lot.includes(x.discipline)) return false;
   if(flA('dos').length&&!flA('dos').includes(dpDosOf(x))) return false;
@@ -27697,7 +27720,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
   if(ch){ try{ persist(); }catch(_){} } }
  function dbRenderDocs(d){
   try{ gedSyncPlans(); }catch(_){} ensurePlanning(); try{ ensureAutoDocs(); }catch(e){ console.error(e); }
-  const cs=(FL.metLock?['projet','batiment','niveau','nom','typeStructure']:dcolsOn()), P=window.PILOTAGE_PROJET||{}, pn=P.nom||(ST().projet&&ST().projet.nom)||'';
+  const cs=(FL.metLock?['projet','batiment','niveau','nom','typeStructure'].filter(k=>!(k==='niveau'&&SN())):dcolsOn()), P=window.PILOTAGE_PROJET||{}, pn=P.nom||(ST().projet&&ST().projet.nom)||'';
   const GR=(typeof gedRows==='function'?gedRows():[]).filter(g=>!g.snapSrc).map(g=>({id:g.id,ged:true,nom:g.nom||'',docType:g.type||'',niveau:g.niveau||'',discipline:g.corps||'',phase:g.phase||'',indice:g.indice||'',etat:g.statut||'',date:g.date||'',fichier:(g.fichier&&g.fichier.name)||'',taille:(g.fichier&&g.fichier.size)||0,format:(g.fichier&&g.fichier.name&&(/\.([A-Za-z0-9]+)$/.exec(g.fichier.name)||[])[1]||'').toUpperCase(),emetteur:'',periode:'',zone:'',type:'',numero:'',liens:g.liens||[],versions:g.versions||[],_g:g}));
   /* projet : un document peut être rattaché à un projet précis (x.projetMission, mode dimensionnement) ; sinon on garde
      l'ancien comportement (nom du workspace), pour ne rien casser sur les documents existants.
@@ -27713,7 +27736,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
   R=groupDocs(R);
   R.forEach(r=>{ let ps=''; if(r.ged){ try{ ps=gedPlanSrc(r._g)||''; }catch(_){} } r._nf=!r.planning&&!r.fichier&&!ps; r._subs=subsOf(r); });
   window.__pjRows={}; R.forEach(r=>{ window.__pjRows[r.id]={n:(r._subs||[]).length}; });
-  const chips=[]; if(FL.bat.length) chips.push(['bat','Bâtiment',sumTxt('bat')]); if(FL.niv.length) chips.push(['niv','Niveau',sumTxt('niv')]); if(FL.coord.length) chips.push(['coord','Corps d’état',sumTxt('coord')]); if(FL.lot.length) chips.push(['lot','Lot',sumTxt('lot')]); if(flA('dos').length) chips.push(['dos','Dossier',sumTxt('dos')]); if(flA('prj').length) chips.push(['prj','Projet',sumTxt('prj')]); if(flA('rub').length) chips.push(['rub','Type de document',sumTxt('rub')]);
+  const chips=[]; if(FL.bat.length) chips.push(['bat','Bâtiment',sumTxt('bat')]); if(FL.niv.length&&!SN()) chips.push(['niv','Niveau',sumTxt('niv')]); if(FL.coord.length) chips.push(['coord','Corps d’état',sumTxt('coord')]); if(FL.lot.length) chips.push(['lot','Lot',sumTxt('lot')]); if(flA('dos').length) chips.push(['dos','Dossier',sumTxt('dos')]); if(flA('prj').length) chips.push(['prj','Projet',sumTxt('prj')]); if(flA('rub').length) chips.push(['rub','Type de document',sumTxt('rub')]);
   const cell0=(r,k)=>{ let v=r[k]; if(k==='typeStructure'&&r.typeStructureId&&window.tsMiniHtml&&v) return window.tsMiniHtml(r.typeStructureId)+esc(v); if(k==='date') v=frDate(v); else if(k==='etat') v=DET[visaK(v)]; else if(k==='liens') return linkChips(r.liens); else if(k==='indice'){ const n=(r._subs||[]).length; return '<span class="pjd-indw"><span class="pjd-indv">'+esc(v||'')+'</span>'+(n?pjArwBtn(EXP.has(r.id),'data-chev="1"',(EXP.has(r.id)?'Replier':'Déplier')+' les anciens indices',n):'')+'</span>'; } else if(k==='nature') v=natLab(v); else if(k==='fichier') v=v?(v+(r.taille?' · '+fsz(r.taille):'')):'Aucune pièce jointe'; if(k==='nom'&&r.ged){ let src=''; try{ src=gedPlanSrc(r._g)||''; }catch(_){} return esc(v||'')+'<span class="pjd-open" data-dopen="1">OUVRIR</span><span class="pjd-open" data-dupd="1" title="Charger une nouvelle version (nouvel indice)">METTRE À JOUR</span>'; } if(k==='fichier'&&!r.fichier) return '<span class="pjd-add">⬆ Déposer</span>'; return (k==='nom'&&r.contenuHtml?pjDocIc(r):'')+esc(v||'')+(k==='nom'?'<span class="pjd-open" data-dopen="1">OUVRIR</span><span class="pjd-open" data-dupd="1" title="Charger une nouvelle version (nouvel indice)">METTRE À JOUR</span>':''); };
   const pjTags=r=>{ const D=window.docParam; if(!D) return ''; try{ const o=dpDoc(r), dos=dpDosOf(r), rub=dpRubOf(r), mis=D.mission(o); return '<span class="pjd-tags"><span class="pjd-tag'+(dos==='travail'?' w':'')+'">'+(dos==='travail'?'Document de travail':'Dossier projet')+'</span><span class="pjd-tag">Type : '+esc(D.libelles[rub]||rub)+'</span><span class="pjd-tag">Projet : '+esc(D.projet(o))+'</span>'+(mis?'<span class="pjd-tag">Mission : '+esc(mis)+'</span>':'')+'<span class="pjd-open" data-dparams="1" title="Projet, type de document, dossier">PARAMÈTRES</span></span>'; }catch(_){ return ''; } };
   const cell=(r,k)=>{ let h=cell0(r,k); if(k==='nom'&&!r.planning) h+=pjTags(r); if(k!=='nom'||!window.depotDocument) return h; try{ return window.depotDocument.marqueur(r)+h+'<span class="pjd-open" data-dlire="'+esc(r.id)+'" title="Lire le document">LIRE</span>'; }catch(_){ return h; } }; /*DEPOT-hook: marqueur + commande Lire*/
@@ -27754,7 +27777,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
    try{
     const tr=document.querySelector('tr[data-did="'+nd.id+'"]'); if(!tr) return;
     const useTS=FL.metLock&&typeof window.L_typesStructure==='function';
-    const cs=(FL.metLock?['projet','batiment','niveau','nom','typeStructure']:dcolsOn());
+    const cs=(FL.metLock?['projet','batiment','niveau','nom','typeStructure'].filter(k=>!(k==='niveau'&&SN())):dcolsOn());
     const key=useTS?'typeStructure':'docType'; const idx=cs.indexOf(key); if(idx<0) return;
     const td=tr.children[idx+1]; if(!td) return;   /* +1 : colonne gouttière (case à cocher) en tête de ligne */
     let opts;
@@ -27875,7 +27898,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
    else if(k==='add'){ DOCS().unshift({id:'D'+Date.now().toString(36),nom:'Nouveau document',docType:'',niveau:FL.niv[0]||'',emetteur:'',phase:'',periode:'',zone:'',discipline:FL.metLockNom||'',projetMission:FL.projLock||'',type:'',numero:'',indice:'0',format:'',etat:'aemettre',date:(typeof todayISO==='function'?todayISO():''),fichier:'',taille:0,etapeNom:'E'+(nTaches()+1)}); try{ persist(); }catch(_){} dbRender(); const nd=DOCS()[0]; if(nd) openDocFiche(nd.id); }
    else if(k==='creerlier'){ if(window.docTrait) window.docTrait.creerLier([...SEL]); }
    else if(k==='upd'){ if(SEL.size>1) toast('Cochez un seul document à mettre à jour.'); else if(SEL.size===1) openFor([...SEL][0]); else pickDoc(); }
-   else if(k==='props') popOpen(da,'<div class="pp-t">Propriétés du document</div>'+Object.keys(DCOLS).map(c=>'<label class="pp-i"><input type="checkbox" data-c="'+c+'"'+(dcolsOn().includes(c)?' checked':'')+'><span>'+DCOLS[c]+'</span></label>').join('')+'<button type="button" class="pp-lnk" data-def="1">Colonnes par défaut</button>',d=>{
+   else if(k==='props') popOpen(da,'<div class="pp-t">Propriétés du document</div>'+Object.keys(DCOLS).filter(c=>!(c==='niveau'&&SN())).map(c=>'<label class="pp-i"><input type="checkbox" data-c="'+c+'"'+(dcolsOn().includes(c)?' checked':'')+'><span>'+DCOLS[c]+'</span></label>').join('')+'<button type="button" class="pp-lnk" data-def="1">Colonnes par défaut</button>',d=>{
      d.querySelectorAll('[data-c]').forEach(i=>i.onchange=()=>{ let cs=dcolsOn(); const c=i.dataset.c; if(i.checked&&!cs.includes(c)) cs=cs.concat(c); if(!i.checked) cs=cs.filter(k=>k!==c); if(!cs.length){ i.checked=true; return; } LSset('pj_dcols',cs); dbRender(); });
      d.querySelector('[data-def]').onclick=()=>{ LSset('pj_dcols',DDEF); popClose(); dbRender(); }; });
    return true; }
@@ -28833,7 +28856,7 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
 
 /* ===== Mode test : étiquette TEST, bouton Évaluation, demandes d'accès et comptes d'essai (administrateur général) ===== */
 (function(){
-  const VER='v628';
+  const VER='v629';
   window.PILOTAGE_VER=VER;
   const E=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const P=()=>window.PILOTAGE_PROJET||{}, glob=()=>!!P().global, ACC=b=>window.PILOTAGE_ACC?window.PILOTAGE_ACC(b):Promise.reject(new Error('Hors connexion'));
@@ -29894,6 +29917,7 @@ html[data-theme="sombre"] #pjGraph .pjgt-barlab{color:#FFE9A3}
   const fdFull=v=>{ const t=String(v||'').slice(0,10).split('-'); return t.length===3&&t[0].length===4?t[2]+'/'+t[1]+'/'+t[0]:''; };
   const KIND_ICON={projet:'🏗',bat:'🏢',niveau:'🧱',zone:'📍'};
   /* Arbre Projet → Bâtiments → Niveaux → Pièces (zonesChantier, imbriquées) → Ouvrages (tâches, imbriquées par parentTaskId) */
+  const SANSNIV=()=>{ try{ return !!(window.pgSansNiveaux&&window.pgSansNiveaux()); }catch(_){ return false; } };
   function ganttBuildTree(T,tn){
     try{ archEns(); }catch(_){}
     const zonesAll=(state.zonesChantier||[]).slice();
@@ -29906,7 +29930,7 @@ html[data-theme="sombre"] #pjGraph .pjgt-barlab{color:#FFE9A3}
     const nivNode=n=>({key:'gn:'+n,kind:'niveau',label:(typeof nbLab==='function'?nbLab(n):n),children:(zonesTop[n]||[]).map(zoneNode).concat((tasksAt[n+'|']||[]).map(taskNode))});
     const batNode=b=>({key:'gb:'+b.id,kind:'bat',label:b.nom||'Bâtiment',children:nbOrder().filter(n=>(state.nivBat||{})[n]===b.id).map(nivNode)});
     const pn=(window.PILOTAGE_PROJET||{}).nom||(state.projet&&state.projet.nom)||'Projet';
-    const root={key:'gp:root',kind:'projet',label:pn,children:(state.batiments||[]).map(batNode)};
+    const root={key:'gp:root',kind:'projet',label:pn,children:(SANSNIV()?T.filter(t=>!t.parentTaskId).map(taskNode):(state.batiments||[]).map(batNode))};   /* v629 : espace BE = ouvrages directement sous le projet, sans bâtiment ni niveau */
     (function agg(node){
       if(node.kind==='task'){ const info=tn(node.task); node.r1=info.r1||''; node.r2=info.r2||''; node.col=info.col; node.v=info.v; node.d1=info.d1; node.d2=info.d2; node.lab=info.c+(info.l?' — '+info.l:''); node.children.forEach(agg); node.count=1+node.children.reduce((s,c)=>s+c.count,0); return; }
       node.children.forEach(agg);
@@ -29918,7 +29942,7 @@ html[data-theme="sombre"] #pjGraph .pjgt-barlab{color:#FFE9A3}
   function ganttFlatten(node,depth,out){ const hasKids=!!(node.children&&node.children.length), collapsed=ganttCollapsed.has(node.key); out.push({node,depth,hasKids,collapsed}); if(hasKids&&!collapsed) node.children.forEach(c=>ganttFlatten(c,depth+1,out)); }
   function ganttHtml(T,tn,EU,inE,outE){
     const root=ganttBuildTree(T,tn);
-    if(!root.children.length) return '<small style="opacity:.7">Aucun bâtiment / niveau paramétré pour ce projet.</small>';
+    if(!root.children.length) return '<small style="opacity:.7">'+(SANSNIV()?'Aucun ouvrage à planifier pour ce projet.':'Aucun bâtiment / niveau paramétré pour ce projet.')+'</small>';
     const rows=[]; ganttFlatten(root,0,rows); lastGanttRows=rows;
     const DAY=86400000;
     const parseD=r=>new Date(r+'T00:00:00').getTime();
@@ -30020,8 +30044,8 @@ html[data-theme="sombre"] #pjGraph .pjgt-barlab{color:#FFE9A3}
     try{ ensureMissing(); }catch(e){ console.error(e); }
     const T=(state.tasks||[]).filter(t=>!t.deleted); const N={}, EG=[];
     const colT=t=>{ if(t.aVerifier&&t.etat!=='fait') return OR; try{ if(t.etat!=='fait'&&window.actLate&&actLate(t)) return '#C0392B'; }catch(_){} return t.etat==='fait'?'#2E9E5B':t.etat==='encours'?'#E0A800':'#8A949B'; };
-    const tn=t=>N['t:'+t.id]||(N['t:'+t.id]={key:'t:'+t.id,id:t.id,kind:'t',niv:t.niveau||'',c:t.id,l:t.quoi||'',col:colT(t),d1:fd(t.quand),d2:fd(t.dateFin||t.butoir),r1:String(t.quand||'').slice(0,10),r2:String(t.dateFin||t.butoir||'').slice(0,10),v:!!t.aVerifier});
-    const dn=(d,e)=>{ const o=N['d:'+d.id]; const pt=!!(d.tacheOk||d.pointe||d.etat==='fait'||(d.etat&&d.etat!=='aemettre')); const n=o||(N['d:'+d.id]={key:'d:'+d.id,id:d.id,kind:'d',niv:d.niveau||'',c:'📄 '+(d.numero||d.docType||'Doc'),l:d.nom||'Document',col:pt?'#2E9E5B':'#8A949B',d1:'',d2:'',r1:'',r2:''}); if(e){ if(e.debut){ n.d1=fd(e.debut); n.r1=String(e.debut).slice(0,10); } if(e.fin){ n.d2=fd(e.fin); n.r2=String(e.fin).slice(0,10); } } return n; };
+    const tn=t=>N['t:'+t.id]||(N['t:'+t.id]={key:'t:'+t.id,id:t.id,kind:'t',niv:SANSNIV()?'':(t.niveau||''),c:t.id,l:t.quoi||'',col:colT(t),d1:fd(t.quand),d2:fd(t.dateFin||t.butoir),r1:String(t.quand||'').slice(0,10),r2:String(t.dateFin||t.butoir||'').slice(0,10),v:!!t.aVerifier});
+    const dn=(d,e)=>{ const o=N['d:'+d.id]; const pt=!!(d.tacheOk||d.pointe||d.etat==='fait'||(d.etat&&d.etat!=='aemettre')); const n=o||(N['d:'+d.id]={key:'d:'+d.id,id:d.id,kind:'d',niv:SANSNIV()?'':(d.niveau||''),c:'📄 '+(d.numero||d.docType||'Doc'),l:d.nom||'Document',col:pt?'#2E9E5B':'#8A949B',d1:'',d2:'',r1:'',r2:''}); if(e){ if(e.debut){ n.d1=fd(e.debut); n.r1=String(e.debut).slice(0,10); } if(e.fin){ n.d2=fd(e.fin); n.r2=String(e.fin).slice(0,10); } } return n; };
     const nodeOf=(k,id,e)=>{ if(k==='task'){ const t=T.find(x=>x.id===id); return t?tn(t):null; } const d=docById(id); return d?dn(d,e):null; };
     T.forEach(t=>tn(t)); /* tous les ouvrages existent comme nœuds, même sans liaison : nécessaire pour le Gantt hiérarchique */
     T.forEach(t=>{ (t.dependances||[]).forEach(p=>{ const q=T.find(x=>x.id===p); if(q) EG.push({a:tn(q),b:tn(t),l:''}); }); });
@@ -30029,7 +30053,7 @@ html[data-theme="sombre"] #pjGraph .pjgt-barlab{color:#FFE9A3}
     T.forEach(t=>{ ['etapesAvant','etapesApres'].forEach(k=>(t[k]||[]).forEach(e=>{ if(!e||!e.ref) return; const n=nodeOf(e.ref.k,e.ref.id,e); if(!n) return; const me=tn(t); if(k==='etapesAvant') EG.push({a:n,b:me,l:e.action||''}); else EG.push({a:me,b:n,l:e.action||''}); })); });
     docs().filter(d=>!d.planning).forEach(d=>{ ['etapesAvant','etapesApres'].forEach(k=>(d[k]||[]).forEach(e=>{ if(!e||!e.ref) return; const n=nodeOf(e.ref.k,e.ref.id,e); if(!n) return; const me=dn(d); if(k==='etapesAvant') EG.push({a:n,b:me,l:e.action||''}); else EG.push({a:me,b:n,l:e.action||''}); })); });
     const seen=new Set(); const EU=EG.filter(x=>{ const k=x.a.key+'>'+x.b.key; if(seen.has(k)) return false; seen.add(k); return true; });
-    const sg=JSON.stringify([T.map(t=>[t.id,t.niveau,t.etat,t.quoi,t.parentTaskId,t.aVerifier,t.quand,t.dateFin]),EU.map(x=>[x.a.key,x.b.key,x.l,x.a.d1,x.a.d2,x.b.d1,x.b.d2])]); if(!force&&box&&sg===sig) return; sig=sg;
+    const sg=JSON.stringify([SANSNIV(),T.map(t=>[t.id,t.niveau,t.etat,t.quoi,t.parentTaskId,t.aVerifier,t.quand,t.dateFin]),EU.map(x=>[x.a.key,x.b.key,x.l,x.a.d1,x.a.d2,x.b.d1,x.b.d2])]); if(!force&&box&&sg===sig) return; sig=sg;
     if(!box){ box=document.createElement('section'); box.id='pjGraph'; const h=pg.querySelector('.section-head'); if(h) h.after(box); else pg.prepend(box);
       box.addEventListener('click',e=>{ if(ganttJustDragged){ ganttJustDragged=false; return; } const n=e.target.closest('[data-id]'); if(!n) return; try{ if(n.dataset.k==='d'&&window.pjOpenDoc) window.pjOpenDoc(n.dataset.id); else openTaskDetail(n.dataset.id); }catch(_){} });
       box.addEventListener('click',e=>{
@@ -30070,11 +30094,11 @@ html[data-theme="sombre"] #pjGraph .pjgt-barlab{color:#FFE9A3}
     let bodyHtml, legend;
     if(viewMode==='gantt'){
       bodyHtml=ganttHtml(T,tn,EU,inE,outE);
-      legend='Projet → Bâtiments → Niveaux → Pièces → Ouvrages · barre = période planifiée · ◇ étape ponctuelle · contour = regroupement · ⇤⇥ dépendance avec un autre niveau · orange ⚠ : ouvrage à vérifier';
+      legend=SANSNIV()?'Projet → Ouvrages · barre = période planifiée · ◇ étape ponctuelle · contour = regroupement · orange ⚠ : ouvrage à vérifier':'Projet → Bâtiments → Niveaux → Pièces → Ouvrages · barre = période planifiée · ◇ étape ponctuelle · contour = regroupement · ⇤⇥ dépendance avec un autre niveau · orange ⚠ : ouvrage à vérifier';
     } else {
-    const lv=(state.niveaux||[]).slice(); Object.values(N).forEach(n=>{ if(n.niv&&!lv.includes(n.niv)) lv.push(n.niv); }); T.forEach(t=>{ if(t.niveau&&!lv.includes(t.niveau)) lv.push(t.niveau); });
+    const lv=SANSNIV()?['']:(state.niveaux||[]).slice(); if(!SANSNIV()){ Object.values(N).forEach(n=>{ if(n.niv&&!lv.includes(n.niv)) lv.push(n.niv); }); T.forEach(t=>{ if(t.niveau&&!lv.includes(t.niveau)) lv.push(t.niveau); }); }
     const panels=lv.map((L,pi)=>{
-      const allN=Object.values(N).filter(n=>n.niv===L), nodes=allN.filter(linked); const iso=T.filter(t=>t.niveau===L&&!t.parentTaskId&&!linked({key:'t:'+t.id}));
+      const allN=Object.values(N).filter(n=>n.niv===L), nodes=allN.filter(linked); const iso=T.filter(t=>(SANSNIV()||t.niveau===L)&&!t.parentTaskId&&!linked({key:'t:'+t.id}));
       if(!nodes.length&&!iso.length) return '';
       const memo={},stack=new Set(); const dep=n=>{ if(memo[n.key]!=null) return memo[n.key]; if(stack.has(n.key)) return 0; stack.add(n.key); let d=0; (inE[n.key]||[]).forEach(x=>{ if(x.a.niv===L) d=Math.max(d,dep(x.a)+1); }); stack.delete(n.key); return memo[n.key]=d; }; nodes.forEach(dep);
       const hasIn=nodes.some(n=>(inE[n.key]||[]).some(x=>x.a.niv!==L)), hasOut=nodes.some(n=>(outE[n.key]||[]).some(x=>x.b.niv!==L));
@@ -30089,11 +30113,11 @@ html[data-theme="sombre"] #pjGraph .pjgt-barlab{color:#FFE9A3}
       const node=(n,x,y,w,ex)=>'<g class="pjg-n'+(ex?' x':'')+(n.kind==='d'?' doc':'')+'" data-id="'+E(n.id)+'" data-k="'+n.kind+'"><title>'+E(n.c+' — '+n.l+(n.v?' (à vérifier)':'')+(ex?' · '+n.niv:''))+'</title><rect class="bg" x="'+x+'" y="'+y+'" width="'+w+'" height="'+H+'" rx="10"'+(n.v?' style="stroke:'+OR+'"':'')+'/><rect x="'+x+'" y="'+(y+6)+'" width="4" height="'+(H-12)+'" rx="2" fill="'+n.col+'"/><text class="c" x="'+(x+12)+'" y="'+(y+15)+'">'+E(ex?cut(n.niv+' · '+n.c,17):cut(n.c,20))+(n.v?' ⚠':'')+'</text><text x="'+(x+12)+'" y="'+(y+29)+'">'+E(cut(n.l,ex?16:23))+'</text>'+((n.d1||n.d2)?'<text class="d" x="'+(x+12)+'" y="'+(y+43)+'">'+E((n.d1||'—')+' → '+(n.d2||'—'))+'</text>':'')+'</g>';
       nodes.forEach(n=>{ const p=pos[n.key]; ext+=node(n,p.x,p.y,W,false); }); Object.values(sIn).forEach(o=>{ ext+=node(o.n,16,o.y,SW,true); }); Object.values(sOut).forEach(o=>{ ext+=node(o.n,xr,o.y,SW,true); });
       const hh=16+Math.max(rows,yi,yo)*(H+GY), ww=xr-GX+16+(hasOut?GX+SW:0);
-      const body=nodes.length?'<div class="pjg-s"><svg width="'+Math.max(ww,200)+'" height="'+Math.max(hh,60)+'" viewBox="0 0 '+Math.max(ww,200)+' '+Math.max(hh,60)+'"><defs><marker id="pjgA'+pi+'" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#F2C200"/></marker></defs>'+svg+ext+'</svg></div>':'<small style="opacity:.7">Aucune liaison sur ce niveau.</small>';
+      const body=nodes.length?'<div class="pjg-s"><svg width="'+Math.max(ww,200)+'" height="'+Math.max(hh,60)+'" viewBox="0 0 '+Math.max(ww,200)+' '+Math.max(hh,60)+'"><defs><marker id="pjgA'+pi+'" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#F2C200"/></marker></defs>'+svg+ext+'</svg></div>':'<small style="opacity:.7">'+(SANSNIV()?'Aucune liaison entre ouvrages.':'Aucune liaison sur ce niveau.')+'</small>';
       const isoH=iso.length?'<div class="pjg-iso" title="Ouvrages sans liaison">'+iso.map(t=>'<span data-id="'+E(t.id)+'" data-k="t" title="'+E(t.quoi||'')+'"'+(t.aVerifier?' style="border-color:'+OR+';color:'+OR+'"':'')+'>'+E(t.id)+'</span>').join('')+'</div>':'';
-      return '<div class="pjg-p"><div class="pjg-t"><b>'+E(L)+'</b><small>'+nodes.length+' liés · '+iso.length+' sans liaison</small></div>'+body+isoH+'</div>'; }).join('');
+      return '<div class="pjg-p"><div class="pjg-t"><b>'+E(SANSNIV()?'Ouvrages du projet':L)+'</b><small>'+nodes.length+' liés · '+iso.length+' sans liaison</small></div>'+body+isoH+'</div>'; }).join('');
       bodyHtml='<div class="pjg-grid">'+(panels||'<small>Aucun ouvrage dans la bibliothèque du projet.</small>')+'</div>';
-      legend=EU.length+' liaisons · 📄 document · orange ⚠ : ouvrage à vérifier · pointillés : autre niveau';
+      legend=EU.length+' liaisons · 📄 document · orange ⚠ : ouvrage à vérifier'+(SANSNIV()?'':' · pointillés : autre niveau');
     }
     const viewSel='<select class="pjg-view" onchange="pjGraphSetView(this.value)">'+[['graphe','🕸 Graphe'],['gantt','📅 Gantt']].map(v=>'<option value="'+v[0]+'"'+(v[0]===viewMode?' selected':'')+'>'+v[1]+'</option>').join('')+'</select>';
     const _pvTb=document.getElementById('pjgtTbody'), _pvCw=document.getElementById('pjgtChartwrap');
@@ -50711,7 +50735,6 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
     openModal('<button class="close-x" onclick="beMissionEdit(beMissionsAll().find(x=>x.id===\''+missionId+'\'))">×</button><h3>'+(nw?'Nouvel élément à dimensionner':esc(o.nom||''))+'</h3>'
       +'<div class="field"><label>Nom</label><input type="text" id="be-o-n" value="'+esc(o.nom||'')+'" placeholder="ex. Poutre P1, Dalle RDC salle A"></div>'
       +'<div class="field"><label>Bâtiment</label><select id="be-o-b">'+batOpts+'</select></div>'
-      +'<div class="field"><label>Niveau</label><select id="be-o-niv">'+nivOpts+'</select></div>'
       +'<div class="field"><label>Type d’ouvrage</label><select id="be-o-t">'+beTypeOuvrageOptsHtml(o.typeId)+'</select></div>'
       +'<div class="field"><label>Type structural</label><select id="be-o-ts">'+beTypeStructureOptsHtml(o.typeStructureId)+'</select></div>'
       +'<div id="be-o-form">'+beOuvrageFormHtml(o.typeId,o.form)+'</div>'
@@ -50737,7 +50760,7 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
     const nom=document.getElementById('be-o-n').value.trim();
     if(!nom){ miniAlert('Le nom de l’élément est requis.'); return; }
     const batimentId=document.getElementById('be-o-b').value||'';
-    const niveauId=document.getElementById('be-o-niv').value||'';
+    const nivEl=document.getElementById('be-o-niv'); const niveauId=nivEl?(nivEl.value||''):((((beOuvragesOf(m).find(x=>x.id===id))||{}).niveauId)||'');   /* v629 : plus de champ niveau en BE ; la valeur déjà saisie est conservée */
     const typeId=document.getElementById('be-o-t').value||'';
     const tsEl=document.getElementById('be-o-ts'); const typeStructureId=tsEl?(tsEl.value||''):'';
     const g=id2=>{ const e=document.getElementById(id2); return e?e.value.trim():undefined; };
@@ -51233,6 +51256,7 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
          pas de chantier. On laisse passer le mode dimensionnement verrouillé (Ouvrages/Documents, qui réutilise
          la même page en coulisses via window.__pjKeep / window.pjDimLock()), seule fonctionnalité « travaux »
          utile en BE. */
+      if(p==='chantier') p='dashboard';   /* v629 : le mode chantier (niveaux, plans) n'existe pas en BE */
       if(p==='travaux'){
        let unlocked=window.__pjKeep||window.__etGo;
        if(!unlocked){ try{ unlocked=!!(typeof window.pjDimLock==='function'&&window.pjDimLock()); }catch(_){} }
@@ -64434,7 +64458,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
   return L.filter(function(b){ return !(b&&b.ifcImport)||(any&&ok[b.ifcImport]); }); }
  function batNames(){ return batList().map(function(b){ return (b&&b.nom)||String(b); }).filter(Boolean); }
  function batId(nom){ var b=batList().filter(function(x){ return ((x&&x.nom)||String(x))===nom; })[0]; return b&&b.id; }
- function nivList(){ var S=ST(), all=arr(S.niveaux), nb=S.nivBat||{}; if(!U.bat||!arr(S.batiments).length||!Object.keys(nb).length) return all.slice(); var id=batId(U.bat); if(id==null) return all.slice(); var r=all.filter(function(n){ return nb[n]===id; }); return r.length?r:all.slice(); }
+ function nivList(){ if(isBE()) return []; var S=ST(), all=arr(S.niveaux), nb=S.nivBat||{}; if(!U.bat||!arr(S.batiments).length||!Object.keys(nb).length) return all.slice(); var id=batId(U.bat); if(id==null) return all.slice(); var r=all.filter(function(n){ return nb[n]===id; }); return r.length?r:all.slice(); }
  function batCur(){ var L=batNames(); return U.bat&&L.indexOf(U.bat)>=0?U.bat:(L[0]||''); }
  /* ---------- BE : le « bâtiment » de l'Entrée est la MISSION (choix mémorisé dans U.mis ; EG et autres espaces : inchangé) ----------
     U.mis = identifiant de mission, '__none__' = « Sans mission », '' = pas encore choisi (défaut : mission courante de la maquette, sinon la première, sinon « Sans mission »). */
@@ -64758,7 +64782,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
  }
 
  /* ---------- en-tête, colonne Entrée ---------- */
- function scopeName(){ var mc=misCur(), b=mc?mc.nom:(isEG()?projCur().nom:(U.bat||batNames()[0]||'Projet')); return b+(U.niv?' › '+U.niv:' › Tous les niveaux')+(U.ent==='mai'?' › '+U.vue:''); }
+ function scopeName(){ var mc=misCur(), b=mc?mc.nom:(isEG()?projCur().nom:(U.bat||batNames()[0]||'Projet')); return b+(isBE()?'':(U.niv?' › '+U.niv:' › Tous les niveaux'))+(U.ent==='mai'?' › '+U.vue:''); }
  function head(){
   var V=versions(), last=V[V.length-1], vb=$('#vgVbtn');
   vb.textContent=last?('V'+last.v):'V—'; vb.disabled=!last; $('#vgMv').textContent=last?('V'+last.v):'V—';
@@ -65449,7 +65473,7 @@ input[type="date"].ccDf:focus{background-image:none!important}
   try{ if(typeof miniConfirm==='function'){ miniConfirm(T('Annuler ce lot : retirer les ouvrages créés encore « à valider » et rétablir les valeurs, noms et ouvrages modifiés ou supprimés par l’IA, sauf ce que vous avez changé depuis ?'),go,T('Annuler ce lot'),T('Fermer')); return; } }catch(_){ }
   go();
  }
- function all(){ try{ head(); left(); center(); acts(); reqs(); sorties(); sortie(); wfShow(); }catch(e){ try{ console.error('vueglobale',e); }catch(_){ } } }
+ function all(){ try{ if(isBE()&&U.niv){ U.niv=''; saveUI(); } head(); left(); center(); acts(); reqs(); sorties(); sortie(); wfShow(); }catch(e){ try{ console.error('vueglobale',e); }catch(_){ } } }
 
  /* ---------- Sortie (v608) : documents de travail seulement, même organisation que l'Entrée (en-tête avec version, titre, six rubriques repliées avec compteurs et versions, Tout déplier / Tout replier, Fermer) ---------- */
  function sorVersions(rows){ var ev=rows.slice().sort(function(a,b){ return (a.date||'')<(b.date||'')?-1:(a.date||'')>(b.date||'')?1:(a.ts-b.ts); }); return ev.map(function(r,i){ return {v:i+1,r:r}; }); }
