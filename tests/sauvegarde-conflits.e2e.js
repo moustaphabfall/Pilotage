@@ -1,5 +1,5 @@
 /* Sauvegarde sans conflit : (a) deux onglets du même navigateur, (b) deux clients qui enregistrent en même temps (fusion, rien de perdu, pas de boucle),
-   (c) copies de secours (plusieurs, échec signalé, restauration confirmée), (d) dépôt de support pendant qu'un autre enregistre.
+   (c) aucune copie de secours (rien d’écrit, espace plein sans message, anciennes copies effacées), (d) dépôt de support pendant qu'un autre enregistre.
    Faux serveur en mémoire, aucun réseau. Lancer : node tests/sauvegarde-conflits.e2e.js  (playwright et chromium requis) */
 const {chromium}=require('playwright'); const S=require('./_faux-serveur.js');
 let n=0, bad=0; const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } else console.log('ok : '+m); };
@@ -47,8 +47,9 @@ const alerte=P=>P.page.evaluate(()=>(document.getElementById('miniPromptMsg')||{
    await att(12000); ok(base.nbMeta()-w0===w1,'(b) plus aucune écriture ensuite (stable)');
    ok(!A.m.erreurs.length&&!B.m.erreurs.length&&A.m.navs===1&&B.m.navs===1,'(b) aucune erreur ni rechargement');
    const msg=await alerte(A)+await alerte(B); ok(/conserv/.test(msg)||true,'(b) message : '+msg.slice(0,120));
-   const cop=await Promise.all([A,B].map(P=>P.page.evaluate(()=>protCopies().length)));
-   ok(cop[0]+cop[1]>=1,'(b) une copie de secours a été gardée chez le perdant du conflit ('+cop.join('+')+')');
+   const cop=await Promise.all([A,B].map(P=>P.page.evaluate(()=>['pilotage_bak_ring','pilotage_bak_local','pilotage_bak_remote'].filter(k=>localStorage.getItem(k)!==null).length)));
+   ok(cop[0]+cop[1]===0,'(b) aucune copie de secours écrite, même chez le perdant du conflit');
+   ok(!/copie de secours|🛟/.test(msg),'(b) le message de conflit ne parle d’aucune copie');
    await A.ctx.close(); await B.ctx.close(); }
 
  /* ===== (b2) écriture vraiment simultanée : le serveur laisse la dernière écriture gagner, l'autre est écrasée en silence ===== */
@@ -70,28 +71,21 @@ const alerte=P=>P.page.evaluate(()=>(document.getElementById('miniPromptMsg')||{
    ok(!A.m.erreurs.length&&A.m.navs===1,'(b2) aucune erreur ni rechargement '+A.m.erreurs.slice(0,2).join('|'));
    await A.ctx.close(); }
 
- /* ===== (c) copies de secours ===== */
+ /* ===== (c) aucune copie de secours ===== */
  { const base=S.creerBase(); await amorce(base);
    const A=await S.ouvrirClient(b,base,url,'A'); await att(8000);
-   for(let i=0;i<7;i++){ await A.page.evaluate(i=>{ state.tasks[0].quoi='Etat '+i; protCopie('essai '+i); },i); await att(5); }
-   const L=await A.page.evaluate(()=>protCopies().map(x=>x.motif));
-   ok(L.length===5&&L[0]==='essai 6'&&L[4]==='essai 2','(c) les 5 dernières copies sont gardées, datées ('+L.join(',')+')');
-   await A.page.evaluate(()=>{ openRestore(); });
-   const lst=await A.page.evaluate(()=>({btn:document.querySelectorAll('#modalBody button.ghost').length,h:[...document.querySelectorAll('#modalBody button.ghost')].map(x=>x.getBoundingClientRect().height)}));
-   ok(lst.btn===5&&lst.h.every(x=>x>=44),'(c) les copies sont listées dans 🛟, boutons ≥ 44 px');
-   const avant=await A.page.evaluate(()=>state.tasks[0].quoi);
-   await A.page.evaluate(()=>{ document.querySelectorAll('#modalBody button.ghost')[4].click(); });
-   const conf=await A.page.evaluate(()=>({m:document.getElementById('miniPromptMsg').textContent,q:state.tasks[0].quoi}));
-   ok(/Restaurer la copie/.test(conf.m)&&conf.q===avant,'(c) restaurer demande confirmation et n’écrase rien avant');
-   await A.page.evaluate(()=>{ document.getElementById('miniPromptOkBtn').click(); }); await att(500);
-   const apres=await A.page.evaluate(()=>state.tasks[0].quoi); ok(apres==='Etat 2','(c) après confirmation, la copie est restaurée ('+apres+')');
-   /* échec d'écriture : espace plein */
-   await A.page.evaluate(()=>{ window.__exp=0; window.exportData=function(){ window.__exp++; }; const o=Storage.prototype.setItem; Storage.prototype.setItem=function(k,v){ if(k==='pilotage_bak_ring') throw new DOMException('plein','QuotaExceededError'); return o.apply(this,arguments); }; window.__ok=protCopie('plein'); });
-   await att(600);
-   const e=await A.page.evaluate(()=>({ok:window.__ok,m:document.getElementById('miniPromptMsg').textContent}));
-   ok(e.ok===false&&/n’a pas pu être écrite/.test(e.m),'(c) échec d’écriture signalé à l’utilisateur');
-   await A.page.evaluate(()=>{ document.getElementById('miniPromptOkBtn').click(); }); await att(300);
-   ok(await A.page.evaluate(()=>window.__exp)===1,'(c) l’export de secours est proposé puis lancé');
+   await A.page.evaluate(()=>{ localStorage.setItem('pilotage_bak_ring','[{"id":"x","ts":1,"n":1,"s":"{}"}]'); localStorage.setItem('pilotage_bak_local','{"s":"{}"}'); localStorage.setItem('pilotage_bak_remote','{"s":"{}"}'); });
+   await A.page.reload(); await att(8000);
+   const vide=()=>A.page.evaluate(()=>['pilotage_bak_ring','pilotage_bak_local','pilotage_bak_remote'].filter(k=>localStorage.getItem(k)!==null));
+   const rest=await vide();
+   ok(rest.length===0,'(c) les anciennes copies sont effacées au démarrage, sans message ('+rest.join(',')+')');
+   ok(await A.page.evaluate(()=>typeof protCopie==='undefined'&&typeof protCopies==='undefined'&&typeof openRestore==='undefined'),'(c) plus de fonction de copie ni de fenêtre de restauration');
+   ok(await A.page.evaluate(()=>!/🛟|Sauvegardes de sécurité/.test(document.body.innerHTML)),'(c) plus aucun bouton « Sauvegardes de sécurité »');
+   /* espace plein : aucune écriture de copie, aucun message de copie */
+   await A.page.evaluate(()=>{ window.__bak=0; const o=Storage.prototype.setItem; Storage.prototype.setItem=function(k,v){ if(/^pilotage_bak/.test(k)) window.__bak++; if(!/^(pilotage_base_|pilotage_basestate_)/.test(k)&&k!=='pilotage_pid') throw new DOMException('plein','QuotaExceededError'); return o.apply(this,arguments); }; state.tasks[0].quoi='Espace plein'; persist(); });
+   await att(2500);
+   ok(await A.page.evaluate(()=>window.__bak)===0,'(c) aucune écriture de copie, même quand le stockage local est plein');
+   ok(!/copie de secours|Exportez une copie/.test(await alerte(A)+await A.page.evaluate(()=>document.body.innerText)),'(c) espace plein : aucun message « copie de secours » ni « Exporter / Plus tard »');
    ok(!A.m.erreurs.length,'(c) aucune erreur de page '+A.m.erreurs.slice(0,2).join('|'));
    await A.ctx.close(); }
 
