@@ -230,7 +230,7 @@
   }
   /* v622 : activité et métier dans le profil (le menu Been11 en découle) */
   const PF_ACT = {ing:'Ingénierie', con:'Construction'};
-  const PF_MET = {ing:['Ingénieur structure','Ingénieur fluides','Ingénieur électricité','Ingénieur VRD','Ingénieur géotechnicien','Ingénieur ouvrages d’art','Économiste de la construction'],
+  const PF_MET = {ing:['Ingénieur bâtiment','Ingénieur structure','Ingénieur fluides','Ingénieur électricité','Ingénieur VRD','Ingénieur géotechnicien','Ingénieur ouvrages d’art','Économiste de la construction'],
                   con:['Directeur de travaux','Conducteur de travaux','Chef de chantier','Maître compagnon','Chef d’équipe','Compagnon']};
   window.PILOTAGE_METIERS_LISTE = PF_MET; window.PILOTAGE_ACTIVITES_LISTE = PF_ACT;
   function profilApply(v){
