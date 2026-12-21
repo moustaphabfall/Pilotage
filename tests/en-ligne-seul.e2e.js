@@ -29,7 +29,7 @@ const tasks=k=>{ const t=[]; for(let i=0;i<k;i++) t.push({id:'T-'+i,quoi:'Ouvrag
  const init=morceaux(JSON.stringify({tasks:tasks(20),missions:[]}),TS);
  const cas=async(nom,a,verif)=>{ const p=await b.newPage({viewport:{width:390,height:800}}); const errs=[]; p.on('pageerror',e=>errs.push(e.message)); await p.route('**/*',r=>r.request().url().startsWith('file:')?r.continue():r.abort());
   await p.addInitScript(DOUBLE,Object.assign({init},a)); await p.goto(URL_); await p.waitForTimeout(3500);
-  const r=await p.evaluate(()=>({t:state.tasks.length,modal:(document.getElementById('modalBody')||{}).innerText||'',open:document.getElementById('overlay')&&document.getElementById('overlay').classList.contains('open'),bak:!!localStorage.getItem('pilotage_bak_local'),dirty:localStorage.getItem('pilotage_dirty')==='1',writes:window.__S.ops.filter(o=>o[0]==='set').length,fn:typeof window._sbAdopt,sync:(document.getElementById('syncStatus')||{}).textContent||''}));
+  const r=await p.evaluate(()=>({t:state.tasks.length,modal:(document.getElementById('modalBody')||{}).innerText||'',open:document.getElementById('overlay')&&document.getElementById('overlay').classList.contains('open'),bak:!!(localStorage.getItem('pilotage_bak_local')||localStorage.getItem('pilotage_bak_ring')),dirty:localStorage.getItem('pilotage_dirty')==='1',writes:window.__S.ops.filter(o=>o[0]==='set').length,fn:typeof window._sbAdopt,sync:(document.getElementById('syncStatus')||{}).textContent||''}));
   ok(!/quelle version/i.test(r.modal),nom+' : aucune fenêtre de choix'); ok(r.fn==='undefined',nom+' : pas de _sbAdopt');
   ok(errs.length===0,nom+' : aucune erreur de page '+errs.slice(0,2).join('|'));
   verif(r); await p.close(); };

@@ -1982,6 +1982,41 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
   });
   return {etat:out,ajoutes:ajoutes};
  }
+ /* fusion à trois : « base » = la version en ligne que nous avions lue, « local » = ce que cet appareil a fait depuis, « cloud » = ce qu'un autre a enregistré.
+   Ne reporte sur « cloud » que ce que NOUS avons changé par rapport à « base » (ajout, modification d'un champ, suppression d'un élément resté intact en ligne) ; ce que l'autre a changé est gardé.
+   Même champ modifié des deux côtés : la version en ligne l'emporte (la copie de secours garde la nôtre). Tout lève une exception en cas de doute : l'appelant retombe sur fusionner. */
+ function egal(a,b){ return JSON.stringify(a)===JSON.stringify(b); }
+ function fusion3(base,local,cloud){
+  var n={appliques:0,conflits:0};
+  function idObj(a){ return Array.isArray(a)&&a.length>0&&a.every(function(x){ return x&&typeof x==='object'&&!Array.isArray(x)&&x.id!=null; }); }
+  function rec(b,l,c){
+   if(egal(l,b)) return c;
+   if(egal(c,b)){ n.appliques++; return l; }
+   if(egal(l,c)) return c;
+   if(l&&c&&typeof l==='object'&&typeof c==='object'&&!Array.isArray(l)&&!Array.isArray(c)){
+    var bb=(b&&typeof b==='object'&&!Array.isArray(b))?b:{}, out={}, ks={}; Object.keys(c).forEach(function(k){ ks[k]=1; }); Object.keys(l).forEach(function(k){ ks[k]=1; });
+    Object.keys(ks).forEach(function(k){
+     var inL=k in l, inC=k in c, inB=k in bb;
+     if(inL&&inC) out[k]=rec(bb[k],l[k],c[k]);
+     else if(inL){ if(!inB||!egal(l[k],bb[k])){ out[k]=l[k]; n.appliques++; } }          /* nouveau chez nous (ou modifié alors que l'autre l'a retiré) */
+     else if(inC){ if(inB&&egal(c[k],bb[k])) n.appliques++; else out[k]=c[k]; }   /* retiré chez nous et resté intact en ligne : on retire ; sinon on garde la version en ligne */
+    });
+    return out; }
+   if(idObj(l)&&idObj(c)&&(b===undefined||b===null||Array.isArray(b))){
+    var B={}, L={}, C={}; (b||[]).forEach(function(x){ if(x&&x.id!=null) B[x.id]=x; }); l.forEach(function(x){ L[x.id]=x; }); c.forEach(function(x){ C[x.id]=x; });
+    var res=[]; c.forEach(function(x){
+     var id=x.id, hasL=id in L, hasB=id in B;
+     if(hasL) res.push(rec(B[id],L[id],x));
+     else if(hasB){ if(egal(x,B[id])){ n.appliques++; } else { res.push(x); n.conflits++; } }   /* supprimé chez nous : on suit, sauf si l'autre l'a modifié */
+     else res.push(x);                                                                        /* ajouté par l'autre */
+    });
+    l.forEach(function(x){ if(!(x.id in C)){ if(x.id in B){ /* supprimé en ligne : on garde si nous l'avons modifié */ if(!egal(x,B[x.id])){ res.push(x); n.appliques++; } } else { res.push(x); n.appliques++; } } });
+    return res; }
+   n.conflits++; return c;
+  }
+  var etat=rec(JSON.parse(JSON.stringify(base)),JSON.parse(JSON.stringify(local)),JSON.parse(JSON.stringify(cloud)));
+  return {etat:etat,ajoutes:n.appliques,conflits:n.conflits};
+ }
  /* extraction tolérante dans un texte JSON abîmé (début manquant) : tableaux complets d'une clé donnée */
  function equilibre(t,i){ var d=0,s=false,e=false; for(var j=i;j<t.length;j++){ var c=t.charCodeAt(j); if(s){ if(e) e=false; else if(c===92) e=true; else if(c===34) s=false; continue; } if(c===34) s=true; else if(c===91||c===123) d++; else if(c===93||c===125){ d--; if(d===0) return j; } } return -1; }
  var VALIDE={missions:function(x){ return x&&x.id&&(x.client!==undefined||x.typeMissionId!==undefined); },documents:function(x){ return x&&x.id&&x.nom!==undefined; },plans:function(x){ return x&&x.id&&(x.src!==undefined||x.nom!==undefined||x.niveau!==undefined); },tasks:function(x){ return x&&x.id&&(x.quoi!==undefined||x.q!==undefined||x.niveau!==undefined); }};
@@ -2165,7 +2200,7 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
   E.compterOrphelinsMaintenant=async function(){ var m=await lire('pilotage/meta'); E.orphelins=m?await compterOrphelins(m.n|0):0; return E.orphelins; };
   return E;
  }
- G.protEng={creer:creer,compter:compter,hash:hash,verifierReduction:verifierReduction,choisirGarde:choisirGarde,fusionner:fusionner,extraire:extraire,SEUIL:SEUIL};
+ G.protEng={creer:creer,compter:compter,hash:hash,verifierReduction:verifierReduction,choisirGarde:choisirGarde,fusionner:fusionner,fusion3:fusion3,extraire:extraire,SEUIL:SEUIL};
 })(typeof window!=='undefined'?window:globalThis);
 
 /* ===== PROTECTION DES DONNÉES : interface (versions précédentes, récupération, corbeille des missions, avertissements de sauvegarde) ===== */
@@ -2253,7 +2288,7 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
  G.protRestaurer=function(id,quand){
   miniConfirm('Restaurer la version du '+quand+' ? L’état actuel est archivé avant, vous pourrez y revenir.',async function(){
    try{ var P=await G.sbProt(), r=await P.restaurer(id);
-    try{ var st=mergeState(heavyParse(r.str)); state=st; lsEtatSet(lightJSON(st)); localStorage.setItem('pilotage_synced','1'); localStorage.removeItem('pilotage_dirty'); if(G.protBaseSet) G.protBaseSet(r.meta.ts); }catch(_){}
+    try{ var st=mergeState(heavyParse(r.str)); state=st; lsEtatSet(lightJSON(st)); localStorage.setItem('pilotage_synced','1'); try{ sbDirty(false); localStorage.removeItem('pilotage_dirty'); }catch(_){} if(G.protBaseSet) G.protBaseSet(r.meta.ts); }catch(_){}
     if(typeof sbHold!=='undefined') sbHold=false;
     closeModal(); miniAlert('Version restaurée. L’application se recharge.'); setTimeout(function(){ (G.protReload||function(){ location.reload(); })(); },900);
    }catch(e){ miniAlert('Restauration impossible : '+((e&&e.message)||e)); }
@@ -7889,7 +7924,7 @@ const SUPABASE_ROW_ID = 'main';
 let SB_ENABLED = true, sbSyncTimer = null, sbBusy = false, sbHold = false;
 const SB_HDR = {apikey:SUPABASE_KEY, 'Content-Type':'application/json'};
 /* Stockage en ligne via la base propre à l'artefact (capability db) : l'état est découpé en morceaux (<256 Ko par document). */
-const SB_CHUNK = 80000; let _sbLast = [];
+const SB_VERIF_MS = 1200; const SB_CHUNK = 80000; let _sbLast = [];
 async function sbDb(){ if(window.PILOTAGE_SB) return await window.PILOTAGE_SB(); const c = window.claude && window.claude.use ? await window.claude.use('db') : null; if(!c) throw new Error('stockage en ligne indisponible (connexion claude.ai requise)'); return c; }
 function protPid(){ return (window.PILOTAGE_PROJET&&window.PILOTAGE_PROJET.id)||'local'; }
 function protBaseSet(ts){ try{ if(ts) localStorage.setItem('pilotage_base_'+protPid(),ts); }catch(e){} }
@@ -7928,8 +7963,16 @@ async function sbPush(data){
   if(window.PILOTAGE_RO) return;
   const db = await sbDb(), P = await sbProt();
   const str = lightJSON(data);
-  const meta = await sbExclusif('sync', ()=>P.push(str, {cnt: window.protEng.compter(data), force: !!window._sbForce}));
+  let avantStr=''; try{ avantStr=P.parts.join(''); }catch(e){}   /* version en ligne lue avant cet envoi : base d'une éventuelle fusion */
+  const forcer=!!window._sbForce;
+  const meta = await sbExclusif('sync', ()=>P.push(str, {cnt: window.protEng.compter(data), force: forcer}));
   window._sbForce = false; _sbLast = P.parts.slice(); protBaseSet(meta.ts);
+  /* Écritures vraiment simultanées de deux appareils : le serveur n'a pas de verrou, la dernière écriture l'emporte en silence. On relit juste après : si la version en ligne n'est plus la nôtre, on le traite comme un conflit (fusion), sans rien perdre. */
+  if(!forcer){ try{
+    await new Promise(r=>setTimeout(r,SB_VERIF_MS));
+    const d=await db.doc('pilotage/meta').get(), m2=d&&d.exists?d.data():null;
+    if(m2&&m2.ts&&m2.ts!==meta.ts){ const er=new Error('protection:conflit'); er.code='conflit'; er.prot=true; er.base=avantStr; er.verif=true; throw er; }
+  }catch(e){ if(e&&e.code==='conflit') throw e; } }
   try{ localStorage.setItem('pilotage_known_'+protPid(),'1'); }catch(e){}
   try{ if(typeof window.chResumeEcrire==='function') await window.chResumeEcrire(db); }catch(e){ /* le résumé est un plus : il ne bloque jamais la sauvegarde */ }
 }
@@ -7947,7 +7990,17 @@ function lsEtatSet(s){
 window.lsEtatSet=lsEtatSet;
 /* Annuler / Rétablir repartent de zéro quand l'état affiché est remplacé par la version en ligne : reculer ne doit jamais ramener l'ancienne copie de l'appareil (autre workspace, copie périmée) */
 function undoReset(){ try{ _undoStack.length=0; _redoStack.length=0; _undoLast=lightJSON(state); _undoT=0; undoRefresh(); }catch(e){} }
-function sbDirty(v){ try{ if(v===undefined) return localStorage.getItem('pilotage_dirty')==='1'; if(v) localStorage.setItem('pilotage_dirty','1'); else localStorage.removeItem('pilotage_dirty'); }catch(e){ return false; } }
+/* Drapeau « saisies pas encore enregistrées en ligne » : PROPRE À L'ONGLET (mémoire + sessionStorage, qui survit à un rechargement de cet onglet).
+   Une trace dans localStorage (portant l'identifiant de l'onglet) sert seulement à reprendre après fermeture complète : lue au démarrage uniquement (sbDirtyReprise), jamais par la veille de collaboration. */
+var _sbTabId=Math.random().toString(36).slice(2,9), _sbDirtyMem=false;
+function sbDirty(v){
+  if(v===undefined){ if(_sbDirtyMem) return true; try{ return sessionStorage.getItem('pilotage_dirty')==='1'; }catch(e){ return false; } }
+  _sbDirtyMem=!!v;
+  try{ if(v) sessionStorage.setItem('pilotage_dirty','1'); else sessionStorage.removeItem('pilotage_dirty'); }catch(e){}
+  try{ if(v) localStorage.setItem('pilotage_dirty',_sbTabId); else if(localStorage.getItem('pilotage_dirty')===_sbTabId) localStorage.removeItem('pilotage_dirty'); }catch(e){}
+}
+function sbDirtyReprise(){ try{ if(!sbDirty()&&localStorage.getItem('pilotage_dirty')){ sbDirty(true); } }catch(e){} }
+window.sbDirty=sbDirty;
 
 /* v623 : l'étiquette du métier est à côté du bouton du profil ; l'indicateur « Synchronisé » se place juste après */
 window.pgPlaceSync=function(){ try{ const s=document.getElementById('syncStatus'), m=document.getElementById('pgFabMet'); if(!s) return; if(!m){ s.style.removeProperty('left'); return; } const r=m.getBoundingClientRect(); if(r.width) s.style.setProperty('left',Math.round(r.right+8)+'px','important'); }catch(_){} };
@@ -8133,6 +8186,7 @@ async function initSupabaseSync(opt){
 async function initSupabaseSyncImpl(opt){
   if(!SB_ENABLED){ setSyncStatus('off','Stockage en ligne non configuré'); return; }
   setSyncStatus('pending','Connexion au stockage en ligne…');
+  sbDirtyReprise();
   try{
     const remote = await sbPull();
     lectSet(null); clearTimeout(_initT); clearInterval(_initCpt); protFermerFenetre();
@@ -8140,8 +8194,8 @@ async function initSupabaseSyncImpl(opt){
     const pidNow = (window.PILOTAGE_PROJET&&window.PILOTAGE_PROJET.id)||''; let pidOld=''; try{ pidOld=localStorage.getItem('pilotage_pid')||''; }catch(e){}
     let lsOwner='', lsKo=''; try{ lsOwner=localStorage.getItem('pilotage_state_pid')||''; lsKo=localStorage.getItem('pilotage_state_ko')||''; }catch(e){}
     if(pidNow && ((pidOld && pidOld!==pidNow) || (lsOwner && lsOwner!==pidNow))){
-      try{ localStorage.setItem('pilotage_bak_local', JSON.stringify({ts:Date.now(),n:(state.tasks||[]).length,s:lightJSON(state)})); }catch(e){}
-      try{ localStorage.removeItem('pilotage_synced'); localStorage.removeItem('pilotage_dirty'); }catch(e){}
+      protCopie('Avant le changement de projet');
+      try{ localStorage.removeItem('pilotage_synced'); }catch(e){} sbDirty(false); try{ localStorage.removeItem('pilotage_dirty'); }catch(e){}
       if(remote && remote.data){ state = mergeState(remote.data); }
       else{ /* nouveau projet : on garde l'architecture de l'outil, toutes les données repartent à zéro */
         state = mergeState(JSON.parse(JSON.stringify(SEED_STATE)));
@@ -8156,9 +8210,8 @@ async function initSupabaseSyncImpl(opt){
     }
     try{ if(pidNow) localStorage.setItem('pilotage_pid', pidNow); }catch(e){}
     const nr = remote&&remote.data ? (remote.data.tasks||[]).length : 0, nl = (state.tasks||[]).length;
-    const snap=(key,obj,n)=>{ try{ localStorage.setItem(key, JSON.stringify({ts:Date.now(),n,s:lightJSON(obj)})); return true; }catch(e){ return false; } };
     const adopt=(sansCopie)=>{ sbHold=false;
-      if(!sansCopie && !snap('pilotage_bak_local',state,nl)) exportData();
+      if(!sansCopie) protCopie('Avant d’afficher la version en ligne (démarrage)');
       state = mergeState(remote.data);
       try{ userRebase(); }catch(e){} undoReset();
       try{ lsEtatSet(lightJSON(state)); localStorage.setItem('pilotage_synced','1'); }catch(e){}
@@ -8199,17 +8252,67 @@ async function initSupabaseSyncImpl(opt){
   }
 }
 /* Sauvegarde refusée par un garde-fou : on attend le choix de l'utilisateur, rien n'est écrasé */
+/* Copies de secours (🛟) : les 5 dernières, datées, dans l'appareil. Si l'écriture échoue (espace plein), on le dit et on propose l'export de secours : jamais de silence. */
+const BAK_RING='pilotage_bak_ring', BAK_MAX=5;
+function protCopies(){ let r=[]; try{ r=JSON.parse(localStorage.getItem(BAK_RING)||'[]'); }catch(e){ r=[]; } if(!Array.isArray(r)) r=[];
+  /* anciennes copies uniques (versions précédentes) : listées aussi, jamais perdues */
+  ['pilotage_bak_local','pilotage_bak_remote'].forEach(k=>{ try{ const b=JSON.parse(localStorage.getItem(k)||'null'); if(b&&b.s) r.push({id:k,ts:b.ts,n:b.n,s:b.s,motif:k==='pilotage_bak_remote'?'Version en ligne avant remplacement (ancienne copie)':'Modifications mises de côté (ancienne copie)',ancien:k}); }catch(e){} });
+  return r.sort((x,y)=>y.ts-x.ts); }
+function protCopie(motif, etat){
+  const o=etat||state, ent={id:'b'+Date.now().toString(36)+Math.random().toString(36).slice(2,4),ts:Date.now(),n:(o.tasks||[]).length,s:lightJSON(o),motif:motif||''};
+  let r=[]; try{ r=JSON.parse(localStorage.getItem(BAK_RING)||'[]'); if(!Array.isArray(r)) r=[]; }catch(e){ r=[]; }
+  r.unshift(ent); r=r.slice(0,BAK_MAX);
+  let ok=false;
+  while(r.length){ try{ localStorage.setItem(BAK_RING,JSON.stringify(r)); ok=true; break; }catch(e){ if(r.length===1) break; r.pop(); } }   /* espace plein : on retire les plus anciennes, la plus récente d'abord */
+  if(ok&&r[0].id!==ent.id) ok=false;
+  if(!ok){ setTimeout(()=>{ try{ miniConfirm('La copie de secours n’a pas pu être écrite sur cet appareil (espace plein). Exportez une copie de vos données maintenant pour ne rien perdre.',()=>{ try{ exportData(); }catch(e){ miniAlert('Export impossible : '+((e&&e.message)||e)); } },'Exporter','Plus tard'); }catch(_){} },300); }
+  return ok;
+}
+window.protCopie=protCopie; window.protCopies=protCopies;
+/* Conflit : un autre appareil (ou onglet) a enregistré pendant que nous avions des saisies en attente.
+   On affiche la version en ligne, PUIS on y remet ce qui n'existe que chez nous (fusion par identifiant, rien n'est supprimé), puis on renvoie.
+   Garde : au plus 3 reprises en 2 minutes ; au-delà, ou si la fusion échoue, on retombe sur l'ancien comportement (version en ligne + copie de secours). */
+var _concil={t:[]};
 function protGerer(e){
-  if(e.code==='conflit'){ /* un autre appareil a enregistré : la version en ligne est adoptée, les saisies en attente sont gardées de côté (🛟) */
-    protAdopterCloud().then(()=>{ try{ miniAlert('Un autre appareil a enregistré. La version en ligne est affichée ; vos dernières modifications sont gardées de côté (bouton 🛟).'); }catch(_){} }).catch(()=>{ sbHold=true; setSyncStatus('pending','En attente de la lecture en ligne…'); try{ window.protRefusOuvrir({prot:true,code:'lecture'}); }catch(_){} });
+  if(e.code==='conflit'){
+    const now=Date.now(); _concil.t=_concil.t.filter(x=>now-x<120000); const boucle=_concil.t.length>=3; _concil.t.push(now);
+    protConcilier(boucle,e.base).then(r=>{ try{ if(r.msg) miniAlert(r.msg); }catch(_){} }).catch(()=>{ sbHold=true; setSyncStatus('pending','En attente de la lecture en ligne…'); try{ window.protRefusOuvrir({prot:true,code:'lecture'}); }catch(_){} });
     return; }
   if(e.code==='non_charge'){ setSyncStatus('pending','En attente du chargement des données en ligne…'); sbRetryLater(); return; }
   sbHold=true; setSyncStatus('pending','En attente de votre choix…');
   try{ window.protRefusOuvrir(e); }catch(_){}
 }
+async function protConcilier(sansFusion,baseVerif){
+  let baseStr=baseVerif||''; if(!baseStr){ try{ const P0=window._protInst; baseStr=(P0&&P0.parts&&P0.parts.length)?P0.parts.join(''):''; }catch(e){ baseStr=''; } }   /* la version en ligne que nous avions lue : base de la fusion */
+  const remote = await sbPull(); if(!(remote&&remote.data)) throw new Error('aucune donnée en ligne');
+  const cloud=mergeState(remote.data), avant=lightJSON(state), diff=(avant!==lightJSON(cloud));
+  let baseObj=null; try{ if(baseStr) baseObj=JSON.parse(lightJSON(mergeState(heavyParse(baseStr)))); }catch(e){ baseObj=null; }
+  let fus=null;
+  if(diff&&!sansFusion){
+    if(baseObj){ try{ fus=window.protEng.fusion3(baseObj, JSON.parse(avant), JSON.parse(lightJSON(cloud))); if(!fus||!fus.etat||typeof fus.etat!=='object') fus=null; }catch(e){ fus=null; } }
+    if(!fus){ try{ fus=window.protEng.fusionner(JSON.parse(JSON.stringify(cloud)), JSON.parse(avant)); if(!fus||!fus.etat) fus=null; }catch(e){ fus=null; } }   /* repli : ajouts seulement */
+  }
+  const rien=!!(fus&&!(fus.ajoutes>0)&&!(fus.conflits>0));   /* fusion réussie sans rien à reporter : pas de copie ni de message */
+  const copieOk = (diff&&!rien) ? protCopie('Vos modifications avant la version en ligne (conflit)') : true;
+  let ajoutes=0;
+  if(fus){ try{ state=mergeState(fus.etat); ajoutes=fus.ajoutes|0; }catch(e){ state=cloud; fus=null; } } else state=cloud;
+  try{ userRebase(); }catch(e){} undoReset();
+  try{ lsEtatSet(lightJSON(state)); localStorage.setItem('pilotage_synced','1'); }catch(e){}
+  protBaseSet(remote.updated_at); protOk(true); sbHold=false;
+  renderAll(); try{ renderTravaux(); }catch(e){}
+  try{ blobPullMissing(); }catch(e){}
+  if(fus&&ajoutes>0){ sbDirty(true); setSyncStatus('pending','Enregistrement…'); clearTimeout(sbSyncTimer); sbSyncTimer=setTimeout(pushToSupabase,400); }
+  else { sbDirty(false); setSyncStatus('ok','Synchronisé (données en ligne)'); }
+  const sec = (diff&&!rien) ? (copieOk?' Une copie de vos modifications est gardée dans 🛟 Sauvegardes de sécurité.':' ⚠ La copie de secours n’a pas pu être écrite.') : '';
+  let msg;
+  if(!diff||rien) msg=baseVerif?'':'Un autre appareil a enregistré. La version en ligne est affichée ; rien de vos saisies n’était en attente.';
+  else if(fus&&ajoutes>0) msg='Un autre appareil a enregistré en même temps. Sa version est affichée et '+(ajoutes>1?'vos '+ajoutes+' modifications ont été conservées':'votre modification a été conservée')+' puis renvoyée'+(ajoutes>1?'s':'')+' (ajouts et changements). Si un même champ avait été changé des deux côtés, la version en ligne a été gardée.'+sec;
+  else msg='Un autre appareil a enregistré. La version en ligne est affichée ; aucun de vos changements n’était à reporter.'+sec;
+  return {msg,ajoutes,fusion:!!fus,copieOk};
+}
 async function protAdopterCloud(){
   const remote = await sbPull(); if(!(remote&&remote.data)) throw new Error('aucune donnée en ligne');
-  try{ localStorage.setItem('pilotage_bak_local', JSON.stringify({ts:Date.now(),n:(state.tasks||[]).length,s:lightJSON(state)})); }catch(e){}
+  protCopie('Avant d’afficher la version en ligne');
   state = mergeState(remote.data); try{ userRebase(); }catch(e){} undoReset();
   try{ lsEtatSet(lightJSON(state)); localStorage.setItem('pilotage_synced','1'); }catch(e){}
   sbDirty(false); protBaseSet(remote.updated_at); protOk(true); sbHold=false;
@@ -8236,8 +8339,9 @@ window.sbSyncEtat=function(){ return {pause:_sd.pause,rafales:_sd.t.length}; };
 window.pilotageDistant=async function(ts){
   if(!SB_ENABLED||_sd.pause) return false;
   if(_sd.busy) return false;
-  let base=''; try{ base=localStorage.getItem('pilotage_base_'+protPid())||''; }catch(e){}
-  if(ts&&base&&ts===base) return true;                                   /* écho de notre propre enregistrement */
+  /* écho de NOTRE propre enregistrement : on compare à la version propre à cet onglet (jamais à celle d'un autre onglet du même navigateur, qui n'a pas mis notre écran à jour) */
+  const connue=(window._protInst&&window._protInst.meta&&window._protInst.meta.ts)||'';
+  if(ts&&connue&&ts===connue) return true;
   const _re=()=>{ if(!_sd.retry) _sd.retry=setTimeout(()=>{ _sd.retry=null; window.pilotageDistant(ts); },5000); return false; };   /* on réessaie dans 5 s (une seule attente à la fois) */
   if(sbDirty()||sbBusy||sbHold) return _re();                           /* des saisies locales partent d'abord */
   if(sbEditionEnCours()) return _re();
@@ -8271,16 +8375,18 @@ window.protAct = async function(a){
   }catch(e){ console.error(e); if(typeof miniAlert==='function') miniAlert('Action impossible : '+String((e&&e.message)||e).slice(0,120)); }
 };
 function openRestore(){
-  const rd=k=>{ try{ return JSON.parse(localStorage.getItem(k)); }catch(e){ return null; } };
-  const L=rd('pilotage_bak_local'), R=rd('pilotage_bak_remote');
-  const row=(b,k,lbl)=>b?`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:8px 0;"><span>${lbl} : <b>${b.n}</b> ouvrages (${new Date(b.ts).toLocaleString('fr-FR')})</span><button class="ghost" onclick="restoreBackup('${k}')">Restaurer</button></div>`:'';
-  openModal(`<button class="close-x" onclick="closeModal()" aria-label="Fermer" title="Fermer">×</button><h3>🛟 Sauvegardes de sécurité</h3>${row(L,'pilotage_bak_local','Modifications non envoyées, mises de côté avant d’afficher la version en ligne')}${row(R,'pilotage_bak_remote','Version en ligne avant remplacement par cet appareil')}${(!L&&!R)?'<p class="empty-note">Aucune sauvegarde de sécurité sur cet appareil.</p>':''}<p style="font-size:12.5px;color:var(--ink-soft);">Restaurer remplace les données affichées ; l\'état actuel est lui-même mis de côté.</p>`);
+  const L=protCopies();
+  const lig=b=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:8px 0;"><span>${esc(new Date(b.ts).toLocaleString('fr-FR'))} · <b>${b.n}</b> ouvrages<br><span style="font-size:12.5px;color:var(--ink-soft);">${esc(b.motif||'')}</span></span><button class="ghost" style="min-height:44px;min-width:44px" onclick="restoreBackup('${esc(b.id)}')">Restaurer</button></div>`;
+  openModal(`<button class="close-x" onclick="closeModal()" aria-label="Fermer" title="Fermer">×</button><h3>🛟 Sauvegardes de sécurité</h3>${L.map(lig).join('')||'<p class="empty-note">Aucune sauvegarde de sécurité sur cet appareil.</p>'}<p style="font-size:12.5px;color:var(--ink-soft);">Les 5 dernières copies sont gardées. Restaurer remplace les données affichées après confirmation ; l’état actuel est lui-même mis de côté.</p>`);
 }
-function restoreBackup(k){
-  try{ const b=JSON.parse(localStorage.getItem(k)); if(!b) return;
-    try{ localStorage.setItem('pilotage_bak_prev', JSON.stringify({ts:Date.now(),n:(state.tasks||[]).length,s:lightJSON(state)})); }catch(e){}
-    state = mergeState(heavyParse(b.s)); persist(); closeModal(); renderAll(); blobPullMissing(); miniAlert('Sauvegarde restaurée ('+b.n+' ouvrages).');
-  }catch(e){ miniAlert('Restauration impossible : '+e.message); }
+function restoreBackup(id){
+  const b=protCopies().filter(x=>x.id===id)[0]; if(!b){ miniAlert('Cette copie n’existe plus.'); return; }
+  miniConfirm('Restaurer la copie du '+new Date(b.ts).toLocaleString('fr-FR')+' ('+b.n+' ouvrages) ? Les données affichées seront remplacées ; l’état actuel est mis de côté avant.',()=>{
+    try{ const st=mergeState(heavyParse(b.s));
+      if(!protCopie('Avant la restauration d’une copie')){ return; }   /* la copie de l'état actuel n'a pas pu être écrite : on n'écrase rien (l'export est proposé) */
+      state=st; persist(); closeModal(); renderAll(); blobPullMissing(); miniAlert('Copie restaurée ('+b.n+' ouvrages).');
+    }catch(e){ miniAlert('Restauration impossible : '+e.message); }
+  },'Restaurer','Annuler');
 }
 
 function esc(s){ return (s||'').toString().replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
