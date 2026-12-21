@@ -146,6 +146,17 @@ const ser=o=>JSON.stringify(o);
    for(let k=0;k<2;k++) f.S.set('pilotage/p'+k,{s:s5.slice(k*80000,(k+1)*80000)}); f.S.set('pilotage/meta',Object.assign({},f.S.get('pilotage/meta'),{prochain:{n:Math.ceil(s5.length/80000),size:s5.length,sum:P.hash(s5),ts:''}}));
    let ei=null; try{ await moteur(f,{attente:0,attenteMorceau:0}).pull(); }catch(x){ ei=x; } ok(ei&&ei.code==='incoherent'&&ei.detail==='somme de contrôle','mélange de deux états : lecture refusée (somme de contrôle)');
    ok(metaEnLigne&&true,'(contrôle)'); }
+ /* ---------- fusion à trois (conflit d'enregistrement) ---------- */
+ { const B={tasks:[{id:'a',quoi:'a0'},{id:'b',quoi:'b0'},{id:'c',quoi:'c0'}],supports:[],x:1};
+   const L={tasks:[{id:'a',quoi:'a-nous'},{id:'b',quoi:'b0'},{id:'n1',quoi:'neuf nous'}],supports:[{id:'S1',theme:'dépôt'}],x:1};   /* nous : a modifié, c supprimé, n1 ajouté, support déposé */
+   const C={tasks:[{id:'a',quoi:'a0'},{id:'b',quoi:'b-autre'},{id:'c',quoi:'c0'},{id:'n2',quoi:'neuf autre'}],supports:[],x:2};         /* l'autre : b modifié, n2 ajouté, x changé */
+   const r=P.fusion3(B,L,C), t={}; r.etat.tasks.forEach(x=>t[x.id]=x.quoi);
+   ok(t.a==='a-nous'&&t.b==='b-autre'&&t.n1==='neuf nous'&&t.n2==='neuf autre'&&!('c' in t),'fusion3 : nos changements et ceux de l’autre sont tous gardés ('+JSON.stringify(t)+')');
+   ok(r.etat.supports.length===1&&r.etat.x===2,'fusion3 : dépôt de support gardé, champ de l’autre gardé');
+   const r2=P.fusion3({tasks:[{id:'a',quoi:'0'}]},{tasks:[{id:'a',quoi:'nous'}]},{tasks:[{id:'a',quoi:'autre'}]});
+   ok(r2.etat.tasks[0].quoi==='autre'&&r2.conflits===1,'fusion3 : même champ changé des deux côtés → version en ligne, signalé');
+   const r3=P.fusion3({tasks:[{id:'a',quoi:'0'}]},{tasks:[{id:'a',quoi:'0'}]},{tasks:[{id:'a',quoi:'0'},{id:'z',quoi:'z'}]});
+   ok(r3.etat.tasks.length===2&&r3.ajoutes===0,'fusion3 : rien changé chez nous → version en ligne telle quelle'); }
  /* ---------- 11. fermeture de l'onglet : aucun envoi lancé ---------- */
  { ok(!/addEventListener\('pagehide',\(\)=>\{[^}]*pushToSupabase/.test(h),'fermeture (pagehide) : aucun envoi en ligne lancé');
    ok(!/visibilityState==='hidden'\)\{[^}]*pushToSupabase/.test(h),'onglet masqué : aucun envoi en ligne lancé'); }

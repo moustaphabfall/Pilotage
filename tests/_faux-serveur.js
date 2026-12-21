@@ -61,7 +61,7 @@ window.supabase={createClient:function(){
 /* ouvre un client (un utilisateur dans son propre contexte de navigateur). mesures : rechargements et re-rendus */
 async function ouvrirClient(browser,base,url,qui,opt){
   opt=opt||{};
-  const ctx=await browser.newContext({viewport:{width:1100,height:800},serviceWorkers:'block'});
+  const ctx=opt.ctx||await browser.newContext({viewport:{width:1100,height:800},serviceWorkers:'block'});
   const page=await ctx.newPage();
   const m={charges:0,rendus:0,erreurs:[],navs:0};
   page.on('pageerror',e=>m.erreurs.push(e.message));
