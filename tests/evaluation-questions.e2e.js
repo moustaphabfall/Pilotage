@@ -25,6 +25,7 @@ const SHOTS=process.env.SHOTS||'';
  const Q=(p)=>p.evaluate(()=>{ const d=evlUi&&0; const e=state.evaluations[state.evaluations.length-1]; return JSON.parse(JSON.stringify(e.questions)); });
  const st=(p)=>p.evaluate(()=>document.getElementById('efDep').innerText);
  const tot=(p)=>p.evaluate(()=>document.getElementById('efTP').value);
+ const V=async(p)=>{ await p.click('#efDepHd [data-evl="ef_dep_toutvalider"]'); await p.click('#efDepHd [data-evl="ef_dep_valider"]'); };
  const oui=async(p)=>{ await p.click('#miniPromptOkBtn'); await p.waitForTimeout(150); };
  let {p,errs}=await neuf(390);
  await fiche(p); await p.fill('#efT','Éval questions'); await dep(p); await p.waitForTimeout(700);
@@ -66,20 +67,21 @@ const SHOTS=process.env.SHOTS||'';
  /* flaguée : reste à vérifier tant que non corrigée ou acceptée */
  const idx=(await Q(p)).findIndex(q=>q.a_verifier); const cf='.evlQ:nth-child('+(idx+1)+')';
  ok(idx>=0&&await p.evaluate(s=>!document.querySelector(s+' .evlFl').hidden,cf),'question à vérifier signalée');
- await p.click('[data-evl="ef_dep_valider"]'); ok(/restent à accepter/.test(await st(p)),'validation refusée tant qu’une question reste à vérifier');
+ await p.click('[data-evl="ef_dep_valider"]'); ok(/restent à valider/.test(await st(p)),'validation refusée tant que des questions ne sont pas validées');
+ await p.click('#efDepHd [data-evl="ef_dep_toutvalider"]'); ok(/acceptez-la ou corrigez-la/.test(await st(p)),'« Tout valider » refuse la question à vérifier');
  await p.click(cf+' [data-evl="ef_p_ajout"]'); await p.fill(cf+' [data-prop="1"]','Seconde proposition');
  ok(await p.evaluate(()=>!!document.querySelector('.evlQ')&&true)&&!(await Q(p))[idx].a_verifier&&(await Q(p))[idx].statut==='modifie','corrigée : plus à vérifier');
  /* contrôles : énoncé vide */
- await p.fill('.evlQ:nth-child(1) [data-f="texte"]','   '); await p.click('[data-evl="ef_dep_valider"]');
+ await p.fill('.evlQ:nth-child(1) [data-f="texte"]','   '); await p.click('#efDepHd [data-evl="ef_dep_toutvalider"]');
  ok(/énoncé ne peut pas être vide/.test(await st(p)),'énoncé vide refusé'); await p.fill('.evlQ:nth-child(1) [data-f="texte"]','Citez un risque lié à la hauteur.');
  /* validation, puis levée par une modification */
- await p.click('[data-evl="ef_dep_valider"]'); ok(/question\(s\) validée\(s\)/.test(await st(p))&&await p.evaluate(()=>state.evaluations[state.evaluations.length-1].questionnaire.valide===true),'validée telle quelle');
+ await V(p); ok(/question\(s\) validée\(s\)/.test(await st(p))&&await p.evaluate(()=>state.evaluations[state.evaluations.length-1].questionnaire.valide===true),'validée telle quelle');
  const h1=await p.evaluate(()=>document.getElementById('efDepRv').getBoundingClientRect().top-document.getElementById('efDepHd').getBoundingClientRect().top);
  await p.fill('.evlQ:nth-child(2) [data-f="points"]','4');
  ok(/validez-les de nouveau/.test(await st(p))&&await p.evaluate(()=>state.evaluations[state.evaluations.length-1].questionnaire.valide===false)&&!!(await p.$('[data-evl="ef_dep_valider"]')),'modification après validation : validation levée, message clair');
  const h2=await p.evaluate(()=>document.getElementById('efDepRv').getBoundingClientRect().top-document.getElementById('efDepHd').getBoundingClientRect().top); if(Math.abs(h1-h2)>=1) console.error('h',h1,h2); ok(Math.abs(h1-h2)<1,'aucun décalage de la liste pendant l’édition');
  await p.click('[data-evl="ef_save"]'); ok(/Validez les questions/.test(await p.evaluate(()=>document.getElementById('efE').textContent)),'enregistrement refusé tant que non revalidé');
- await p.click('[data-evl="ef_dep_valider"]'); ok(/validée/.test(await st(p)),'revalidée');
+ await V(p); ok(/validée/.test(await st(p)),'revalidée');
  /* fermer / rouvrir : rien n'est perdu ; tout replié par défaut */
  await p.click('.evlDepRev [data-evl="ef_dep_relire"]'); ok(await p.evaluate(()=>!document.querySelector('.evlDepRev')),'Fermer replie');
  await p.click('[data-evl="ef_dep_relire"]'); ok(await p.evaluate(()=>document.querySelector('.evlQ [data-f="texte"]').value==='Citez un risque lié à la hauteur.'),'modifications conservées à la réouverture');
@@ -104,7 +106,7 @@ const SHOTS=process.env.SHOTS||'';
  await p.selectOption('#dpType','qcm_multiple'); await p.click('[data-evl="ef_q_ajout"]'); await p.fill('.evlQ [data-f="texte"]','Quels EPI ?'); await p.fill('.evlQ [data-prop="0"]','Casque'); await p.fill('.evlQ [data-prop="1"]','Gants'); await p.check('.evlQ [data-bon="a"]'); await p.check('.evlQ [data-bon="b"]'); await p.fill('.evlQ [data-f="points"]','2,5');
  ok(await tot(p)==='2,5','total 2,5 (saisie manuelle)');
  await p.fill('#efTP','10'); await p.fill('.evlQ [data-f="points"]','3'); ok(await tot(p)==='10','total saisi à la main reste prioritaire');
- await p.click('#efDep [data-evl="ef_dep_valider"]'); ok(/validée/.test(await st(p)),'validation de la liste saisie à la main');
+ await V(p); ok(/validée/.test(await st(p)),'validation de la liste saisie à la main');
  await p.click('[data-evl="ef_save"]'); await p.waitForTimeout(250);
  const m=await p.evaluate(()=>{ const e=state.evaluations[state.evaluations.length-1]; return {q:e.questions,t:state.evalSessions[0].totalMain,v:e.questionnaire.valide,pj:e.pj}; });
  ok(m.q.length===1&&m.q[0].origine==='manuel'&&m.q[0].corrige.reponses.join()==='a,b'&&m.t===10&&m.v,'évaluation 100 % manuelle enregistrée');
