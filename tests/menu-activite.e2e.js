@@ -12,13 +12,13 @@ async function jusque(f,ms){ const t0=Date.now(); while(Date.now()-t0<ms){ try{ 
  const r=await p.evaluate(()=>({acts:[...document.querySelectorAll('#pjBar .pj-act .pj-nm')].map(x=>x.textContent),open:[...document.querySelectorAll('#pjBar .pj-act.open .pj-nm')].map(x=>x.textContent),items:[...document.querySelectorAll('#pjBar .pj-sub .pj-it .pj-nm')].map(x=>x.textContent),met:[...document.querySelectorAll('#pjBar .pj-met')].map(x=>x.textContent),sl:[...document.querySelectorAll('#pjBar .pj-sl')].map(x=>x.textContent)}));
  ok(JSON.stringify(r.acts)===JSON.stringify(['Ingénierie','Construction','Nettoyage']),'activités : '+r.acts.join(', '));
  ok(r.open.length===1&&r.open[0]==='Ingénierie','seule l’activité du workspace ouvert est dépliée ('+r.open+')');
- const cl=await p.evaluate(()=>[...document.querySelectorAll('#pjBar .pj-cli')].map(x=>x.textContent).join('|')+' / '+[...document.querySelectorAll('#pjBar .pj-mi')].map(x=>x.textContent).join('|')+' / '+document.querySelectorAll('#pjBar .pj-for').length);
- ok(/Client I2B\|Client Moustapha Fall/.test(cl)&&/aucune mission/.test(cl)&&/ \/ 2$/.test(cl),'Missions › Client › Projet (mission) + Formation par client ('+cl+')');
- ok(!r.sl.includes('Clients')&&r.met.length===0&&r.items.includes('TEST')&&r.items.includes('BA'),'Ingénierie › Missions › TEST, BA, sans titre de métier ('+JSON.stringify(r)+')');
+ const cl=await p.evaluate(()=>[...document.querySelectorAll('#pjBar .pj-cli')].map(x=>x.textContent).join('|')+' / '+[...document.querySelectorAll('#pjBar .pj-mt')].map(x=>x.textContent).join('|')+' / '+document.querySelectorAll('#pjBar .pj-for').length);
+ ok(/Client I2B\|Client Moustapha Fall/.test(cl)&&/Mission \?/.test(cl)&&/ \/ 2$/.test(cl),'Missions › Client › Projet (mission) + Formation par client ('+cl+')');
+ ok(r.sl[0]==='Missions'&&r.met.length===0&&r.items.includes('TEST')&&r.items.includes('BA'),'Ingénierie › Missions › TEST, BA, sans titre de métier ('+JSON.stringify(r)+')');
  ok(await p.evaluate(()=>{ const m=document.getElementById('pgFabMet'); return !!m&&/Ingénieur structure/.test(m.textContent); }),'métier affiché à côté du bouton du profil');
- await p.click('#pjBar .pj-madd[data-mtyp="P1"]'); await att(300);
+ await p.click('#pjBar .pj-mt[data-mtyp="P1"]'); await att(300);
  await p.click('#pjPop [data-mv="suivi"]'); await p.fill('#pjPop [data-mcli]','Moustapha Fall'); await p.click('#pjPop [data-mok]'); await att(1800);
- const mt=await p.evaluate(()=>({t:[...(document.querySelector('#pjBar .pj-madd[data-mtyp="P1"]').parentElement.querySelectorAll('.pj-mi'))].map(x=>x.textContent).join(','),u:JSON.stringify((window.__majProfil||[]).slice(-1)[0])}));
+ const mt=await p.evaluate(()=>({t:(document.querySelector('#pjBar .pj-mt[data-mtyp="P1"]')||{}).textContent,u:JSON.stringify((window.__majProfil||[]).slice(-1)[0])}));
  ok(mt.t==='Suivi'&&/"P1":\["suivi"\]/.test(mt.u)&&/Moustapha Fall/.test(mt.u),'choix de la mission enregistré dans le profil ('+JSON.stringify(mt)+')');
  await p.click('#pjBar [data-act="con"]'); await att(300);
  const r2=await p.evaluate(()=>[...document.querySelectorAll('#pjBar .pj-act.open')].map(x=>x.dataset.act).join(',')+'|'+[...document.querySelectorAll('#pjBar .pj-sl')].map(x=>x.textContent).join(','));
