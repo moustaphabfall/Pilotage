@@ -44,6 +44,12 @@ const SHOTS=process.env.SHOTS||'';
  const corps=await p.evaluate(()=>window.__corps.slice(-1)[0]);
  ok(corps&&corps.mode==='evaluation_questions'&&corps.sources.length===1&&/vibreur/.test(corps.sources[0].texte),'le texte du fichier est envoyé à l’IA');
  ok(await p.evaluate(()=>(window.__evTemp||[]).length===0),'copies temporaires effacées');
+ /* voir le document déposé (avant l'enregistrement) */
+ ok(await p.evaluate(()=>{ const b=document.querySelector('#efDep [data-evl="ef_dep_voir"]'); if(!b) return false; const r=b.getBoundingClientRect(); return r.width>=44&&r.height>=44&&!!b.querySelector('svg path[d^="M3 7V3h4"]'); }),'bouton Voir (quatre crochets, ≥ 44 px) après le dépôt');
+ await p.click('#efDep [data-evl="ef_dep_voir"]'); await p.waitForTimeout(500);
+ ok(await p.evaluate(()=>!!document.getElementById('ciaView')&&/controle\.txt/.test(document.getElementById('ciaView').innerText)),'fenêtre d’aperçu ouverte');
+ await p.click('#ciaView [data-cv="x"]'); await p.waitForTimeout(200); ok(await p.evaluate(()=>!document.getElementById('ciaView')),'aperçu fermé par Fermer');
+ ok(await p.evaluate(()=>document.getElementById('efT').value==='Évaluation dépôt'&&!!document.getElementById('efDep')),'fiche intacte après l’aperçu');
  /* relecture repliée par défaut, ouverte puis fermée */
  ok(await p.evaluate(()=>!document.querySelector('.evlDepRev')),'relecture repliée par défaut');
  await p.click('[data-evl="ef_dep_relire"]'); ok(await p.evaluate(()=>document.querySelectorAll('.evlDepRev .evlQ').length===2),'relecture : deux questions');
@@ -75,9 +81,12 @@ const SHOTS=process.env.SHOTS||'';
  await p.evaluate(()=>{ window.__mode='ok'; }); await dep(p,'bon.txt'); await p.waitForTimeout(600);
  ok(await p.evaluate(()=>/bon\.txt/.test(document.getElementById('efDep').innerText)&&/prêtes/.test(document.getElementById('efDep').innerText)),'remplacement après erreur');
  await p.click('[data-evl="ef_dep_retirer"]'); ok(await p.evaluate(()=>/Aucun fichier déposé/.test(document.getElementById('efDep').innerText)),'retrait du fichier'); ok((await p.evaluate(()=>state.evaluations.length))===avant,'retrait : aucun orphelin');
+ await p.evaluate(()=>{ window.__mode='ok'; }); await dep(p,'bon.txt'); await p.waitForTimeout(600);
+ await p.click('[data-evl="ef_dep_relire"]'); ok(await p.evaluate(()=>!!document.querySelector('.evlDepRev [data-evl="ef_dep_voir"]')),'Voir le document aussi dans la relecture');
+ await p.click('.evlDepRev [data-evl="ef_dep_voir"]'); await p.waitForTimeout(400); ok(await p.evaluate(()=>!!document.getElementById('ciaView')),'aperçu depuis la relecture'); await p.click('#ciaView [data-cv="x"]'); await p.evaluate(()=>document.querySelector('.evlDepRev [data-evl="ef_dep_relire"]').click());
  /* captures et largeurs */
  await dep(p,'bon.txt'); await p.waitForTimeout(600);
- for(const w of [360,390,600,820,1024,1180]){ await p.setViewportSize({width:w,height:900}); await p.waitForTimeout(100); ok(await p.evaluate(()=>document.scrollingElement.scrollWidth<=innerWidth+1&&document.querySelector('.evlRoot').scrollWidth<=document.querySelector('.evlRoot').clientWidth+1),'pas de défilement horizontal à '+w); if(SHOTS&&(w===390||w===1180)) await p.screenshot({path:path.join(SHOTS,'depot-'+w+'.png')}); }
+ for(const w of [360,390,600,820,1024,1180,1440]){ await p.setViewportSize({width:w,height:900}); await p.waitForTimeout(100); ok(await p.evaluate(()=>document.scrollingElement.scrollWidth<=innerWidth+1&&document.querySelector('.evlRoot').scrollWidth<=document.querySelector('.evlRoot').clientWidth+1),'pas de défilement horizontal à '+w); if(SHOTS&&(w===390||w===1180)) await p.screenshot({path:path.join(SHOTS,'depot-'+w+'.png')}); }
  await p.setViewportSize({width:844,height:390}); await p.waitForTimeout(100); ok(await p.evaluate(()=>document.scrollingElement.scrollWidth<=innerWidth+1),'pas de défilement horizontal à 844×390');
  /* arabe */
  await p.evaluate(()=>{ window.dimLang=()=>'ar'; }); await p.evaluate(()=>evlUi.evalsAdmin('S1')); ok(await p.evaluate(()=>/Bientôt disponible/.test(document.querySelector('.evlRoot').innerText)),'arabe : Bientôt disponible');
