@@ -52,20 +52,20 @@ const SIG_A='317f52995c0c9221047306d5669f81b44a0da19bb0f9145c49fa073b6ee5e6d1', 
   /* ---------- 1. interface : le choix du type ---------- */
   await prep([L8],[C('G','repartie',10)]);
   const optsT=await p.evaluate(()=>[...document.querySelector('#modalBody [data-pc-i="charges.0.type"]').options].map(o=>o.value+'='+o.textContent));
-  ok(optsT.join('|')==='G=Permanente (G)|Q=Exploitation (Q)|W=Vent (W)|E=Sismique (E)|A=Accidentelle (A)',L+'choix du type : '+optsT.join('|'));
+  ok(optsT.join('|')==='G=Permanente (G)|Q=Exploitation (Q)|W=Vent (W)|S=Neige (S)|E=Sismique (E)|A=Accidentelle (A)',L+'choix du type : '+optsT.join('|'));
   ok(!/Variable \(Q\)/.test(await p.evaluate(()=>document.querySelector('#modalBody').textContent)),L+'« Variable (Q) » n\'apparaît plus');
   ok(/charges verticales seulement/.test(await p.evaluate(()=>document.querySelector('#modalBody').textContent)),L+'note « charges verticales seulement » dans la fiche');
   if(w<500) ok(await p.evaluate(()=>{ const bs=[...document.querySelectorAll('#modalBody .pcChgRow[data-pc-chg="0"] .dimSelW .dimSelBtn')]; return bs.length>0&&bs.every(s=>s.getBoundingClientRect().height>=43); }),L+'les choix du formulaire se touchent (≥ 44 px) sur téléphone');
   /* chaque type : lettre, couleur sur la ligne et sur le dessin */
   const cols={}, labs={};
-  for(const ty of ['G','Q','W','E','A']){
+  for(const ty of ['G','Q','W','S','E','A']){
    await p.evaluate(ty=>{ const s=document.querySelector('#modalBody [data-pc-i="charges.0.type"]'); s.value=ty; s.dispatchEvent(new Event('change',{bubbles:true})); },ty); await p.waitForTimeout(400);
    const r=await p.evaluate(()=>{ const row=document.querySelector('#modalBody .pcChgRow[data-pc-chg="0"]'); const st=row.getAttribute('style')||''; const hex=((/#[0-9a-fA-F]{6}/.exec(st))||[''])[0]; const svg=(document.querySelector('.pcBeamDraw svg')||document.querySelector('#modalBody svg')).outerHTML; return {type:state.tasks[0].dimPC.charges[0].type,hex,svgHas:svg.toLowerCase().includes(hex.toLowerCase()),txt:(document.querySelector('.pcBeamDraw')||document.body).textContent.replace(/\s+/g,' '),sel:document.querySelector('#modalBody [data-pc-i="charges.0.type"]').value}; });
    ok(r.type===ty&&r.sel===ty,L+'type '+ty+' enregistré'); cols[ty]=r.hex; labs[ty]=r.txt;
    ok(new RegExp(ty+'1 = 10').test(r.txt),L+'étiquette '+ty+'1 sur le dessin : '+(r.txt.match(/[GQWEA]\d = [^ ]+/)||[''])[0]);
    ok(r.hex&&r.svgHas,L+'type '+ty+' : la couleur de la ligne ('+r.hex+') est celle du dessin');
   }
-  ok(new Set(Object.values(cols)).size===5,L+'cinq couleurs différentes : '+Object.values(cols).join(' '));
+  ok(new Set(Object.values(cols)).size===6,L+'six couleurs différentes : '+Object.values(cols).join(' '));
   await noSx('fiche, étape charges');
   /* ancienne donnée : type 'Q' = Exploitation, sans migration ; type absent ou inconnu = Permanente */
   await prep([L8],[C('Q','repartie',5),C(undefined,'repartie',3)]);
@@ -99,19 +99,19 @@ const SIG_A='317f52995c0c9221047306d5669f81b44a0da19bb0f9145c49fa073b6ee5e6d1', 
   const sB=await sig(); if(process.env.SIGDUMP) console.log('SIGB',sB); ok(sB===SIG_B,L+'cas B : résultats identiques à avant (empreinte '+sB.slice(0,12)+' attendue '+SIG_B.slice(0,12)+')');
 
   /* ---------- 4. vent : calcul à la main, poutre isostatique, charge uniforme ---------- */
-  /* G = 10, Q = 5, W = 4 kN/m, L = 6 m : M = w·L²/8 avec w = 1,35 G + 1,5 W + 1,5 ψ0,Q Q = 13,5 + 6 + 7,5 = 27 kN/m → 121,5 kN·m (vent dominant)
-     exploitation dominante : 13,5 + 7,5 + 1,5 × 0,6 × 4 = 24,6 kN/m → 110,7 ; fondamentale G + Q seule : 21 kN/m → 94,5 ; ELS : max(15 + 0,6×4 ; 10 + 4 + 5) = 19 → 85,5 */
+  /* G = 10, Q = 5, W = 4 kN/m, L = 6 m : M = w·L²/8 avec w = 1,35 G + 1,5 W + 1,5 ψ0,Q Q = 13,5 + 6 + 7,5 = 27 kN/m → 121,5 kN·m avec ψ0,Q = 1 ; avec ψ0,Q = 0,7 (catégorie A, table de l'ingénieur) : 13,5 + 6 + 5,25 = 24,75 kN/m → 111,375 kN·m (vent dominant)
+     exploitation dominante : 13,5 + 7,5 + 1,5 × 0,6 × 4 = 24,6 kN/m → 110,7 ; fondamentale G + Q seule : 21 kN/m → 94,5 ; ELS : max(15 + 0,6×4 ; 10 + 4 + 0,7×5) = 17,5 → 78,75 */
   await prep([L8],[C('G','repartie',10),C('Q','repartie',5),C('W','repartie',4)]);
   const psiBox=await p.evaluate(()=>{ const bx=document.querySelector('#modalBody .pcPsiBox'); return bx?bx.textContent.replace(/\s+/g,' '):''; });
   ok(/charges verticales seulement/.test(psiBox)&&/Eurocode 0/.test(psiBox)&&/à confirmer par l.ingénieur/.test(psiBox)&&/effets horizontaux ne sont pas calculés/.test(psiBox),L+'message « à confirmer » dans la fiche : '+psiBox.slice(0,120));
   ok(await calcul(),L+'calcul avec vent'); r=await res();
   ok(r&&r.hasX&&r.mid.x&&near(r.mid.x.wx,4*L8*L8/8,0.05),L+'part du vent seul = 4·L²/8 = 18 kN·m : '+(r&&r.mid.x&&r.mid.x.wx));
-  ok(r&&near(r.comb.T.M.fond,94.5)&&near(r.comb.T.M.vq,110.7)&&near(r.comb.T.M.vd,121.5),L+'moments des combinaisons 94,5 / 110,7 / 121,5 : '+JSON.stringify(r&&r.comb&&r.comb.T.M));
-  ok(r&&r.comb.M.id==='vd'&&near(r.comb.M.v,121.5),L+'vent dominant déterminant : '+JSON.stringify(r&&r.comb&&r.comb.M));
+  ok(r&&near(r.comb.T.M.fond,94.5)&&near(r.comb.T.M.vq,110.7)&&near(r.comb.T.M.vd,111.375),L+'moments des combinaisons 94,5 / 110,7 / 111,375 (ψ0,Q = 0,7, catégorie A) : '+JSON.stringify(r&&r.comb&&r.comb.T.M));
+  ok(r&&r.comb.M.id==='vd'&&near(r.comb.M.v,111.375),L+'vent dominant déterminant : '+JSON.stringify(r&&r.comb&&r.comb.M));
   /* combinaisons à ce point (milieu de travée), par la fonction du moteur : ELU et ELS caractéristique */
   const env=await p.evaluate(()=>{ const r=state.tasks[0].dimPC.resultats; const o=r.M[0][Math.floor(r.M[0].length/2)]; return {elu:window.pcEnvTest(o,1.35,1.5),els:window.pcEnvTest(o,1,1)}; });
-  ok(near(env.elu[1],121.5),L+'ELU : M milieu de travée = 121,5 kN·m : '+env.elu);
-  ok(near(env.els[1],85.5),L+'ELS caractéristique : M milieu de travée = max(15 + 0,6×4 ; 10 + 4 + 5)·L²/8 = 85,5 kN·m : '+env.els);
+  ok(near(env.elu[1],111.375),L+'ELU : M milieu de travée = 111,375 kN·m (vent dominant, ψ0,Q = 0,7) : '+env.elu);
+  ok(near(env.els[1],78.75),L+'ELS caractéristique : M milieu de travée = max(15 + 0,6×4 ; 10 + 4 + 0,7×5)·L²/8 = 78,75 kN·m : '+env.els);
   ok(near(env.elu[0],45*1.35,0.06),L+'ELU : minimum = poids permanent seul 1,35 G : '+env.elu);
   /* note de calcul : libellés, combinaisons, point à confirmer */
   const note=await p.evaluate(()=>{ const t=state.tasks[0]; const L=(window.pjDocsList&&window.pjDocsList())||[]; let d=L.find(x=>x.ouvrageTaskId===t.id&&x.docType==='Note de calcul'); return d?d.contenuHtml:''; });
@@ -121,8 +121,8 @@ const SIG_A='317f52995c0c9221047306d5669f81b44a0da19bb0f9145c49fa073b6ee5e6d1', 
    ok(/Permanente \(G\) 1/.test(noteTxt)&&/Exploitation \(Q\) 2/.test(noteTxt)&&/Vent \(W\) 3/.test(noteTxt),L+'note : tableau des charges avec les libellés Permanente / Exploitation / Vent');
    ok(!/Variable \(Q\)/.test(noteTxt),L+'note : plus de « Variable (Q) »');
    ok(/Combinaison déterminante/.test(noteTxt)&&/vent dominant/.test(noteTxt),L+'note : combinaison déterminante : vent dominant');
-   ok(/À confirmer : Vent, sismique et accidentelle : charges verticales seulement ; coefficients ψ et combinaisons de l.Eurocode 0 par défaut, à confirmer par l.ingénieur ; les effets horizontaux ne sont pas calculés/.test(noteTxt),L+'note : « points à confirmer » avec le message sur le vent, le sismique et l\'accidentelle');
-   ok(/ψ0,W = 0,60/.test(noteTxt)&&/ψ2 = 0,30/.test(noteTxt),L+'note : coefficients ψ affichés');
+   ok(/À confirmer : Vent, neige, sismique et accidentelle : charges verticales seulement ; coefficients ψ \(table de l.ingénieur, EN 1990\) et combinaisons de l.Eurocode 0, à confirmer par l.ingénieur ; les effets horizontaux ne sont pas calculés/.test(noteTxt),L+'note : « points à confirmer » avec le message sur le vent, le sismique et l\'accidentelle');
+   ok(/Vent \(W\) 3 ?Vent ?0,60 ?0,20 ?0,00/.test(noteTxt)&&/Exploitation \(Q\) 2 ?A · Habitation, résidentiel ?0,70 ?0,50 ?0,30/.test(noteTxt),L+'note : coefficients ψ affichés (tableau par charge et catégorie)');
   }
   /* poutre sans vent : pas de message sur le vent dans la note */
   /* ---------- 5. sismique et accidentelle ---------- */
