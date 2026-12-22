@@ -1,5 +1,5 @@
-/* v629 — Espace Bureau d'études (activité Ingénierie) : aucune notion de niveau dans l'interface ; Construction : niveaux inchangés.
-   Les niveaux déjà saisis restent dans les données (on masque, on n'efface rien).
+/* v629 — Espace Bureau d'études : seulement deux retraits (liste des niveaux du menu latéral, tuile Architecture des paramètres) ; tout le reste des niveaux reste ; Construction inchangé.
+   Rien n'est effacé dans les données.
    Lancer : node tests/sans-niveaux-be.e2e.js   (playwright + chromium) ; captures dans tests/sans-niveaux-captures/ */
 const {chromium}=require('playwright'); const path=require('path'); const fs=require('fs');
 const URL_='file://'+path.join(__dirname,'..','index.html'); const CAP=path.join(__dirname,'sans-niveaux-captures'); fs.mkdirSync(CAP,{recursive:true});
@@ -16,66 +16,54 @@ async function ouvre(b,cur,w,h){
   state.tasks=state.tasks||[]; state.tasks.unshift(taskBase('OVA','Poutre A1','R+1',{missionId:'M1',quand:'2026-12-01',dateFin:'2026-12-20',mbf:{projet:'Tour A'}})); persist(); try{ renderAll(); }catch(e){} },[NIV,TYPE]);
  await p.waitForTimeout(900); p.__errs=errs; p.__ctx=ctx; return p;
 }
-/* éléments visibles qui parlent de niveau (texte, listes déroulantes, colonnes) */
-const visibles=p=>p.evaluate(()=>{ const out=[]; const vis=e=>{ for(let h=e;h;h=h.parentElement){ const cs=getComputedStyle(h); if(cs.display==='none'||cs.visibility==='hidden') return false; } const r=e.getBoundingClientRect(); return r.width>0&&r.height>0; };
- const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT); let x; while(x=w.nextNode()){ const t=x.nodeValue.trim(); if(!t||!/niveau|\bR\+\d|\bRDC\b|FONDATIONS|LONGRINES|Minarets|Toiture/i.test(t)) continue; const e=x.parentElement; if(!e||e.closest('script,style,option,#qaPanel')) continue; if(vis(e)) out.push(t.slice(0,50)); }
- document.querySelectorAll('select').forEach(s=>{ if(vis(s)&&/niveau|R\+\d|RDC/i.test([...s.options].map(o=>o.text).join('|')+s.id)) out.push('select#'+s.id); });
- return out; });
 (async()=>{
  const b=await chromium.launch({args:['--no-sandbox']});
  /* ================= BE ================= */
  for(const [w,h] of [[390,844],[1180,900]]){
   const tg='BE '+w; const p=await ouvre(b,'PBE',w,h);
-  ok(await p.evaluate(()=>window.pgSansNiveaux()===true),tg+' : espace reconnu comme sans niveaux');
-  const menu=await p.evaluate(()=>({n:document.querySelectorAll('#pjBar .pj-n').length,lvw:document.querySelectorAll('#pjBar .pj-lvw').length,items:[...document.querySelectorAll('#pjBar .pj-it .pj-nm')].map(x=>x.textContent)}));
+  const menu=await p.evaluate(()=>({n:document.querySelectorAll('#pjBar .pj-n').length,lvw:document.querySelectorAll('#pjBar .pj-lvw').length}));
   ok(menu.n===0&&menu.lvw===0,tg+' : menu latéral sans liste de niveaux '+JSON.stringify(menu));
   ok(await p.evaluate(()=>[...document.querySelectorAll('#pjBar .pj-it')].some(x=>x.dataset.pj==='PBE')),tg+' : le projet BE reste dans le menu');
-  ok(await p.evaluate(N=>state.niveaux.length===N&&state.tasks.some(t=>t.id==='OVA'&&t.niveau==='R+1'),NIV.length),tg+' : les niveaux déjà saisis restent dans les données');
-  if(w>=900){ /* captures du menu latéral */ } else { await p.evaluate(()=>{ const m=document.getElementById('tabMenu'); if(m) m.classList.add('open'); }); }
+  ok(await p.evaluate(N=>state.niveaux.length===N&&state.tasks.some(t=>t.id==='OVA'&&t.niveau==='R+1'),NIV.length),tg+' : les niveaux restent dans les données');
+  if(w<900) await p.evaluate(()=>{ const m=document.getElementById('tabMenu'); if(m) m.classList.add('open'); });
   await p.waitForTimeout(400); await p.screenshot({path:path.join(CAP,'menu-BE-'+w+'.png')});
   if(w<900) await p.evaluate(()=>closeTabMenu());
-  /* pages et fenêtres : aucun niveau visible */
-  const pages=['dashboard','vueglobale','missions','planif','refac','rapports'];
-  for(const pg of pages){ await p.evaluate(g=>{ try{ showPage(g); }catch(e){} },pg); await p.waitForTimeout(600); const v=await visibles(p); ok(v.length===0,tg+' : page '+pg+' sans niveau visible '+JSON.stringify(v.slice(0,5))); }
-  await p.evaluate(()=>{ window.__pjKeep=true; window.pjOpenLib(); window.beMissionOpen(state.missions[0]); }); await p.waitForTimeout(900);
+  /* paramètres : plus de tuile Architecture, mais Objectifs planning reste */
+  await p.evaluate(()=>{ projParamEdit(); }); await p.waitForTimeout(500);
+  const tiles=await p.evaluate(()=>[...document.querySelectorAll('#paWin .pa-lb,#modalBody .pa-lb')].map(x=>x.textContent));
+  ok(!tiles.some(t=>/Architecture/.test(t)),tg+' : tuile Architecture absente '+tiles.join('|'));
+  ok(tiles.some(t=>/Objectifs/.test(t)),tg+' : Objectifs planning présent '+tiles.join('|'));
+  await p.evaluate(()=>{ try{ closeModal(); }catch(e){} });
+  /* vue globale : bouton Niveau, 3D, tous les niveaux */
+  await p.evaluate(()=>{ try{ showPage('vueglobale'); }catch(e){} }); await p.waitForTimeout(700);
+  ok(await p.evaluate(()=>/niveau/i.test((document.getElementById('page-vueglobale')||document.body).innerText)),tg+' : vue globale montre Niveau');
+  /* tableau des ouvrages : colonne Niveau et filtre Niveau */
+  await p.evaluate(()=>{ window.pjOpenLib(); window.beMissionOpen(state.missions[0]); }); await p.waitForTimeout(900);
   const th=await p.evaluate(()=>[...document.querySelectorAll('#pjDb th')].map(x=>x.textContent.trim()));
-  ok(th.length>3&&!th.includes('Niveau'),tg+' : tableau des ouvrages sans colonne Niveau '+th.join('|'));
-  ok((await visibles(p)).length===0,tg+' : tableau des ouvrages sans niveau visible '+JSON.stringify((await visibles(p)).slice(0,5)));
-  /* filtre : pas de choix « Niveau » */
+  ok(th.includes('Niveau'),tg+' : colonne Niveau présente '+th.join('|'));
   await p.evaluate(()=>{ const f=document.querySelector('[data-act="filt"]'); if(f) f.click(); }); await p.waitForTimeout(400);
-  ok(await p.evaluate(()=>!document.querySelector('.fc[data-k="niv"]')||document.querySelector('.fc[data-k="niv"]').offsetParent===null),tg+' : pas de filtre Niveau'); await p.evaluate(()=>{ document.body.click(); });
-  /* nouvel ouvrage : pas de champ niveau, création possible, valeur déjà saisie conservée */
+  ok(await p.evaluate(()=>!!document.querySelector('.fc[data-k="niv"]')),tg+' : filtre Niveau présent dans la barre de filtres (bouton filtre BE déjà masqué avant)'); await p.evaluate(()=>{ document.body.click(); });
+  /* formulaire d'ouvrage : champ Niveau présent */
   await p.evaluate(()=>beOuvrageEdit('M1',null)); await p.waitForTimeout(500);
-  ok(await p.evaluate(()=>!document.getElementById('be-o-niv')&&!/Niveau/.test((document.getElementById('modalBody')||document.body).innerText.replace(/Type d’ouvrage/g,''))),tg+' : formulaire d’ouvrage sans champ niveau');
-  const crea=await p.evaluate(()=>{ document.getElementById('be-o-n').value='Poutre P9'; beOuvrageSave('M1',null); const m=beMissionsAll()[0]; const o=(m.ouvrages||[]).find(x=>x.nom==='Poutre P9'); return o?{niveauId:o.niveauId,ok:true}:{ok:false}; });
-  ok(crea.ok&&crea.niveauId==='',tg+' : un ouvrage se crée sans niveau '+JSON.stringify(crea));
-  const cons=await p.evaluate(()=>{ const m=beMissionsAll()[0]; const o=m.ouvrages.find(x=>x.nom==='Poutre P9'); o.niveauId='NV-ancien'; beOuvrageEdit('M1',o.id); document.getElementById('be-o-n').value='Poutre P9 bis'; beOuvrageSave('M1',o.id); return m.ouvrages.find(x=>x.id===o.id).niveauId; });
-  ok(cons==='NV-ancien',tg+' : un niveau déjà saisi n’est pas effacé à l’enregistrement ('+cons+')');
-  /* fiche, document, paramètres, planning (graphe et Gantt) sans niveau et sans erreur */
-  await p.evaluate(()=>{ try{ closeModal(); }catch(e){} openTaskDetail('OVA',{espace:'BE'}); }); await p.waitForTimeout(700); ok((await visibles(p)).length===0,tg+' : fiche d’ouvrage sans niveau '+JSON.stringify((await visibles(p)).slice(0,5)));
-  await p.evaluate(()=>{ try{ closeModal(); }catch(e){} projParamEdit(); }); await p.waitForTimeout(500);
-  const tiles=await p.evaluate(()=>[...document.querySelectorAll('#paWin .pa-lb,#modalBody .pa-lb')].map(x=>x.textContent)); ok(!tiles.some(t=>/Architecture|Objectifs/.test(t)),tg+' : paramètres sans Architecture ni objectifs par niveau '+tiles.join('|')); ok((await visibles(p)).length===0,tg+' : paramètres sans niveau');
+  ok(await p.evaluate(()=>!!document.getElementById('be-o-niv')),tg+' : champ Niveau dans le formulaire d’ouvrage');
+  /* planning : graphe et Gantt avec l'ouvrage */
   await p.evaluate(()=>{ try{ closeModal(); }catch(e){} showPage('planif'); }); await p.waitForTimeout(900);
-  for(const v of ['graphe','gantt']){ await p.evaluate(x=>{ try{ pjGraphSetView(x); }catch(e){} },v); await p.waitForTimeout(700); ok((await visibles(p)).length===0,tg+' : planning '+v+' sans niveau '+JSON.stringify((await visibles(p)).slice(0,4))); ok(await p.evaluate(()=>/Poutre|OVA/.test((document.getElementById('page-planif')||document.body).innerText)),tg+' : planning '+v+' montre l’ouvrage'); }
-  ok(await p.evaluate(()=>!document.getElementById('page-chantier')||(showPage('chantier'),!document.getElementById('page-chantier').classList.contains('active'))),tg+' : le mode chantier n’est pas ouvert en BE');
-  /* calculs / exports qui lisent le niveau : valeur vide, aucune erreur */
-  const calc=await p.evaluate(()=>{ try{ const t=taskBase('Z1','Dalle D1','',{missionId:'M1'}); return {niv:t.niveau,res:(typeof ptCompute==='function')?!!ptCompute({dimPT:{},id:'Z1',quoi:'x',nom:'x',niveau:''},true):true}; }catch(e){ return {err:String(e)}; } });
-  ok(!calc.err,tg+' : calcul avec niveau vide sans erreur '+JSON.stringify(calc));
+  for(const v of ['graphe','gantt']){ await p.evaluate(x=>{ try{ pjGraphSetView(x); }catch(e){} },v); await p.waitForTimeout(700); ok(await p.evaluate(()=>/Poutre|OVA/.test((document.getElementById('page-planif')||document.body).innerText)),tg+' : planning '+v+' montre l’ouvrage'); }
   ok(p.__errs.length===0,tg+' : aucune erreur de page '+p.__errs.slice(0,3).join(' | '));
   await p.__ctx.close();
  }
  /* ================= Construction ================= */
  for(const [w,h] of [[390,844],[1180,900]]){
   const tg='EG '+w; const p=await ouvre(b,'PEG',w,h);
-  ok(await p.evaluate(()=>window.pgSansNiveaux()===false),tg+' : espace Construction : niveaux gardés');
-  const men=await p.evaluate(()=>[...document.querySelectorAll('#pjBar .pj-n')].map(x=>x.textContent));
+    const men=await p.evaluate(()=>[...document.querySelectorAll('#pjBar .pj-n')].map(x=>x.textContent));
   ok(men.length===NIV.length&&men.includes('R+2')&&men.includes('Minarets'),tg+' : menu latéral avec la liste des niveaux '+men.length);
   if(w<900) await p.evaluate(()=>{ const m=document.getElementById('tabMenu'); if(m) m.classList.add('open'); });
   await p.waitForTimeout(400); await p.screenshot({path:path.join(CAP,'menu-construction-'+w+'.png')});
   if(w<900) await p.evaluate(()=>closeTabMenu());
   await p.evaluate(()=>{ window.pjOpenLib(); }); await p.waitForTimeout(700);
   ok(await p.evaluate(()=>[...document.querySelectorAll('#pjDb th')].some(x=>x.textContent.trim()==='Niveau')),tg+' : colonne Niveau présente dans le tableau des ouvrages');
-  ok(await p.evaluate(()=>document.querySelectorAll('.pg-sn-off').length===0&&!document.body.classList.contains('pg-sans-niv')),tg+' : rien n’est masqué');
+  await p.evaluate(()=>{ projParamEdit(); }); await p.waitForTimeout(500);
+  ok(await p.evaluate(()=>[...document.querySelectorAll('#paWin .pa-lb,#modalBody .pa-lb')].some(x=>/Architecture/.test(x.textContent))),tg+' : tuile Architecture présente');
   ok(p.__errs.length===0,tg+' : aucune erreur de page '+p.__errs.slice(0,3).join(' | '));
   await p.__ctx.close();
  }
