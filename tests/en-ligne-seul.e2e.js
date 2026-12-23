@@ -18,7 +18,7 @@ const DOUBLE=(a)=>{
   set:async o=>{ window.__S.ops.push(['set',p]); window.__S.m.set(p,JSON.parse(JSON.stringify(o))); },
   delete:async()=>{ window.__S.ops.push(['del',p]); window.__S.m.delete(p); } })});
  window.PILOTAGE_PROJET={id:'TEST',nom:'TEST',type:'bureau_etudes',mrole:'admin',global:true,projets:[{id:'TEST',nom:'TEST'}]};
- try{ localStorage.setItem('pilotage_pid','TEST'); if(a.local){ localStorage.setItem('pilotage_state',a.local); localStorage.setItem('pilotage_synced','1'); } if(a.dirty) localStorage.setItem('pilotage_dirty','1'); if(a.base) localStorage.setItem('pilotage_base_TEST',a.base); }catch(e){}
+ try{ localStorage.setItem('pilotage_pid','TEST'); if(a.local){ localStorage.setItem('pilotage_state',a.local); localStorage.setItem('pilotage_synced','1'); } if(a.dirty) localStorage.setItem('pilotage_dirty','1'); localStorage.setItem('pilotage_bak_ring','[{"id":"x","ts":1,"n":1,"s":"{}"}]'); localStorage.setItem('pilotage_bak_local','{"s":"{}"}'); if(a.base) localStorage.setItem('pilotage_base_TEST',a.base); }catch(e){}
  window.protReload=()=>{};
 };
 function morceaux(str,ts){ const o={}; o['pilotage/p0']={s:str}; o['pilotage/meta']={n:1,ts,size:str.length}; return o; }
@@ -36,7 +36,7 @@ const tasks=k=>{ const t=[]; for(let i=0;i<k;i++) t.push({id:'T-'+i,quoi:'Ouvrag
  /* A. appareil au contenu différent, rien en attente : la version en ligne est adoptée */
  await cas('A',{local:JSON.stringify({tasks:tasks(3),missions:[]})},r=>{ ok(r.t===20,'A : version en ligne adoptée ('+r.t+' ouvrages)'); });
  /* B. saisies non envoyées + un autre appareil a enregistré : version en ligne affichée, saisies mises de côté et signalées */
- await cas('B',{local:JSON.stringify({tasks:tasks(5),missions:[]}),dirty:1,base:'2026-11-30T09:00:00.000Z'},r=>{ ok(r.t===20,'B : version en ligne affichée ('+r.t+')'); ok(r.bak,'B : saisies non envoyées gardées de côté (🛟)'); });
+ await cas('B',{local:JSON.stringify({tasks:tasks(5),missions:[]}),dirty:1,base:'2026-11-30T09:00:00.000Z'},r=>{ ok(r.t===20,'B : version en ligne affichée ('+r.t+')'); ok(!r.bak,'B : aucune copie de secours écrite ni conservée'); ok(!/copie de secours|🛟/.test(r.modal),'B : aucun message de copie'); });
  /* C. saisies non envoyées, personne d'autre n'a enregistré : elles partent en ligne (file d'envoi) */
  await cas('C',{local:JSON.stringify({tasks:tasks(21),missions:[]}),dirty:1,base:TS},r=>{ ok(r.t===21,'C : saisies en attente conservées ('+r.t+')'); ok(r.writes>0,'C : envoyées en ligne ('+r.writes+' écriture(s))'); });
  await b.close(); console.log(n+' vérifications, '+bad+' échec(s)'); process.exit(bad?1:0);
