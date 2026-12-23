@@ -103,7 +103,7 @@ const ANCIENNES=[
   ok(await p.evaluate(()=>document.querySelectorAll('#modalBody .pcLfList .pcLfBody').length===0),L+'Tout replier');
   /* champ « longueur de l'appui » : saisie dans la fiche */
   await p.evaluate(()=>{ document.querySelector('#modalBody [data-pc-act="lfOpen"][data-pc-idx="appuis"]').click(); }); await p.waitForTimeout(250);
-  const inp=p.locator('#modalBody input[data-pc-i="appuis.1.a_cm"]'); await inp.fill('30'); await inp.dispatchEvent('change'); await p.waitForTimeout(300);
+  const inp=p.locator('#modalBody .pcLfList input[data-pc-i="appuis.1.a_cm"]'); await inp.fill('30'); await inp.dispatchEvent('change'); await p.waitForTimeout(300);
   ok(await p.evaluate(()=>state.tasks[0].dimPC.appuis[1].a_cm===30),L+'saisie de a (appui 1) = 30');
   c=await spanCalc(0); ok(near(c.leff,3+0.25+0.15),L+'limite désactivée : a1 = 50 → 25 ; a2 = 30 → 15 : leff = 3,40 (obtenu '+c.leff+')');
 
@@ -156,7 +156,7 @@ const ANCIENNES=[
    const svg=document.querySelector('#modalBody .pcBeamDraw svg.pcSvg'); if(!svg) return null;
    const rects=[...svg.querySelectorAll('rect.pcApRect')].map(r=>+r.getAttribute('width'));
    const tri=[...svg.querySelectorAll('path')].filter(q=>!q.closest('defs')&&/ Z$/.test(q.getAttribute('d')||'')).length;
-   const txt=[...svg.querySelectorAll('text')].map(t=>t.textContent);
+   const txt=[...svg.querySelectorAll('text')].map(t=>t.textContent).concat([...svg.querySelectorAll('input[data-pc-i$=".a_cm"]')].map(i=>'a = '+i.value+' cm'));
    const boxes=[...svg.querySelectorAll('text.pcALbl,text.pcLeffLbl,foreignObject.dimFo')].map(e=>{ const r=e.getBoundingClientRect(); return {n:(e.textContent||'').trim().slice(0,18),l:r.left,r:r.right,t:r.top,b:r.bottom}; });
    let chev=0; for(let i=0;i<boxes.length;i++) for(let j=i+1;j<boxes.length;j++){ const A=boxes[i],B=boxes[j]; if(A.l<B.r-1&&B.l<A.r-1&&A.t<B.b-1&&B.t<A.b-1) chev++; }
    const fields=[...svg.querySelectorAll('input[data-pc-i$=".portee_m"]')].map(i=>({k:i.dataset.pcI,t:i.title,lbl:(i.closest('.pcDimWrap').querySelector('.dimNm')||{}).textContent}));
@@ -167,7 +167,7 @@ const ANCIENNES=[
   ok(vue&&['Leff1','Leff2','Leff3'].every(t=>vue.txt.some(x=>x.indexOf(t)===0)),L+'vue : étiquettes Leff1, Leff2, Leff3 ('+(vue&&vue.txt.filter(x=>/Leff/.test(x)).join(' | '))+')');
   ok(vue&&!vue.txt.some(x=>/^L[123] =/.test(x))&&!vue.fields.some(f=>/^L\d/.test(f.lbl||'')),L+'vue : plus de « L1 », « L2 »');
   ok(vue&&['a = 30 cm','a = 50 cm','a = 24 cm','a = 40 cm'].every(t=>vue.txt.includes(t)),L+'vue : cotes a (30, 50, 24, 40)');
-  ok(vue&&vue.fields.length===3&&vue.fields.every((f,i)=>f.lbl&&f.lbl.indexOf('ln'+(i+1))===0&&/entre appuis ln/.test(f.t)),L+'vue : champs de saisie « ln1 »… éditables (mode ln)');
+  ok(vue&&vue.fields.length===3&&vue.fields.every((f,i)=>f.lbl&&f.lbl.indexOf('ln'+(i+1))===0&&/entre nus ln/.test(f.t)),L+'vue : champs de saisie « ln1 »… éditables (mode ln)');
   ok(vue&&vue.chev===0,L+'vue : aucune cote ni étiquette ne se chevauche ('+(vue&&vue.chev)+')');
   ok(vue&&vue.hits===3,L+'vue : une zone tactile par travée');
   await p.evaluate(()=>{ const r=document.querySelector('#modalBody .pcBeamDraw rect.pcSpanHit[data-pc-idx="1"]'); r.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,view:window})); }); await p.waitForTimeout(400);
@@ -178,7 +178,7 @@ const ANCIENNES=[
   ok(/^Leff1/.test(f2.l)&&/entre axes/.test(f2.t),L+'vue : en mode entre axes, le champ est Leff1 ('+f2.l+' / '+f2.t+')');
   /* poutre ancienne : appuis rectangulaires de largeur par défaut, « non saisie », calcul inchangé */
   await prep({travees:[5],charges:[G('global','G','repartie',10)]});
-  const v0=await p.evaluate(()=>{ const svg=document.querySelector('#modalBody .pcBeamDraw svg.pcSvg'); return {r:[...svg.querySelectorAll('rect.pcApRect')].map(r=>+r.getAttribute('width')),t:[...svg.querySelectorAll('text.pcANon')].map(t=>t.textContent),tri:[...svg.querySelectorAll('path')].filter(q=>!q.closest('defs')&&/ Z$/.test(q.getAttribute('d')||'')).length}; });
+  const v0=await p.evaluate(()=>{ const svg=document.querySelector('#modalBody .pcBeamDraw svg.pcSvg'); return {r:[...svg.querySelectorAll('rect.pcApRect')].map(r=>+r.getAttribute('width')),t:[...svg.querySelectorAll('input[data-pc-i$=".a_cm"]')].filter(i=>i.value==='').map(i=>'non saisie'),tri:[...svg.querySelectorAll('path')].filter(q=>!q.closest('defs')&&/ Z$/.test(q.getAttribute('d')||'')).length}; });
   ok(v0.r.length===2&&v0.r[0]===v0.r[1]&&v0.t.length===2&&v0.t.every(x=>/non saisie/.test(x))&&v0.tri===0,L+'ancienne poutre : 2 appuis rectangulaires par défaut, « a non saisie »');
   ok((await spanCalc(0)).leff===5,L+'ancienne poutre : leff = portée');
   /* lisibilité : pas de défilement horizontal, tactile */
