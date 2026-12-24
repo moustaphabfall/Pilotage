@@ -18,9 +18,9 @@ async function jusque(f,ms){ const t0=Date.now(); while(Date.now()-t0<ms){ try{ 
  ok(r.sl.length===0&&!r.met.includes('Ingénieur structure')&&r.items.includes('TEST')&&r.items.includes('BA'),'Ingénierie › clients › TEST, BA, sans titre « Missions » ni de métier ('+JSON.stringify(r)+')');
  ok(await p.evaluate(()=>{ const m=document.getElementById('pgFabMet'); return !!m&&/Ingénieur structure/.test(m.textContent); }),'métier affiché à côté du bouton du profil');
  await p.click('#pjBar .pj-mt[data-mtyp="P1"]'); await att(300);
- await p.click('#pjPop [data-mv="suivi"]'); await p.fill('#pjPop [data-mcli]','Moustapha Fall'); await p.click('#pjPop [data-mok]'); await att(1800);
+ await p.click('#pjPop [data-mv="suivi"]'); await p.click('#pjPop [data-mok]'); await att(1800);
  const mt=await p.evaluate(()=>({t:(document.querySelector('#pjBar .pj-mt[data-mtyp="P1"]')||{}).textContent,u:JSON.stringify((window.__majProfil||[]).slice(-1)[0])}));
- ok(mt.t==='Inspection / suivi'&&/"P1":\["suivi"\]/.test(mt.u)&&/Moustapha Fall/.test(mt.u),'choix de la mission enregistré dans le profil ('+JSON.stringify(mt)+')');
+ ok(mt.t===undefined&&/"P1":\["suivi"\]/.test(mt.u)&&/Moustapha Fall/.test(mt.u),'choix de la mission enregistré dans le profil, plus d’étiquette sous le groupe ('+JSON.stringify(mt)+')');
  await p.click('#pjBar [data-act="con"]'); await att(300);
  const r2=await p.evaluate(()=>[...document.querySelectorAll('#pjBar .pj-act.open')].map(x=>x.dataset.act).join(',')+'|'+[...document.querySelectorAll('#pjBar .pj-sl')].map(x=>x.textContent).join(','));
  ok(/con/.test(r2)&&/Projets/.test(r2),'Construction se déplie : Projets ('+r2+')');

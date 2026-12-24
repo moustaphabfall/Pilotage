@@ -31,6 +31,8 @@ const T=()=>document.getElementById('pjBar').innerText;
   ok(g.sw<=w,w+' : pas de débordement horizontal ('+g.sw+')');
   await p.click('#pjBar .pj-pl[data-cliadd="I2B"]'); await att(300);
   ok(await p.inputValue('#pjPop [data-mcli]')==='I2B'&&!!await p.$('#pjPop [data-mfermer]'),w+' : « + » ouvre la fenêtre, client prérempli, Fermer');
+  { const o=await p.evaluate(()=>({t:[...document.querySelectorAll('#pjPop .pp-t')].map(x=>x.textContent),ro:document.querySelector('#pjPop [data-mcli]').readOnly,pj:(document.querySelector('#pjPop [data-mproj],#pjPop [data-mprojt]')||{}).textContent||'',r:document.getElementById('pjPop').getBoundingClientRect().right})); 
+    ok(o.t.join('>')==='Client>Projet>Mission'&&o.ro&&/BA/.test(o.pj),w+' : ordre Client › Projet › Mission, client en lecture seule ('+o.t+' / '+o.pj+')'); ok(o.r<=w,w+' : fenêtre dans l’écran'); }
   if(SHOTS&&(w===390||w===1180)) await p.screenshot({path:SHOTS+'/menu-clients-'+w+'-fenetre.png'});
   await p.click('#pjPop [data-mfermer]'); ok(!await p.$('#pjPop'),w+' : Fermer ferme');
   await menu(); await p.click('#pjBar .pj-pl[data-cliadd="I2B"]'); await att(300);
@@ -41,6 +43,8 @@ const T=()=>document.getElementById('pjBar').innerText;
   ok(/"P4":\["suivi"\]/.test(s.u)&&/I2B/.test(s.u),w+' : mission ajoutée enregistrée ('+s.u+')');
   ok(await p.evaluate(()=>{ const c=document.querySelector('#pjBar .pj-cl[data-clitg="I2B"]'); const b=c.closest('.pj-clr').nextElementSibling; return !!b&&/Inspection \/ suivi/.test(b.innerText)&&/Formation/.test(b.innerText)&&b.innerText.trim().split('\n').pop().includes('Formation')&&b.querySelector('[data-pj="P4"]'); }),w+' : visible sous « Suivi » du bon client');
   if(SHOTS&&(w===390||w===1180)){ await p.click('#pjBar .pj-cl[data-clitg="Moustapha Fall"]').catch(()=>{}); await att(300); await p.screenshot({path:SHOTS+'/menu-clients-'+w+'.png'}); }
+  ok(await p.evaluate(()=>{ const b=document.querySelector('#pjBar .pj-cl[data-clitg="I2B"]').closest('.pj-clr').nextElementSibling; return !!b.querySelector('[data-pj="P4"]')&&!b.querySelector('.pj-mt'); }),w+' : aucune étiquette de mission sur les projets sous leur groupe');
+  ok(await p.evaluate(()=>[...document.querySelectorAll('#pjBar .pj-mt')].every(x=>x.textContent==='Mission ?'&&x.closest('.pj-grp').querySelector('.pj-met.pj-miss'))),w+' : « Mission ? » seulement pour les projets sans mission');
   /* persistance */
   await p.reload(); ok(await jusque(()=>p.evaluate(()=>!!document.querySelector('#pjBar .pj-cl')),25000),w+' : rechargé');
   await menu(); await att(500);
@@ -53,7 +57,7 @@ const T=()=>document.getElementById('pjBar').innerText;
    const A=await S.ouvrirClient(b,base,url,'A'); const p=A.page;
    ok(await jusque(()=>p.evaluate(()=>!!document.querySelector('#pjBar .pj-cl')),25000),'profil enregistré : menu affiché');
    await p.click('#pjBar .pj-cl[data-clitg="I2B"]'); await att(300);
-   const mm=await p.evaluate(()=>{ const b=document.querySelector('#pjBar .pj-cl[data-clitg="I2B"]').closest('.pj-clr').nextElementSibling; return [...b.querySelectorAll('.pj-met')].map(x=>x.textContent).join('|')+' / '+b.innerText.trim().split('\n').pop(); });
+   const mm=await p.evaluate(()=>{ const b=document.querySelector('#pjBar .pj-cl[data-clitg="I2B"]').closest('.pj-clr').nextElementSibling; if(b.querySelector('.pj-mt')) return 'etiquette'; return [...b.querySelectorAll('.pj-met')].map(x=>x.textContent).join('|')+' / '+b.innerText.trim().split('\n').pop(); });
    ok(mm==='Conception|Inspection / suivi / 🎓 Formation','missions du profil sous le client, Formation en dernier ('+mm+')'); await A.ctx.close(); }
  await b.close(); srv.close(); console.log(n-bad+'/'+n+' vérifications réussies'); process.exit(bad?1:0);
 })().catch(e=>{ console.error(e); process.exit(1); });
