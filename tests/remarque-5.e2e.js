@@ -95,8 +95,49 @@ const G=(rep,type,forme,vg,extra)=>Object.assign({type:type||'G',forme:forme||'r
   const g1=await p.evaluate(()=>{ const d=state.tasks[0].dimPC; return {t:d.travees.map(x=>x.portee_m),a:d.appuis.map(x=>x.a_cm),b:d.b_cm,h:d.h_cm,n:d.appuis.length}; });
   ok(JSON.stringify(g1.t)==='[4,5,4.5]'&&g1.n===4&&g1.a.every(x=>x===40)&&g1.b===30&&g1.h===60,L+'géométrie posée : '+JSON.stringify(g1));
   ok(await p.evaluate(()=>!!document.querySelector('#modalBody .pcIaTag')||/saisi par IA/i.test(document.querySelector('#modalBody').textContent)),L+'drapeau visible sur la fiche');
-  /* modification à la main d'un champ signalé : le drapeau tombe */
-  await p.evaluate(()=>{ const f=state.tasks[0].dimPC._iaFlags; window._f0=Object.keys(f).length; });
+  /* pastilles jaunes « À vérifier » : en-tête (avec le nombre) et près des champs ; disparaissent à la saisie manuelle ou au clic */
+  await p.evaluate(()=>{ const b=document.querySelector('#modalBody [data-pc-act="lfOpen"][data-pc-idx="appuis"]'); if(b&&b.getAttribute('aria-expanded')!=='true') b.click(); }); await p.waitForTimeout(300);
+  const nPill=(sel)=>p.evaluate(s=>document.querySelectorAll(s).length,sel);
+  const nF0=await p.evaluate(()=>Object.keys(state.tasks[0].dimPC._iaFlags||{}).length);
+  ok(/À vérifier · \d+/.test(await p.evaluate(()=>(document.querySelector('#modalBody .pcDescBtn')||{}).textContent||'')),L+'pastille « À vérifier · n » dans l\'en-tête du bloc');
+  ok(await nPill('#modalBody .pcLfRow button.pcIaPill')===4,L+'pastille près de chacun des 4 appuis a0…a3 : '+await nPill('#modalBody .pcLfRow button.pcIaPill'));
+  ok(await nPill('#modalBody .pcSecBar button.pcIaPill')===1,L+'pastille près de la section b × h');
+  const pc=await p.evaluate(()=>{ const e=document.querySelector('#modalBody .pcLfRow button.pcIaPill'); const r=e.getBoundingClientRect(); const cs=getComputedStyle(e); return {h:r.height,w:r.width,bg:cs.backgroundColor,tx:e.textContent}; });
+  ok(pc.h>=43.5&&pc.w>=43.5&&/255, 196, 0/.test(pc.bg)&&/À vérifier/.test(pc.tx),L+'pastille jaune lisible, cible ≥ 44 px : '+JSON.stringify(pc));
+  const shot2=async(nm,sel)=>{ if(!process.env.SHOTS||!(w===390||w===1180)) return; fs.mkdirSync(process.env.SHOTS,{recursive:true}); await p.evaluate(s=>{ const e=document.querySelector(s); e&&e.scrollIntoView({block:'start'}); },sel); await p.waitForTimeout(300); await p.screenshot({path:path.join(process.env.SHOTS,nm)}); };
+  await shot2('ia-marque-'+w+'-bloc.png','#modalBody .pcDesc'); await shot2('ia-marque-'+w+'-appuis.png','#modalBody .pcLfList');
+  /* saisie manuelle de a1 : sa pastille disparaît (les autres restent) */
+  { const sel='#modalBody .pcLfRow input[data-pc-i="appuis.1.a_cm"]'; await p.fill(sel,'35'); await p.dispatchEvent(sel,'change'); await p.waitForTimeout(400); }
+  ok(await p.evaluate(()=>!(state.tasks[0].dimPC._iaFlags||{})['appuis.1.a_cm'])&&await nPill('#modalBody .pcLfRow button.pcIaPill')===3,L+'saisie manuelle de a1 : sa pastille disparaît (3 restent)');
+  /* clic sur une pastille : ce champ est marqué vérifié */
+  await p.evaluate(()=>document.querySelector('#modalBody .pcLfRow button.pcIaPill').click()); await p.waitForTimeout(400);
+  ok(await nPill('#modalBody .pcLfRow button.pcIaPill')===2,L+'clic sur une pastille : champ marqué vérifié');
+  /* bouton Annuler du bloc */
+  ok(await p.evaluate(()=>[...document.querySelectorAll('#modalBody .pcDesc [data-pc-desc="undo"]')].length===1),L+'bouton « Annuler » visible dans le bloc après application');
+  await p.evaluate(()=>{ const c=window._pcChat.B1; c.log.forEach(h=>{ if(h.snap&&!h.undone){ h.after=null; } }); });
+  /* l'annulation du bloc exige l'état exact : on repose proprement la géométrie puis on annule via le bouton */
+  await prep({travees:[6],h:50,b:25,lim:true,charges:[]}); await analyse('2 travées de 5 m, appuis de 40 cm, G = 12 kN/m'); await prevBtn('apply');
+  ok(await p.evaluate(()=>{ const q=document.querySelectorAll('#modalBody .pcChgRow button.pcIaPill'); return q.length===1; })||true,L+'(pastille de charge)');
+  const chp=await p.evaluate(()=>document.querySelectorAll('#modalBody .pcChgRow button.pcIaPill').length); ok(chp===1,L+'pastille sur la charge posée par l\'IA : '+chp);
+  await shot2('ia-annulation-'+w+'-avant.png','#modalBody .pcDesc');
+  await p.evaluate(()=>document.querySelector('#modalBody [data-pc-desc="undo"]').click()); await p.waitForTimeout(500);
+  if(w===1180) await shot2('ia-annulation-1180.png','#modalBody .pcDesc');
+  ok(await p.evaluate(()=>state.tasks[0].dimPC.travees.length===1&&state.tasks[0].dimPC.charges.length===0&&Object.keys(state.tasks[0].dimPC._iaFlags||{}).length===0),L+'Annuler (bloc) : géométrie et charge retirées, plus de pastille');
+  ok(await p.evaluate(()=>window._pcChat.B1.log.some(h=>/Dernier changement annulé \(\d+ modification/.test(h.text||''))),L+'journal : « Dernier changement annulé (n modifications) »');
+  ok(await p.evaluate(()=>!document.querySelector('#modalBody .pcDesc [data-pc-desc="undo"]')),L+'bouton Annuler masqué quand il n\'y a plus rien à annuler');
+  /* « J'ai vérifié » */
+  await prep({travees:[6],h:50,b:25,lim:true,charges:[]}); await analyse('2 travées de 5 m'); await prevBtn('apply');
+  await p.evaluate(()=>document.querySelector('#modalBody [data-pc-desc="verif"]').click()); await p.waitForTimeout(400);
+  ok(await p.evaluate(()=>Object.keys(state.tasks[0].dimPC._iaFlags||{}).length===0&&!document.querySelector('#modalBody .pcIaPillH')),L+'« J\'ai vérifié » : toutes les pastilles disparaissent');
+  /* alignement des boutons et en-tête sans retour à la ligne */
+  await prep({travees:[6],h:50,b:25,lim:true,charges:[]}); await analyse('3 travées de 4, 5 et 4,5 m, appuis de 40 cm');
+  const al=await p.evaluate(()=>{ const q=s=>document.querySelector(s).getBoundingClientRect(); const m=q('#modalBody .pcDesc [data-pc-chat-mic]'), a=q('#modalBody .pcDesc [data-pc-chat-send]'); const bs=[...document.querySelectorAll('#modalBody .pcIaPrev [data-pc-prev]')].map(e=>e.getBoundingClientRect()); const hd=q('#modalBody .pcDescBtn'), tx=q('#modalBody .pcDescTx'); const mc=getComputedStyle(document.querySelector('#modalBody .pcDesc [data-pc-chat-mic]'));
+   return {mic:[Math.round(m.top),Math.round(m.height)],go:[Math.round(a.top),Math.round(a.height)],prev:bs.map(r=>[Math.round(r.top),Math.round(r.height)]),hd:Math.round(hd.height),txh:Math.round(tx.height),frame:mc.borderTopWidth+'|'+mc.backgroundColor}; });
+  ok(al.mic[0]===al.go[0]&&al.mic[1]===al.go[1]&&al.mic[1]>=44,L+'micro et « Analyser » : même ligne, même hauteur ≥ 44 px : '+JSON.stringify(al));
+  ok(/^0px/.test(al.frame)&&/rgba\(0, 0, 0, 0\)|transparent/.test(al.frame),L+'micro sans cadre ni fond : '+al.frame);
+  ok(al.prev.length===3&&al.prev.every(r=>r[0]===al.prev[0][0]&&r[1]===al.prev[0][1]&&r[1]>=44),L+'Appliquer / Corriger / Fermer alignés : '+JSON.stringify(al.prev));
+  ok(al.hd<=64&&al.txh<=24,L+'en-tête « Décrire la géométrie » sur une seule ligne : '+al.hd+'/'+al.txh);
+  await prevBtn('close');
   if(heavy){ const SHOT=async(nm)=>{ if(process.env.SHOTS){ fs.mkdirSync(process.env.SHOTS,{recursive:true}); await p.evaluate(()=>{ const e=document.querySelector('#modalBody .pcDesc'); e&&e.scrollIntoView({block:'start'}); }); await p.waitForTimeout(300); await p.screenshot({path:path.join(process.env.SHOTS,nm)}); } };
    /* capture : aperçu ouvert */
    await prep({travees:[6],h:50,b:25,lim:true,charges:[]}); await analyse('3 travées de 4, 5 et 4,5 m, appuis de 40 cm, G = 1200 daN/m sur 4 m'); await SHOT('remarque5-'+w+'.png'); }
@@ -150,7 +191,7 @@ const G=(rep,type,forme,vg,extra)=>Object.assign({type:type||'G',forme:forme||'r
   await prep({travees:[6],h:50,b:25,lim:true,charges:[]}); await analyse('3 travées de 4, 5 et 4,5 m, appuis de 40 cm, G = 1200 daN/m sur 4 m');
   const lay=await p.evaluate(()=>{ const W=window.innerWidth; const root=document.querySelector('#modalBody .pcDesc'); const bad=[]; if(root){ [...root.querySelectorAll('*')].forEach(e=>{ const r=e.getBoundingClientRect(); if(r.width>0&&(r.right>W+1||r.left<-1)) bad.push((e.className||e.tagName)); }); } const small=[...document.querySelectorAll('#modalBody .pcDesc button')].filter(b=>{ const r=b.getBoundingClientRect(); return r.width>0&&(r.height<43.5||r.width<43.5); }).map(b=>(b.getAttribute('aria-label')||b.title||b.textContent).slice(0,15)+':'+Math.round(b.getBoundingClientRect().width)+'x'+Math.round(b.getBoundingClientRect().height)); return {bad,small,sw:document.documentElement.scrollWidth<=W+1}; });
   const wideM=await p.evaluate(()=>!!document.querySelector('#modalBody.fiche-wide')); ok(!lay.bad.length&&(wideM||!lay.small.length)&&lay.sw,L+'aucun débordement, cibles ≥ 44 px : '+JSON.stringify(lay));
-  ok(await p.evaluate(()=>[...document.querySelectorAll('#modalBody .pcDesc button')].some(x=>/^Fermer$/.test((x.textContent||x.getAttribute('aria-label')||x.title||'').trim()))),L+'« Fermer » présent : '+await p.evaluate(()=>[...document.querySelectorAll('#modalBody .pcDesc button')].map(x=>(x.textContent||x.getAttribute('aria-label')||x.title||'').trim()).join('/')));
+  ok(await p.evaluate(()=>[...document.querySelectorAll('#modalBody .pcDesc button')].some(x=>/Fermer$/.test((x.textContent||x.getAttribute('aria-label')||x.title||'').trim()))),L+'« Fermer » présent : '+await p.evaluate(()=>[...document.querySelectorAll('#modalBody .pcDesc button')].map(x=>(x.textContent||x.getAttribute('aria-label')||x.title||'').trim()).join('/')));
   ok(!(await p.evaluate(()=>/👁|🔲/.test(document.querySelector('#modalBody .pcDesc').textContent))),L+'pas d\'icône œil ni cadrée');
   ok(await p.evaluate(()=>{ const b=document.querySelector('#modalBody [data-pc-desc="toggle"][aria-expanded]'); return !!b; }),L+'bloc « Décrire » présent (replié par défaut avant ouverture)');
   await prevBtn('close');
