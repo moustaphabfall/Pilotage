@@ -1,5 +1,5 @@
 /* Test navigateur : Poutre continue — cotation du schéma : largeur d'appui (a, champ éditable), ln entre nus, Leff, portée totale ; niveaux sans chevauchement ; 1 et 3 travées ; 360…1180 et 844×390.
-   Lancer : node tests/cotation-ln.e2e.js   Variables : SHOTS=dossier (captures cotation-390.png, cotation-1180.png) */
+   Lancer : node tests/cotation-ln.e2e.js   Variables : SHOTS=dossier (captures cotation-simple-390.png, cotation-simple-1180.png, cotation-simple-large-1180.png) */
 const {chromium}=require('playwright'); const {spawn}=require('child_process'); const path=require('path'); const fs=require('fs');
 let n=0, bad=0; const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
 const PORT=8900+Math.floor(Math.random()*300);
@@ -94,31 +94,43 @@ const ANCIENNES=[
    ok(v&&v.ys.a!=null&&v.ys.fld>v.ys.a&&v.ys.leff>v.ys.fld&&v.ys.tot>v.ys.leff,L+S.nom+' : niveaux ligne a/ln < champs < Leff < portée totale ('+JSON.stringify(v&&v.ys)+')');
    ok(v&&v.chev===0,L+S.nom+' : aucun chevauchement ('+(v&&v.det.join(','))+')');
    ok(v&&v.sx&&v.mb,L+S.nom+' : pas de défilement horizontal');
-   if(S.nom==='3 travées'&&w===390) await sh('cotation-390.png'); if(S.nom==='3 travées'&&w===1180) await sh('cotation-1180.png');
+   
   }
   /* saisie depuis la cote : modifie appuis.i.a_cm et redessine */
   await prep({travees:[5],h:40,lim:false,charges:[G('global','G','repartie',10)]});
   await p.fill('#modalBody .pcBeamDraw input[data-pc-i="appuis.0.a_cm"]','35'); await p.dispatchEvent('#modalBody .pcBeamDraw input[data-pc-i="appuis.0.a_cm"]','change'); await p.waitForTimeout(500);
   ok(await p.evaluate(()=>+state.tasks[0].dimPC.appuis[0].a_cm===35),L+'saisie depuis la cote : appuis.0.a_cm = 35');
   const v2=await view(); ok(v2&&v2.lines===3&&v2.aF[0].v==='35',L+'cote redessinée après saisie');
-  /* poignées : glisser change la valeur (a, ln), saisir déplace la poignée ; 1 et 3 travées */
-  const hpos=(path)=>p.evaluate(path=>{ const g=[...document.querySelectorAll('#modalBody .pcBeamDraw g.dgPos')].find(g=>(g.getAttribute('data-dgp')||'').indexOf('"'+path+'"')>=0); if(!g) return null; const r=g.querySelector('.dgPosDot').getBoundingClientRect(); return r.width>0?{x:r.left+r.width/2,y:r.top+r.height/2,w:r.width}:null; },path);
-  const drag=async(path,dx)=>{ const h=await hpos(path); if(!h) return false; await p.evaluate(()=>{ const e=document.querySelector('#modalBody .pcBeamDraw'); e.scrollIntoView({block:'center'}); }); const h2=await hpos(path); if(process.env.DBG) console.log(path,JSON.stringify(h2),await p.evaluate(h=>{ const e=document.elementFromPoint(h.x,h.y); return e.tagName+'.'+e.getAttribute('class')+' in '+((e.closest('g.dgPos')||{getAttribute(){return 'none'}}).getAttribute('data-dgp')||'').slice(0,60); },h2)); await p.mouse.move(h2.x,h2.y); await p.mouse.down(); await p.mouse.move(h2.x+dx/2,h2.y,{steps:4}); await p.mouse.move(h2.x+dx,h2.y,{steps:4}); await p.mouse.up(); await p.waitForTimeout(500); return true; };
-  for(const S of [{travees:[5],a:[30,30]},{travees:[5,6,5],a:[30,40,40,30]}]){
-   await prep(Object.assign({h:60,lim:false,charges:[G('global','G','repartie',10)]},S));
-   ok(!!await hpos('appuis.0.a_cm')&&!!await hpos('appuis.'+S.travees.length+'.a_cm'),L+S.travees.length+' travée(s) : poignées a0, a'+S.travees.length+' présentes'); if(S.travees.length===1&&w>=390) ok(!!await hpos('travees.0.portee_m'),L+'poignée ln1 présente (1 travée)');
-   const hw=await hpos('appuis.0.a_cm'); ok(hw&&hw.w>=20,L+'poignée : taille '+(hw&&hw.w));
-   const ln0=await p.evaluate(()=>+state.tasks[0].dimPC.travees[0].portee_m); const hasLn=!!await hpos('travees.0.portee_m'); if(process.env.DBG) console.log('scale',await p.evaluate(()=>{ const s=document.querySelector('#modalBody .pcBeamDraw svg.pcSvg'); const m=s.getScreenCTM(); return [m.a, s.getBoundingClientRect().width, s.viewBox.baseVal.width, [...document.querySelectorAll('g.dgPos')].map(g=>Math.round(g.querySelector('.dgPosDot').getBoundingClientRect().left)).join(',')]; })); if(hasLn) await drag('travees.0.portee_m',30);
-   const ln1=await p.evaluate(()=>+state.tasks[0].dimPC.travees[0].portee_m); ok(!hasLn||ln1>ln0,L+S.travees.length+' travée(s) : glisser la poignée ln1 augmente ln1 ('+ln0+' → '+ln1+')');
-   const a0=await p.evaluate(()=>+state.tasks[0].dimPC.appuis[0].a_cm); ok(await drag('appuis.0.a_cm',6),L+'glisser a0');
-   const a1=await p.evaluate(()=>+state.tasks[0].dimPC.appuis[0].a_cm); ok(a1>a0,L+S.travees.length+' travée(s) : glisser la poignée a0 augmente a0 ('+a0+' → '+a1+')');
-   const vf=await view(); ok(vf&&+vf.aF[0].v===a1,L+'champ a0 = valeur après glissement ('+(vf&&vf.aF[0].v)+')');
-   const faceOk=async(path,i)=>{ const h=await hpos(path); const r=await p.evaluate(i=>{ const e=document.querySelector('#modalBody .pcBeamDraw rect[data-ap-rect="'+i+'"]').getBoundingClientRect(); return {c:e.left+e.width/2,w:e.width}; },i); return h&&Math.abs(h.x-(r.c+r.w/2))<4; };
-   ok(await faceOk('appuis.0.a_cm',0),L+'après glissement : la poignée est sur la face de l\'appui');
-   await p.fill('#modalBody .pcBeamDraw input[data-pc-i="appuis.0.a_cm"]','100'); await p.dispatchEvent('#modalBody .pcBeamDraw input[data-pc-i="appuis.0.a_cm"]','change'); await p.waitForTimeout(500);
-   ok(await faceOk('appuis.0.a_cm',0),L+'valeur saisie (100) : la poignée suit la face de l\'appui');
-   const vz=await view(); ok(vz&&vz.chev===0,L+'après glissement : aucun chevauchement ('+(vz&&vz.det.join(','))+')');
+  /* aucune poignée à glisser : la cotation est simple (traits fins + repères), on ÉCRIT la valeur et le dessin suit en direct */
+  const sel='#modalBody .pcBeamDraw ';
+  const geo=()=>p.evaluate(()=>{ const svg=document.querySelector('#modalBody .pcBeamDraw svg.pcSvg'); const rA=[...svg.querySelectorAll('rect.pcApRect')], rc=rA.map(r=>r.getBoundingClientRect()); const ch=svg.querySelector('.pcChain line.dimLn').getBoundingClientRect(); const tk=[...svg.querySelectorAll('.pcChain .dimTk')].map(t=>Math.round(t.getBoundingClientRect().left+t.getBoundingClientRect().width/2));
+   return {rw:rA.map(r=>+r.getAttribute('width')),rc:rc.map(r=>r.left+r.width/2),chain:ch.width,tk,txt:[...svg.querySelectorAll('text')].map(t=>t.textContent.trim()),ih:[...svg.querySelectorAll('.pcDimWrap')].filter(q=>q.querySelector('input.pcDimIn')).map(q=>q.classList.contains('pcTouch')?44:q.getBoundingClientRect().height),n:{dot:svg.querySelectorAll('g.dgPos,.dgPosDot').length,pos:document.querySelectorAll('#modalBody .pcBeamDraw g.dgPos').length}}; });
+  for(const S of [{travees:[5],a:[20,20]},{travees:[5,6,5],a:[20,30,30,20]}]){
+   await prep(Object.assign({h:60,lim:false,charges:[G('global','G','repartie',10)]},S)); const N=S.travees.length, nm=N+' travée(s) : ';
+   const g0=await geo(); if(process.env.DBG) console.log(L,JSON.stringify(await p.evaluate(()=>{ const s=document.querySelector('#modalBody .pcBeamDraw svg.pcSvg'), r=s.getBoundingClientRect(); return {vb:s.getAttribute('viewBox'),w:r.width,h:r.height,ctm:s.getScreenCTM().a,wrapW:document.querySelector('#modalBody .pcBeamDraw').clientWidth,inH:s.querySelector('input.pcDimIn').getBoundingClientRect().height,fo:s.querySelector('foreignObject.dimFo').getAttribute('height')}; })),JSON.stringify(g0));
+   ok(g0.n.pos===0&&g0.n.dot===0,L+nm+'aucune poignée à glisser dans la cotation ('+JSON.stringify(g0.n)+')');
+   ok(await p.evaluate(()=>!document.querySelector('#modalBody .pcBeamDraw .dgPosBub, #modalBody .pcBeamDraw [data-dgp]')),L+nm+'ni bulle de valeur ni zone de glissement');
+   /* a0 : 20 → 60 cm, saisi dans le champ (sans « change » : mise à jour en direct) */
+   await p.fill(sel+'input[data-pc-i="appuis.0.a_cm"]','60'); await p.waitForTimeout(500);
+   ok(await p.evaluate(()=>+state.tasks[0].dimPC.appuis[0].a_cm===60),L+nm+'saisir 60 dans a0 écrit la donnée');
+   const g1=await geo(); ok(g1.rw[0]>g0.rw[0]*2.8&&g1.rw[0]<g0.rw[0]*3.2,L+nm+'l\'appui 0 est dessiné 3× plus large, à l\'échelle (20 → 60 cm : '+g0.rw[0].toFixed(1)+' → '+g1.rw[0].toFixed(1)+' unités)');
+   ok(g1.rw.slice(1).every((w,k)=>Math.abs(w-g0.rw[k+1])<g0.rw[k+1]*0.25+1.5),L+nm+'les autres appuis gardent leur largeur (échelle commune)');
+   ok(g1.tk[0]<g0.tk[0]-0.5||g1.tk[1]>g0.tk[1]+0.5||g1.chain!==g0.chain||g1.tk.join()!==g0.tk.join(),L+nm+'le trait de cote a changé ('+g0.tk.join(',')+' → '+g1.tk.join(',')+')');
+   /* largeur minimale visible : a = 1 cm reste visible, a = 0 (ou vide) retombe sur la largeur par défaut en pointillés */
+   await p.fill(sel+'input[data-pc-i="appuis.0.a_cm"]','1'); await p.waitForTimeout(400); const g2=await geo(); ok(g2.rw[0]>=5&&g2.rw[0]<g1.rw[0],L+nm+'a = 1 cm : largeur minimale visible ('+g2.rw[0].toFixed(1)+' unités)');
+   /* ln : saisir une autre longueur change la donnée, le texte Leff et l'écart entre appuis */
+   await p.fill(sel+'input[data-pc-i="appuis.0.a_cm"]','60'); await p.waitForTimeout(400); const rel=q=>N>1?(q.rc[1]-q.rc[0])/(q.rc[2]-q.rc[1]):q.rw[0]; const dA=rel(await geo()); const lnT=q=>q.txt.filter(x=>/^Leff1|^Portée|^\d,\d\d m/.test(x)).join('|'); const lnTxt0=lnT(await geo());
+   await p.fill(sel+'input[data-pc-i="travees.0.portee_m"]','8'); await p.waitForTimeout(500);
+   ok(await p.evaluate(()=>+state.tasks[0].dimPC.travees[0].portee_m===8),L+nm+'saisir 8 dans ln1 écrit la donnée');
+   const g3=await geo(); ok(lnT(g3)!==lnTxt0,L+nm+'les textes Leff / portée totale suivent ln1 ('+lnTxt0+' → '+lnT(g3)+')');
+   const dB=rel(g3); ok(Math.abs(dB-dA)>0.01*Math.abs(dA),L+nm+'la travée dessinée change de longueur, à l\'échelle ('+dA.toFixed(3)+' → '+dB.toFixed(3)+')');
+   ok(g3.ih.every(h=>h>=43),L+nm+'champs de cote : cible tactile 44 px assurée (pcTouch) ('+Math.round(Math.min(...g3.ih))+')');
+   const vz=await view(); ok(vz&&vz.chev===0,L+nm+'après saisie : aucun chevauchement ('+(vz&&vz.det.join(','))+')');
+   ok(vz&&vz.sx&&vz.mb,L+nm+'après saisie : pas de défilement horizontal');
   }
+  /* captures : appui étroit (20 cm) et large (60 cm) */
+  await prep({travees:[3,4,3.5],a:[20,20,20,20],h:60,lim:false,charges:[G('global','G','repartie',10)]}); if(w===390) await sh('cotation-simple-390.png'); if(w===1180) await sh('cotation-simple-1180.png');
+  await p.fill(sel+'input[data-pc-i="appuis.1.a_cm"]','60'); await p.fill(sel+'input[data-pc-i="appuis.0.a_cm"]','60'); await p.waitForTimeout(500); if(w===1180) await sh('cotation-simple-large-1180.png');
   ok(errs.length===0,L+'aucune erreur console : '+errs.slice(0,3).join(' | '));
   await ctx.close();
  }

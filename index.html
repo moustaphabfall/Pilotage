@@ -31364,7 +31364,7 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
    const wrap=document.createElement('div'); wrap.className='pjBeamRoot';
    const h3=mb.querySelector('h3'); if(h3&&h3.nextSibling) mb.insertBefore(wrap,h3.nextSibling); else mb.appendChild(wrap);
    beamRender(id);
-   if(!wrap._wired){ wrap._wired=1; wrap.addEventListener('click',e=>beamClick(e,id)); wrap.addEventListener('change',e=>beamChange(e,id)); wrap.addEventListener('keydown',e=>beamKeydown(e,id)); pcgWire(wrap,id); }
+   if(!wrap._wired){ wrap._wired=1; wrap.addEventListener('click',e=>beamClick(e,id)); wrap.addEventListener('change',e=>beamChange(e,id)); wrap.addEventListener('input',e=>beamLive(e,id)); wrap.addEventListener('keydown',e=>beamKeydown(e,id)); pcgWire(wrap,id); }
   }
   window.beFicheRegister('beam',beamFiche);
 
@@ -31472,6 +31472,10 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
    pcClick(e,id);
   }
   function beamChange(e,id){ pcChange(e,id); }
+  /* saisie en direct d'une largeur d'appui (a) ou d'une longueur ln dans la cote : une valeur valide redessine tout de suite la cote et la largeur de l'appui (aucune poignée à glisser) */
+  function beamLive(e,id){ const el=e.target, k=el&&el.dataset&&el.dataset.pcI; if(!k||!/^(appuis\.\d+\.a_cm|travees\.\d+\.portee_m)$/.test(k)||!el.closest('svg.pcSvg')) return;
+   const raw=String(el.value).trim(), v=+raw, isA=/a_cm$/.test(k); if(raw===''||!isFinite(v)||(isA?(v<0||v>300):v<0.1)) return;
+   pcChange(e,id); try{ const ne=document.querySelector('.pcBeamDraw svg.pcSvg [data-pc-i="'+k+'"]'); if(ne&&ne!==el) ne.focus({preventScroll:true}); }catch(_){ } }
   function beamKeydown(e,id){ if(e.target&&e.target.matches&&e.target.matches('[data-pc-chat-in]')&&e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); pcChatSend(id); } }
 
   /* -------------------- Moteur « Poutre continue » (méthode des rigidités, Euler-Bernoulli) --------------------
@@ -32477,10 +32481,7 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
    const C=[[R+G,Y],[X,B+G],[L-WL-G,Y],[X,T-D-G],[R+G,B+G],[L-WL-G,B+G],[R+G,T-D-G],[L-WL-G,T-D-G]];
    for(const [x,y] of C){ if(inside(x,y)&&!hit(x,y)){ fo.setAttribute('x',x); fo.setAttribute('y',y); return; } }
   }
-  /* poignées ln : masquées quand la travée est trop courte à l'écran (leur zone de 48 px recouvrirait celles des appuis) ; le champ ln reste là pour saisir */
-  function pcLnHandleFit(v){ try{ v.querySelectorAll('g.dgPos').forEach(g=>{ g.style.display=''; }); const hs=[...v.querySelectorAll('g.dgPos')].map(g=>({g,ln:/"path":"travees\./.test(g.getAttribute('data-dgp')||''),r:g.querySelector('.dgPosDot').getBoundingClientRect()})); const ap=hs.filter(h=>!h.ln&&h.r.width>0);
-   hs.filter(h=>h.ln).forEach(h=>{ if(!(h.r.width>0)){ return; } const cx=h.r.left+h.r.width/2; h.g.style.display=ap.some(q=>Math.abs(q.r.left+q.r.width/2-cx)<50)?'none':''; }); }catch(_){ } }
-  function pcgFitAll(){ document.querySelectorAll('.pcBeamDraw svg.pcSvg').forEach(v=>{ pcgFit(v); try{ pcgAvoid(v); }catch(_){ } try{ if(window.dimPosFit) window.dimPosFit(); }catch(_){ } pcLnHandleFit(v); }); }
+  function pcgFitAll(){ document.querySelectorAll('.pcBeamDraw svg.pcSvg').forEach(v=>{ pcgFit(v); try{ pcgAvoid(v); }catch(_){ } try{ if(window.dimPosFit) window.dimPosFit(); }catch(_){ } }); }
   (function(){ let q=0; const sch=()=>{ if(q) return; q=requestAnimationFrame(()=>{ q=0; try{ pcgFitAll(); }catch(_){ } }); };
    try{ const go=()=>{ new MutationObserver(sch).observe(document.body,{childList:true,subtree:true}); window.addEventListener('resize',()=>{ document.querySelectorAll('.pcBeamDraw svg.pcSvg').forEach(v=>{ v.__pcgK=0; }); sch(); }); };
     if(document.body) go(); else document.addEventListener('DOMContentLoaded',go); }catch(_){ } })();
@@ -32701,7 +32702,7 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
    const supX=[padL]; spans.forEach(L=>supX.push(supX[supX.length-1]+L*sx));
    const isCons=i=>(dp.appuis[i]||{}).raideur_kN_m===0, aSaisiI=i=>pcApA(dp,i)>0, aDraw=i=>aSaisiI(i)?pcApA(dp,i):PC_A_DEF;
    const supPx=dp.appuis.map((_,i)=>Math.max(5,aDraw(i)/100*sx));
-   /* cotation sous la poutre, par niveaux : (1) UNE ligne de cote en segments alignés sur les appuis : a (largeur d'appui) | ln (entre nus) | a | ln … avec poignées glissables et champs sous la ligne ; (2) Leff (orange, axe à axe) ; (3) portée totale */
+   /* cotation sous la poutre, par niveaux : (1) UNE ligne de cote en segments alignés sur les appuis : a (largeur d'appui) | ln (entre nus) | a | ln … avec champs sous la ligne (saisie = le dessin suit) ; (2) Leff (orange, axe à axe) ; (3) portée totale */
    const lnMode=i=>(dp.travees[i]&&dp.travees[i].modePortee==='axes')?'axes':'ln', fLbl=i=>(lnMode(i)==='axes'?'Leff':'ln')+(i+1);
    const inL=i=>supX[i]+SCs[i].a1/200*sx, inR=i=>supX[i+1]-SCs[i].a2/200*sx;
    const dimMid=spans.map((L,i)=>(inL(i)+inR(i))/2);
@@ -32837,13 +32838,11 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
    /* étiquette Leff : valeur + origine (norme choisie, ou « saisi » si imposé par l'utilisateur) */
    const lfTxt=(i,c)=>{ const cons=((i===0&&pcApType(dp,0)==='libre')||(i===spans.length-1&&pcApType(dp,spans.length)==='libre'))?' · console':''; const tg=c.impose?'saisi':(c.saisi?(c.norme==='bael'?'BAEL':'EC2'):''); return {l1:'Leff'+(i+1)+(L_ok(c)?(lfLines===1?' = '+f2_(c.leff)+' m':''):'')+(tg?' · '+tg:'')+(lfLines===1?cons:''),l2:(lfLines===2?(L_ok(c)?f2_(c.leff)+' m':'')+cons:'')}; };
    const L_ok=c=>isFinite(c.leff)&&c.leff>0;
-   /* ligne de cote unique (niveau 1) : a | ln | a | ln … ; repères aux faces des appuis ; poignées glissables (a : face intérieure de l'appui ; ln : milieu de la travée) */
+   /* ligne de cote unique (niveau 1) : a | ln | a | ln … ; repères aux faces des appuis ; aucune poignée : on écrit la valeur dans le champ et le dessin suit */
    const cPts=[]; dp.appuis.forEach((ap,i)=>{ const h=(aHas(i)&&aSaisiI(i))?pcApA(dp,i)/200*sx:0; cPts.push(supX[i]-h); if(h>0) cPts.push(supX[i]+h); });
    const cX=cPts.filter((v,k)=>k===0||v-cPts[k-1]>0.5);
    const chain='<g class="dimCote pcChain"><line class="dimLn" x1="'+f1_(cX[0])+'" y1="'+yA+'" x2="'+f1_(cX[cX.length-1])+'" y2="'+yA+'"/>'+cX.map(xx=>'<line class="dimTk" x1="'+f1_(xx-4)+'" y1="'+(yA+4)+'" x2="'+f1_(xx+4)+'" y2="'+(yA-4)+'"/>').join('')+'</g>';
    const nA=dp.appuis.length-1;
-   const aMax=i=>{ let m=300; [i-1,i].forEach(t=>{ if(t<0||t>=spans.length) return; const o=(t===i)?pcApA(dp,i+1):pcApA(dp,i-1); m=Math.min(m,Math.floor(spans[t]*100*1.8-o)); }); return Math.max(1,m); };
-   const handles=window.dimPosHandle?(spans.map((L,i)=>{ const pv=+dp.travees[i].portee_m; if(!(pv>0)||(inR(i)-inL(i))*kEst<104) return ''; /* travée trop courte à l'écran : la poignée ln (48 px) recouvrirait celles des appuis, on saisit ln dans le champ */ return window.dimPosHandle({x:dimMid[i],y:yA,set:'pc',lab:(lnMode(i)==='axes'?'Distance entre axes Leff':'Longueur entre nus ln')+(i+1),glyph:'↔',axes:[{path:'travees.'+i+'.portee_m',ax:'x',v0:dimMid[i]-pv*sx/2,k:sx/2,min:0.1,max:60,step:0.05,nm:fLbl(i),unit:'m',val:pv}]}); }).join(''))+(dp.appuis.map((ap,i)=>{ if(!aHas(i)) return ''; const left=(i===nA&&nA>0), k=(left?-1:1)*sx/200, av=pcApA(dp,i); return window.dimPosHandle({x:supX[i]+k*av,y:yA,set:'pc',lab:'Largeur de l\'appui '+i,glyph:'↔',axes:[{path:'appuis.'+i+'.a_cm',ax:'x',v0:supX[i],k:k,min:0,max:aMax(i),step:1,nm:'a'+i,unit:'cm',val:av}]}); }).join('')):'';
    const flds=spans.map((L,i)=>{ const ttl=lnMode(i)==='axes'?'Distance entre axes (Leff) de la travée '+(i+1)+' (m)':'Longueur entre nus ln de la travée '+(i+1)+' (m)';
     return window.dimField({x:dimMid[i],y:yF0+lnRow[i]*30,align:'center',label:fLbl(i),val:lnVal(i),unit:'m',attr:'min="0.1" data-pc-i="travees.'+i+'.portee_m"',title:ttl}).svg; }).join('')
     +dp.appuis.map((ap,i)=>{ if(aRow[i]<0||!window.dimField) return ''; return window.dimField({x:supX[i],y:yF0+aRow[i]*30,align:'center',label:'a'+i,val:aVal(i),unit:'cm',attr:'min="0" max="300" data-pc-i="appuis.'+i+'.a_cm"',title:'Largeur de l\'appui '+i+' (cm)'}).svg.replace('<input ','<input placeholder="—" '); }).join('');
@@ -32914,7 +32913,7 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
    const secHtml=secHead+secBody+cDim+bDim+hDim;
    return window.dimScaleBarAdd('<svg viewBox="0 0 '+W+' '+H+'" width="100%" height="'+Math.round(H*Math.min(1.35,kEst))+'" class="pcSvg" role="img" aria-label="Schéma de la poutre">'
     +'<defs><marker id="pcArr" markerWidth="7" markerHeight="7" refX="2.3" refY="3.5" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0 L6,3.5 L0,7 Z" fill="currentColor"/></marker>'+pcMatDefs(mat)+'</defs>'
-    +rectHtml.join('')+secHit+chgHtml+supHtml.join('')+aRowHtml.join('')+chain+apBtnHtml.join('')+addBtns+dimHtml+totDim+flds+handles+apPanel+secHtml
+    +rectHtml.join('')+secHit+chgHtml+supHtml.join('')+aRowHtml.join('')+chain+apBtnHtml.join('')+addBtns+dimHtml+totDim+flds+apPanel+secHtml
     +(step===4?pcChgInterSvg(dp,{geo:_chgGeo,HM:PCG_HM,padL,sx,total,beamW,topY,ruY,u44}):'')
     +(step===4?pcgFoHtml(dp,{padL,u44,geo:_chgGeo,beamW,topY,botY}):'')
     +(spansRaw.some(L=>!(L>0))?'<text x="'+(padL+beamW/2)+'" y="'+(totY+30)+'" text-anchor="middle" font-size="12" font-weight="700" fill="#D9574A">⚠ Portée nulle ou négative : renseigner chaque portée (> 0 m)</text>':'')
