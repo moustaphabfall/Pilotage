@@ -43,14 +43,14 @@ const FP={
   await p.waitForTimeout(600);
   const prep=async(spans,charges,extra,apps)=>{
    await p.evaluate(({spans,charges,extra,apps})=>{ try{ closeModal(); }catch(_){ }
-    const t=state.tasks[0]; delete t.dimPC; const d=window.DIM_DATA.dimPC(t); d.travees=spans.map(s=>({portee_m:s})); d.appuis=apps||spans.concat([0]).map(()=>({raideur_kN_m:null,blocage_rotation:false})); d.poidsPropre=false;
+    const t=state.tasks[0]; delete t.dimPC; const d=window.DIM_DATA.dimPC(t); d.travees=spans.map(s=>({portee_m:s})); d.appuis=apps||spans.concat([0]).map(()=>({raideur_kN_m:null,blocage_rotation:false})); d.poidsPropre=false; d.appui_cm=30; /* remarque 1 : ancienne fiche avec appui_cm = 30 (conservé) ; sans largeur saisie il n'y a plus de 30 cm par défaut */
     Object.assign(d,extra||{}); d.charges=charges; d.resultats=null; d.statut=null; d._maxStep=1; persist(); },{spans,charges,extra,apps});
    const lg=p.locator('#pjDb tr[data-id="B1"] td[data-ted="tache"] .pjd-nm'); const ev=t=>lg.evaluate((e,t)=>{ e.scrollIntoView({block:'center'}); e.dispatchEvent(new MouseEvent(t,{bubbles:true,cancelable:true,view:window})); },t);
    await ev('click'); await p.waitForTimeout(500); await ev('dblclick'); await p.waitForTimeout(900);
    await p.evaluate(()=>{ const h=[...document.querySelectorAll('#modalBody [data-dimfold]')].find(x=>/chargement/i.test(x.dataset.dimfold)); const b=h&&h.querySelector('.dimArw'); if(b&&b.getAttribute('aria-pressed')==='false') b.click(); }); await p.waitForTimeout(400);
   };
   /* calcul direct par le moteur (sans passer par l'écran) : renvoie M au milieu de la première travée et les combinaisons */
-  const eng=(spans,charges,extra,apps)=>p.evaluate(({spans,charges,extra,apps})=>{ const d=window.DIM_DATA.dimPC({quoi:'X'}); d.travees=spans.map(s=>({portee_m:s})); d.appuis=apps||spans.concat([0]).map(()=>({raideur_kN_m:null,blocage_rotation:false})); d.poidsPropre=false; Object.assign(d,extra||{}); d.charges=JSON.parse(JSON.stringify(charges));
+  const eng=(spans,charges,extra,apps)=>p.evaluate(({spans,charges,extra,apps})=>{ const d=window.DIM_DATA.dimPC({quoi:'X'}); d.travees=spans.map(s=>({portee_m:s})); d.appuis=apps||spans.concat([0]).map(()=>({raideur_kN_m:null,blocage_rotation:false})); d.poidsPropre=false; d.appui_cm=30; /* remarque 1 : ancienne fiche avec appui_cm = 30 (conservé) ; sans largeur saisie il n'y a plus de 30 cm par défaut */ Object.assign(d,extra||{}); d.charges=JSON.parse(JSON.stringify(charges));
     const r=window.pcComputeTest(d); const o=r.M[0][Math.floor(r.M[0].length/2)];
     let mx=-1e9; r.M.forEach(sp=>sp.forEach(q=>{ const e=window.pcEnvTest(q,1.35,1.5); if(e[1]>mx) mx=e[1]; }));
     return {acts:r._acts,comb:r._comb&&r._comb.T.M,combV:r._comb&&r._comb.T.V,serv:r._serv,uplift:r._uplift,els:window.pcEnvTest(o,1,1),elu:window.pcEnvTest(o,1.35,1.5),maxELU:mx,fl:r.ferraillage&&r.ferraillage.flechePar,fiss:r.ferraillage&&r.ferraillage.fissuration&&r.ferraillage.fissuration.psi2,hasX:!!r._hasX,gAlt:!!r._gAlt,

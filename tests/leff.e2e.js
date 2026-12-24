@@ -93,7 +93,7 @@ const ANCIENNES=[
   ok(await p.evaluate(()=>{ const l=document.querySelector('#modalBody .pcLfList'); return !!l&&!l.querySelector('.pcLfBody'); }),L+'bloc leff replié par défaut');
   await p.evaluate(()=>{ document.querySelector('#modalBody [data-pc-act="lfAll"][data-pc-open="1"]').click(); }); await p.waitForTimeout(300);
   ok(await p.evaluate(()=>/aria-checked="true"/.test(document.querySelector('#modalBody .pcLfLim').outerHTML)),L+'bouton « Limiter à h/2 » allumé par défaut');
-  ok(await p.evaluate(()=>document.querySelectorAll('#modalBody .pcLfList .pcLfBody').length===3&&document.querySelectorAll('#modalBody .pcLfList .pcLfClose').length===3),L+'Tout déplier : 3 blocs avec « Fermer »');
+  ok(await p.evaluate(()=>document.querySelectorAll('#modalBody .pcLfList .pcLfBody').length===5&&document.querySelectorAll('#modalBody .pcLfList .pcLfClose').length===5),L+'Tout déplier : 5 blocs avec « Fermer » (remarque 1 : norme, appuis, entretoises, travées, comment)');
   ok(await p.evaluate(()=>/Limiter à h\/2 \(Eurocode 2\)/.test(document.querySelector('#modalBody .pcLfList').textContent)&&/Comment c.est calculé/.test(document.querySelector('#modalBody .pcLfList').textContent)&&/à valider par l.ingénieur/.test(document.querySelector('#modalBody .pcLfList').textContent)),L+'libellés : bouton limite, encart, mention ingénieur');
   await p.evaluate(()=>{ document.querySelector('#modalBody [data-pc-act="lfLim"]').click(); }); await p.waitForTimeout(300);
   ok(await p.evaluate(()=>state.tasks[0].dimPC.limiteH2===false),L+'bouton : limite désactivée explicitement');
@@ -103,7 +103,7 @@ const ANCIENNES=[
   ok(await p.evaluate(()=>document.querySelectorAll('#modalBody .pcLfList .pcLfBody').length===0),L+'Tout replier');
   /* champ « longueur de l'appui » : saisie dans la fiche */
   await p.evaluate(()=>{ document.querySelector('#modalBody [data-pc-act="lfOpen"][data-pc-idx="appuis"]').click(); }); await p.waitForTimeout(250);
-  const inp=p.locator('#modalBody input[data-pc-i="appuis.1.a_cm"]'); await inp.fill('30'); await inp.dispatchEvent('change'); await p.waitForTimeout(300);
+  const inp=p.locator('#modalBody .pcLfList input[data-pc-i="appuis.1.a_cm"]'); await inp.fill('30'); await inp.dispatchEvent('change'); await p.waitForTimeout(300);
   ok(await p.evaluate(()=>state.tasks[0].dimPC.appuis[1].a_cm===30),L+'saisie de a (appui 1) = 30');
   c=await spanCalc(0); ok(near(c.leff,3+0.25+0.15),L+'limite désactivée : a1 = 50 → 25 ; a2 = 30 → 15 : leff = 3,40 (obtenu '+c.leff+')');
 
@@ -156,7 +156,7 @@ const ANCIENNES=[
    const svg=document.querySelector('#modalBody .pcBeamDraw svg.pcSvg'); if(!svg) return null;
    const rects=[...svg.querySelectorAll('rect.pcApRect')].map(r=>+r.getAttribute('width'));
    const tri=[...svg.querySelectorAll('path')].filter(q=>!q.closest('defs')&&/ Z$/.test(q.getAttribute('d')||'')).length;
-   const txt=[...svg.querySelectorAll('text')].map(t=>t.textContent);
+   const txt=[...svg.querySelectorAll('text')].map(t=>t.textContent).concat([...svg.querySelectorAll('input[data-pc-i$=".a_cm"]')].map(i=>'a = '+i.value+' cm'));
    const boxes=[...svg.querySelectorAll('text.pcALbl,text.pcLeffLbl,foreignObject.dimFo')].map(e=>{ const r=e.getBoundingClientRect(); return {n:(e.textContent||'').trim().slice(0,18),l:r.left,r:r.right,t:r.top,b:r.bottom}; });
    let chev=0; for(let i=0;i<boxes.length;i++) for(let j=i+1;j<boxes.length;j++){ const A=boxes[i],B=boxes[j]; if(A.l<B.r-1&&B.l<A.r-1&&A.t<B.b-1&&B.t<A.b-1) chev++; }
    const fields=[...svg.querySelectorAll('input[data-pc-i$=".portee_m"]')].map(i=>({k:i.dataset.pcI,t:i.title,lbl:(i.closest('.pcDimWrap').querySelector('.dimNm')||{}).textContent}));
@@ -167,7 +167,7 @@ const ANCIENNES=[
   ok(vue&&['Leff1','Leff2','Leff3'].every(t=>vue.txt.some(x=>x.indexOf(t)===0)),L+'vue : étiquettes Leff1, Leff2, Leff3 ('+(vue&&vue.txt.filter(x=>/Leff/.test(x)).join(' | '))+')');
   ok(vue&&!vue.txt.some(x=>/^L[123] =/.test(x))&&!vue.fields.some(f=>/^L\d/.test(f.lbl||'')),L+'vue : plus de « L1 », « L2 »');
   ok(vue&&['a = 30 cm','a = 50 cm','a = 24 cm','a = 40 cm'].every(t=>vue.txt.includes(t)),L+'vue : cotes a (30, 50, 24, 40)');
-  ok(vue&&vue.fields.length===3&&vue.fields.every((f,i)=>f.lbl&&f.lbl.indexOf('ln'+(i+1))===0&&/entre appuis ln/.test(f.t)),L+'vue : champs de saisie « ln1 »… éditables (mode ln)');
+  ok(vue&&vue.fields.length===3&&vue.fields.every((f,i)=>f.lbl&&f.lbl.indexOf('ln'+(i+1))===0&&/entre nus ln/.test(f.t)),L+'vue : champs de saisie « ln1 »… éditables (mode ln)');
   ok(vue&&vue.chev===0,L+'vue : aucune cote ni étiquette ne se chevauche ('+(vue&&vue.chev)+')');
   ok(vue&&vue.hits===3,L+'vue : une zone tactile par travée');
   await p.evaluate(()=>{ const r=document.querySelector('#modalBody .pcBeamDraw rect.pcSpanHit[data-pc-idx="1"]'); r.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,view:window})); }); await p.waitForTimeout(400);
@@ -178,7 +178,7 @@ const ANCIENNES=[
   ok(/^Leff1/.test(f2.l)&&/entre axes/.test(f2.t),L+'vue : en mode entre axes, le champ est Leff1 ('+f2.l+' / '+f2.t+')');
   /* poutre ancienne : appuis rectangulaires de largeur par défaut, « non saisie », calcul inchangé */
   await prep({travees:[5],charges:[G('global','G','repartie',10)]});
-  const v0=await p.evaluate(()=>{ const svg=document.querySelector('#modalBody .pcBeamDraw svg.pcSvg'); return {r:[...svg.querySelectorAll('rect.pcApRect')].map(r=>+r.getAttribute('width')),t:[...svg.querySelectorAll('text.pcANon')].map(t=>t.textContent),tri:[...svg.querySelectorAll('path')].filter(q=>!q.closest('defs')&&/ Z$/.test(q.getAttribute('d')||'')).length}; });
+  const v0=await p.evaluate(()=>{ const svg=document.querySelector('#modalBody .pcBeamDraw svg.pcSvg'); return {r:[...svg.querySelectorAll('rect.pcApRect')].map(r=>+r.getAttribute('width')),t:[...svg.querySelectorAll('input[data-pc-i$=".a_cm"]')].filter(i=>i.value==='').map(i=>'non saisie'),tri:[...svg.querySelectorAll('path')].filter(q=>!q.closest('defs')&&/ Z$/.test(q.getAttribute('d')||'')).length}; });
   ok(v0.r.length===2&&v0.r[0]===v0.r[1]&&v0.t.length===2&&v0.t.every(x=>/non saisie/.test(x))&&v0.tri===0,L+'ancienne poutre : 2 appuis rectangulaires par défaut, « a non saisie »');
   ok((await spanCalc(0)).leff===5,L+'ancienne poutre : leff = portée');
   /* lisibilité : pas de défilement horizontal, tactile */
@@ -189,7 +189,7 @@ const ANCIENNES=[
   await prep({travees:[3],a:[50,50],h:40,charges:[G('global','G','repartie',10)]}); await calculer();
   const note=await p.evaluate(()=>{ try{ const L=window.pjDocsList(); const d=L.find(x=>x.ouvrageTaskId==='B1'&&x.docType==='Note de calcul'); return d?d.contenuHtml:''; }catch(e){ return 'ERR '+e.message; } });
   ok(note&&!/^ERR/.test(note),L+'note de calcul créée après le calcul'+(note&&/^ERR/.test(note)?' ('+note+')':''));
-  if(note&&!/^ERR/.test(note)){ ok(/leff \(m\)/.test(note)&&/<td>3,00<\/td><td>50<\/td><td>50<\/td><td>3,50<\/td>/.test(note)&&!/Échelle des plans/.test(note.slice(note.indexOf('leff (m)'),note.indexOf('</table>',note.indexOf('leff (m)')))),L+'note : tableau ln, a1, a2, leff (3,50)'); ok(/valider par l.ingénieur/.test(note)&&/point ouvert/.test(note)&&/Points à confirmer/.test(note),L+'note : points à confirmer'); ok(/Leff1 = 3,50 m/.test(note)&&!/>L1 = /.test(note),L+'note : schéma statique « Leff1 = 3,50 m »'); }
+  if(note&&!/^ERR/.test(note)){ ok(/Leff retenu \(m\)/.test(note)&&/<td>3,00<\/td><td>a0 = 50<\/td><td>a1 = 50<\/td><td>3,50<\/td><td>3,50<\/td><td>3,50<\/td>/.test(note)&&!/Échelle des plans/.test(note.slice(note.indexOf('Leff retenu (m)'),note.indexOf('</table>',note.indexOf('Leff retenu (m)')))),L+'note : tableau ln, a0, a1, Leff BAEL / EC2 / retenu (3,50)'); ok(/valider par l.ingénieur/.test(note)&&/point ouvert/.test(note)&&/Points à confirmer/.test(note),L+'note : points à confirmer'); ok(/Leff1 = 3,50 m/.test(note)&&!/>L1 = /.test(note),L+'note : schéma statique « Leff1 = 3,50 m »'); }
   /* plan de ferraillage : la largeur d'appui du plan suit la longueur a saisie */
   const planDoc=()=>p.evaluate(()=>{ try{ const d=window.pjDocsList().find(x=>x.ouvrageTaskId==='B1'&&x.docType==='Plan de ferraillage'); return d?String(d.contenuHtml||''):''; }catch(e){ return ''; } });
   const planTxt=h=>(h.match(/a = [0-9][0-9,.]* cm/g)||[]);
@@ -197,7 +197,7 @@ const ANCIENNES=[
   await prep({travees:[3],a:[50,50],h:40,charges:[G('global','G','repartie',10)]}); await calculer(); let plA=await planDoc();
   ok(plA.length>0,L+'plan : créé après le calcul'); ok(planTxt(plA).length>0&&planTxt(plA).every(x=>x==='a = 50 cm'),L+'plan : étiquette « a = 50 cm » quand a = 50 ('+planTxt(plA).join('|')+')'); ok(/Appuis de longueur a saisie \(50 ; 50 cm\)/.test(plA.replace(/&nbsp;/g,' ')),L+'plan : hypothèse « appuis de longueur a saisie (50 ; 50 cm) » ('+hypo(plA)+')');
   await prep({travees:[3],h:40,charges:[G('global','G','repartie',10)]}); await calculer(); let plO=await planDoc();
-  ok(planTxt(plO).length>0&&planTxt(plO).every(x=>x==='a = 30 cm'),L+'plan sans a saisie : 30 cm par défaut inchangé ('+planTxt(plO).join('|')+')');
+  ok(planTxt(plO).length===0&&!/a = 30/.test(plO),L+'plan sans a saisie : aucune largeur par défaut (plus de 30 cm), aucune cote a ('+planTxt(plO).join('|')+')');
   await prep({travees:[3,4],a:[30,50,24],h:40,charges:[G('global','G','repartie',10)]}); await calculer(); let plM=await planDoc();
   ok(['a = 30 cm','a = 50 cm','a = 24 cm'].every(x=>plM.indexOf(x)>=0)&&plM.indexOf('a = 30 cm')<plM.indexOf('a = 50 cm')&&plM.indexOf('a = 50 cm')<plM.indexOf('a = 24 cm'),L+'plan 2 travées : étiquettes 30 / 50 / 24 par appui, appui intermédiaire compris ('+planTxt(plM).join('|')+')');
   /* limite h/2 : h = 40, a = 50 -> largeur 40 */
