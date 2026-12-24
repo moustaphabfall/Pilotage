@@ -34,7 +34,7 @@ const SIG_A='317f52995c0c9221047306d5669f81b44a0da19bb0f9145c49fa073b6ee5e6d1', 
   const prep=async(spans,charges,extra)=>{
    await p.evaluate(({spans,charges,extra})=>{ try{ closeModal(); }catch(_){ }
     const t=state.tasks[0]; delete t.dimPC; const d=window.DIM_DATA.dimPC(t); d.travees=spans.map(s=>({portee_m:s})); d.appuis=spans.concat([0]).map(()=>({raideur_kN_m:null,blocage_rotation:false})); d.poidsPropre=false;
-    Object.assign(d,extra||{}); d.charges=charges; d.resultats=null; d.statut=null; d._maxStep=1; persist(); },{spans,charges,extra});
+    Object.assign(d,extra||{}); d.appui_cm=30; /* remarque 1 : sans largeur d'appui, plus de 30 cm par défaut ; ces empreintes datent d'avant : on reprend l'ancienne fiche avec appui_cm = 30 (conservé) */ d.charges=charges; d.resultats=null; d.statut=null; d._maxStep=1; persist(); },{spans,charges,extra});
    const lg=p.locator('#pjDb tr[data-id="B1"] td[data-ted="tache"] .pjd-nm'); const ev=t=>lg.evaluate((e,t)=>{ e.scrollIntoView({block:'center'}); e.dispatchEvent(new MouseEvent(t,{bubbles:true,cancelable:true,view:window})); },t);
    await ev('click'); await p.waitForTimeout(500); await ev('dblclick'); await p.waitForTimeout(900);
    await p.evaluate(()=>{ const h=[...document.querySelectorAll('#modalBody [data-dimfold]')].find(x=>/chargement/i.test(x.dataset.dimfold)); const b=h&&h.querySelector('.dimArw'); if(b&&b.getAttribute('aria-pressed')==='false') b.click(); }); await p.waitForTimeout(400);

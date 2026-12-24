@@ -93,7 +93,7 @@ const ANCIENNES=[
   ok(await p.evaluate(()=>{ const l=document.querySelector('#modalBody .pcLfList'); return !!l&&!l.querySelector('.pcLfBody'); }),L+'bloc leff replié par défaut');
   await p.evaluate(()=>{ document.querySelector('#modalBody [data-pc-act="lfAll"][data-pc-open="1"]').click(); }); await p.waitForTimeout(300);
   ok(await p.evaluate(()=>/aria-checked="true"/.test(document.querySelector('#modalBody .pcLfLim').outerHTML)),L+'bouton « Limiter à h/2 » allumé par défaut');
-  ok(await p.evaluate(()=>document.querySelectorAll('#modalBody .pcLfList .pcLfBody').length===3&&document.querySelectorAll('#modalBody .pcLfList .pcLfClose').length===3),L+'Tout déplier : 3 blocs avec « Fermer »');
+  ok(await p.evaluate(()=>document.querySelectorAll('#modalBody .pcLfList .pcLfBody').length===5&&document.querySelectorAll('#modalBody .pcLfList .pcLfClose').length===5),L+'Tout déplier : 5 blocs avec « Fermer » (remarque 1 : norme, appuis, entretoises, travées, comment)');
   ok(await p.evaluate(()=>/Limiter à h\/2 \(Eurocode 2\)/.test(document.querySelector('#modalBody .pcLfList').textContent)&&/Comment c.est calculé/.test(document.querySelector('#modalBody .pcLfList').textContent)&&/à valider par l.ingénieur/.test(document.querySelector('#modalBody .pcLfList').textContent)),L+'libellés : bouton limite, encart, mention ingénieur');
   await p.evaluate(()=>{ document.querySelector('#modalBody [data-pc-act="lfLim"]').click(); }); await p.waitForTimeout(300);
   ok(await p.evaluate(()=>state.tasks[0].dimPC.limiteH2===false),L+'bouton : limite désactivée explicitement');
@@ -189,7 +189,7 @@ const ANCIENNES=[
   await prep({travees:[3],a:[50,50],h:40,charges:[G('global','G','repartie',10)]}); await calculer();
   const note=await p.evaluate(()=>{ try{ const L=window.pjDocsList(); const d=L.find(x=>x.ouvrageTaskId==='B1'&&x.docType==='Note de calcul'); return d?d.contenuHtml:''; }catch(e){ return 'ERR '+e.message; } });
   ok(note&&!/^ERR/.test(note),L+'note de calcul créée après le calcul'+(note&&/^ERR/.test(note)?' ('+note+')':''));
-  if(note&&!/^ERR/.test(note)){ ok(/leff \(m\)/.test(note)&&/<td>3,00<\/td><td>50<\/td><td>50<\/td><td>3,50<\/td>/.test(note)&&!/Échelle des plans/.test(note.slice(note.indexOf('leff (m)'),note.indexOf('</table>',note.indexOf('leff (m)')))),L+'note : tableau ln, a1, a2, leff (3,50)'); ok(/valider par l.ingénieur/.test(note)&&/point ouvert/.test(note)&&/Points à confirmer/.test(note),L+'note : points à confirmer'); ok(/Leff1 = 3,50 m/.test(note)&&!/>L1 = /.test(note),L+'note : schéma statique « Leff1 = 3,50 m »'); }
+  if(note&&!/^ERR/.test(note)){ ok(/Leff retenu \(m\)/.test(note)&&/<td>3,00<\/td><td>a0 = 50<\/td><td>a1 = 50<\/td><td>3,50<\/td><td>3,50<\/td><td>3,50<\/td>/.test(note)&&!/Échelle des plans/.test(note.slice(note.indexOf('Leff retenu (m)'),note.indexOf('</table>',note.indexOf('Leff retenu (m)')))),L+'note : tableau ln, a0, a1, Leff BAEL / EC2 / retenu (3,50)'); ok(/valider par l.ingénieur/.test(note)&&/point ouvert/.test(note)&&/Points à confirmer/.test(note),L+'note : points à confirmer'); ok(/Leff1 = 3,50 m/.test(note)&&!/>L1 = /.test(note),L+'note : schéma statique « Leff1 = 3,50 m »'); }
   /* plan de ferraillage : la largeur d'appui du plan suit la longueur a saisie */
   const planDoc=()=>p.evaluate(()=>{ try{ const d=window.pjDocsList().find(x=>x.ouvrageTaskId==='B1'&&x.docType==='Plan de ferraillage'); return d?String(d.contenuHtml||''):''; }catch(e){ return ''; } });
   const planTxt=h=>(h.match(/a = [0-9][0-9,.]* cm/g)||[]);
@@ -197,7 +197,7 @@ const ANCIENNES=[
   await prep({travees:[3],a:[50,50],h:40,charges:[G('global','G','repartie',10)]}); await calculer(); let plA=await planDoc();
   ok(plA.length>0,L+'plan : créé après le calcul'); ok(planTxt(plA).length>0&&planTxt(plA).every(x=>x==='a = 50 cm'),L+'plan : étiquette « a = 50 cm » quand a = 50 ('+planTxt(plA).join('|')+')'); ok(/Appuis de longueur a saisie \(50 ; 50 cm\)/.test(plA.replace(/&nbsp;/g,' ')),L+'plan : hypothèse « appuis de longueur a saisie (50 ; 50 cm) » ('+hypo(plA)+')');
   await prep({travees:[3],h:40,charges:[G('global','G','repartie',10)]}); await calculer(); let plO=await planDoc();
-  ok(planTxt(plO).length>0&&planTxt(plO).every(x=>x==='a = 30 cm'),L+'plan sans a saisie : 30 cm par défaut inchangé ('+planTxt(plO).join('|')+')');
+  ok(planTxt(plO).length===0&&!/a = 30/.test(plO),L+'plan sans a saisie : aucune largeur par défaut (plus de 30 cm), aucune cote a ('+planTxt(plO).join('|')+')');
   await prep({travees:[3,4],a:[30,50,24],h:40,charges:[G('global','G','repartie',10)]}); await calculer(); let plM=await planDoc();
   ok(['a = 30 cm','a = 50 cm','a = 24 cm'].every(x=>plM.indexOf(x)>=0)&&plM.indexOf('a = 30 cm')<plM.indexOf('a = 50 cm')&&plM.indexOf('a = 50 cm')<plM.indexOf('a = 24 cm'),L+'plan 2 travées : étiquettes 30 / 50 / 24 par appui, appui intermédiaire compris ('+planTxt(plM).join('|')+')');
   /* limite h/2 : h = 40, a = 50 -> largeur 40 */
