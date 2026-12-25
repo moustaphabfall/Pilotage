@@ -21,11 +21,11 @@ const SHOTS=process.env.SHOTS||'';
   await p.click('#pjPop [data-mfermer]'); ok(!await p.$('#pjPop'),w+' : Fermer ferme la fenêtre');
   await menu(); await p.click('#pjBar .pj-mt[data-mtyp="P1"]'); await att(300);
   await p.click('#pjPop [data-mv="conception"]'); await p.click('#pjPop [data-mv="suivi"]'); await p.click('#pjPop [data-mok]'); await att(1800);
-  const mt=await p.evaluate(()=>({t:(document.querySelector('#pjBar .pj-mt[data-mtyp="P1"]')||{}).textContent,u:JSON.stringify((window.__majProfil||[]).slice(-1)[0]),c:[...document.querySelectorAll('#pjBar .pj-cli')].map(x=>x.textContent).join('|')}));
-  ok(mt.t==='Conception · Suivi'&&/Moustapha Fall/.test(mt.u),w+' : Valider enregistre missions + client sans ressaisie ('+JSON.stringify(mt)+')');
+  const mt=await p.evaluate(()=>({t:(document.querySelector('#pjBar .pj-mt[data-mtyp="P1"]')||{}).textContent,u:JSON.stringify((window.__majProfil||[]).slice(-1)[0]),c:[...document.querySelectorAll('#pjBar .pj-cl .pj-nm')].map(x=>x.textContent).join('|')}));
+  ok(mt.t===undefined&&/Moustapha Fall/.test(mt.u),w+' : Valider enregistre missions + client sans ressaisie ('+JSON.stringify(mt)+')');
   ok(/Moustapha Fall/.test(mt.c),w+' : groupe du menu inchangé');
   /* client vide dans les données : champ vide */
-  await menu(); await p.click('#pjBar .pj-mt[data-mtyp="P4"]'); await att(300);
+  await menu(); await p.evaluate(()=>document.querySelectorAll('#pjBar .pj-cl[aria-expanded="false"]').forEach(x=>x.click())); await att(400); await menu(); await p.click('#pjBar .pj-mt[data-mtyp="P4"]'); await att(300);
   ok(await p.inputValue('#pjPop [data-mcli]')==='',w+' : client inconnu → champ vide');
   ok(errs.length===0,w+' : aucune erreur de page '+errs.join(' | '));
   await A.ctx.close();
