@@ -7,11 +7,12 @@ const att=ms=>new Promise(r=>setTimeout(r,ms));
 async function jusque(f,ms){ const t0=Date.now(); while(Date.now()-t0<ms){ try{ if(await f()) return true; }catch(e){} await att(250); } return false; }
 const SHOTS=process.env.SHOTS||'';
 const T=()=>document.getElementById('pjBar').innerText;
+const NORAPPEL=c=>c.addInitScript(()=>{ try{ sessionStorage.setItem('pj_mis_rappel','{"P1":1,"P4":1,"P5":1}'); }catch(_){} });
 (async()=>{
  const {srv,url}=await S.serveur(); const b=await chromium.launch({args:['--no-sandbox']});
  for(const [w,h] of [[360,800],[390,844],[600,900],[820,900],[1024,800],[1180,900],[844,390]]){
   const base=S.creerBase(); base.projets=[{id:'P1',nom:'TEST',type:'bureau_etudes'},{id:'P4',nom:'BA',type:'bureau_etudes'},{id:'P5',nom:'ZED',type:'bureau_etudes'}];
-  const ctx=await b.newContext({viewport:{width:w,height:h},serviceWorkers:'block'}); const A=await S.ouvrirClient(b,base,url,'A',{ctx}); const p=A.page; const errs=[]; p.on('pageerror',e=>errs.push(String(e)));
+  const ctx=await b.newContext({viewport:{width:w,height:h},serviceWorkers:'block'}); await NORAPPEL(ctx); const A=await S.ouvrirClient(b,base,url,'A',{ctx}); const p=A.page; const errs=[]; p.on('pageerror',e=>errs.push(String(e)));
   ok(await jusque(()=>p.evaluate(()=>!!document.querySelector('#pjBar .pj-cl')),25000),w+' : menu affiché');
   const menu=async()=>{ if(w<900){ await att(800); await p.evaluate(()=>{ const m=document.getElementById('tabMenu'); if(m&&!m.classList.contains('open')) toggleTabMenu(); }); await att(700); } };
   await menu();
@@ -23,7 +24,7 @@ const T=()=>document.getElementById('pjBar').innerText;
   /* clic sur I2B : déplie ses missions */
   ok(!await p.$('#pjBar [data-pj="P4"]'),w+' : projet BA masqué tant que I2B est replié');
   await p.click('#pjBar .pj-cl[data-clitg="I2B"]'); await att(300);
-  ok(!!await p.$('#pjBar [data-pj="P4"]')&&await p.evaluate(()=>/Mission \?/.test(document.querySelector('#pjBar .pj-clb').innerText)),w+' : clic déplie, BA sous « Mission ? »');
+  ok(!!await p.$('#pjBar [data-pj="P4"]')&&await p.evaluate(()=>/Mission à renseigner/.test(document.querySelector('#pjBar .pj-clb').innerText)),w+' : clic déplie, BA sous « Mission à renseigner »');
   ok(await p.evaluate(()=>document.querySelectorAll('#pjBar .pj-for').length>=1),w+' : 🎓 Formation accessible');
   /* + */
   const g=await p.evaluate(()=>{ const r=document.querySelector('#pjBar .pj-pl[data-cliadd="I2B"]').getBoundingClientRect(), c=document.querySelector('#pjBar .pj-cl').getBoundingClientRect(); return {w:r.width,h:r.height,ch:c.height,sw:document.documentElement.scrollWidth}; });
@@ -44,7 +45,7 @@ const T=()=>document.getElementById('pjBar').innerText;
   ok(await p.evaluate(()=>{ const c=document.querySelector('#pjBar .pj-cl[data-clitg="I2B"]'); const b=c.closest('.pj-clr').nextElementSibling; return !!b&&/Inspection \/ suivi/.test(b.innerText)&&/Formation/.test(b.innerText)&&b.innerText.trim().split('\n').pop().includes('Formation')&&b.querySelector('[data-pj="P4"]'); }),w+' : visible sous « Suivi » du bon client');
   if(SHOTS&&(w===390||w===1180)){ await p.click('#pjBar .pj-cl[data-clitg="Moustapha Fall"]').catch(()=>{}); await att(300); await p.screenshot({path:SHOTS+'/menu-clients-'+w+'.png'}); }
   ok(await p.evaluate(()=>{ const b=document.querySelector('#pjBar .pj-cl[data-clitg="I2B"]').closest('.pj-clr').nextElementSibling; return !!b.querySelector('[data-pj="P4"]')&&!b.querySelector('.pj-mt'); }),w+' : aucune étiquette de mission sur les projets sous leur groupe');
-  ok(await p.evaluate(()=>[...document.querySelectorAll('#pjBar .pj-mt')].every(x=>x.textContent==='Mission ?'&&x.closest('.pj-grp').querySelector('.pj-met.pj-miss'))),w+' : « Mission ? » seulement pour les projets sans mission');
+  ok(await p.evaluate(()=>!document.querySelector('#pjBar .pj-mt')&&!/Mission \?/.test(document.getElementById('pjBar').innerText)&&[...document.querySelectorAll('#pjBar [data-nomis]')].every(x=>x.closest('.pj-grp').querySelector('.pj-met.pj-miss'))),w+' : plus de « Mission ? » ni de pastille pointillée ; mention seulement pour les projets sans mission');
   /* persistance */
   await p.reload(); ok(await jusque(()=>p.evaluate(()=>!!document.querySelector('#pjBar .pj-cl')),25000),w+' : rechargé');
   await menu(); await att(500);
@@ -54,7 +55,7 @@ const T=()=>document.getElementById('pjBar').innerText;
  }
  /* missions déjà enregistrées dans le profil : rangées sous le bon client, Formation en dernier */
  { const base=S.creerBase(); base.projets=[{id:'P1',nom:'TEST',type:'bureau_etudes'},{id:'P4',nom:'BA',type:'bureau_etudes'}]; base.users.A.md={missions:{P4:['conception','suivi']},clients:{P4:'I2B'}};
-   const A=await S.ouvrirClient(b,base,url,'A'); const p=A.page;
+   const ctx2=await b.newContext({serviceWorkers:'block'}); await NORAPPEL(ctx2); const A=await S.ouvrirClient(b,base,url,'A',{ctx:ctx2}); const p=A.page;
    ok(await jusque(()=>p.evaluate(()=>!!document.querySelector('#pjBar .pj-cl')),25000),'profil enregistré : menu affiché');
    await p.click('#pjBar .pj-cl[data-clitg="I2B"]'); await att(300);
    const mm=await p.evaluate(()=>{ const b=document.querySelector('#pjBar .pj-cl[data-clitg="I2B"]').closest('.pj-clr').nextElementSibling; if(b.querySelector('.pj-mt')) return 'etiquette'; return [...b.querySelectorAll('.pj-met')].map(x=>x.textContent).join('|')+' / '+b.innerText.trim().split('\n').pop(); });
