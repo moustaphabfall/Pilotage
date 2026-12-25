@@ -70,7 +70,7 @@ const ouvre=async(p,id)=>jusque(async()=>(await sw(p)).includes(id),20000);
    ok(await jusque(()=>p.evaluate(()=>!!document.querySelector('#pgAuth input[name="societe"]')),25000),'profil incomplet : écran du profil'); await att(3000);
    ok(!await p.$('#pjPop'),'profil incomplet : pas de rappel de mission'); await C.ctx.close(); }
  /* création : choix de mission facultatif, jamais bloquant */
- { const ctx=await b.newContext({viewport:{width:390,height:844},serviceWorkers:'block'}); await SPY(ctx); await ctx.addInitScript(()=>{ try{ sessionStorage.setItem('pj_mis_rappel','{"P1":1}'); }catch(_){} }); const A=await S.ouvrirClient(b,base0(),url,'A',{ctx}); const p=A.page;
+ { const ctx=await b.newContext({viewport:{width:390,height:844},serviceWorkers:'block'}); await SPY(ctx); await ctx.addInitScript(()=>{ try{ if(!sessionStorage.getItem('pj_mis_rappel')) sessionStorage.setItem('pj_mis_rappel','{"P1":1}'); }catch(_){} }); const A=await S.ouvrirClient(b,base0(),url,'A',{ctx}); const p=A.page;
    ok(await jusque(()=>p.evaluate(()=>!!window.PILOTAGE_PROJET&&!!window.pgOpen&&!!window.PILOTAGE_USER),30000),'création : application prête');
    await att(5000); await p.evaluate(()=>{ { const o=window.PILOTAGE_ADM; window.PILOTAGE_ADM=async q=>q&&q.action==='p_projet_create'?{}:o(q); } window.PILOTAGE_SET_TYPE=async()=>{}; window.PILOTAGE_PROJET.global=true; window.pgOpen('settings'); }); await att(2000);
    ok(await jusque(()=>p.evaluate(()=>!!document.getElementById('pgNewP')),10000),'création : bouton « Nouveau workspace/mission »');
@@ -85,7 +85,7 @@ const ouvre=async(p,id)=>jusque(async()=>(await sw(p)).includes(id),20000);
    ok(!await p.evaluate(()=>/Choisissez au moins/.test(document.body.innerText)),'création sans mission autorisée (aucun blocage)');
    ok(await p.evaluate(()=>!document.querySelector('#pjPop[data-rappel]')&&/"NOUV1":1/.test(sessionStorage.getItem('pj_mis_rappel')||'')),'création sans mission : pas de rappel supplémentaire à l’ouverture');
    await A.ctx.close(); }
- { const ctx=await b.newContext({viewport:{width:390,height:844},serviceWorkers:'block'}); await SPY(ctx); await ctx.addInitScript(()=>{ try{ sessionStorage.setItem('pj_mis_rappel','{"P1":1}'); }catch(_){} }); const A=await S.ouvrirClient(b,base0(),url,'A',{ctx}); const p=A.page;
+ { const ctx=await b.newContext({viewport:{width:390,height:844},serviceWorkers:'block'}); await SPY(ctx); await ctx.addInitScript(()=>{ try{ if(!sessionStorage.getItem('pj_mis_rappel')) sessionStorage.setItem('pj_mis_rappel','{"P1":1}'); }catch(_){} }); const A=await S.ouvrirClient(b,base0(),url,'A',{ctx}); const p=A.page;
    await jusque(()=>p.evaluate(()=>!!window.PILOTAGE_PROJET&&!!window.pgOpen&&!!window.PILOTAGE_USER),30000);
    await att(5000); await p.evaluate(()=>{ { const o=window.PILOTAGE_ADM; window.PILOTAGE_ADM=async q=>q&&q.action==='p_projet_create'?{}:o(q); } window.PILOTAGE_SET_TYPE=async()=>{}; window.PILOTAGE_PROJET.global=true; window.pgOpen('settings'); }); await att(2000); await jusque(()=>p.evaluate(()=>!!document.getElementById('pgNewP')),10000);
    await p.click('#pgNewP'); await att(300); await p.selectOption('select[name=ty]','bureau_etudes'); await p.check('[data-pjmv="suivi"]');
