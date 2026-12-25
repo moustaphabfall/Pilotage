@@ -226,17 +226,20 @@
      Rangé dans les métadonnées du compte (aucune table à créer) ; le nom complet reste aussi dans « profiles » via pg_set_my_name. */
   function profilVals(u){
     const md = (u && u.user_metadata) || {}, base = String(me && me.nom && !/@/.test(me.nom) ? me.nom : (md.nom||'')).trim().split(/\s+/).filter(Boolean);
-    return {miss:(md.missions&&typeof md.missions==='object')?md.missions:{}, cli:(md.clients&&typeof md.clients==='object')?md.clients:{}, prenom:String(md.prenom||base[0]||'').trim(), nomF:String(md.nom_famille||base.slice(1).join(' ')||'').trim(), soc:String(md.societe||'').trim(), email:(u&&u.email)||'', acts:Array.isArray(md.activites)?md.activites.filter(a=>PF_ACT[a]):[], mets:Array.isArray(md.metiers)?md.metiers.map(String):[]};
+    return {miss:(md.missions&&typeof md.missions==='object')?md.missions:{}, cli:(md.clients&&typeof md.clients==='object')?md.clients:{}, prenom:String(md.prenom||base[0]||'').trim(), nomF:String(md.nom_famille||base.slice(1).join(' ')||'').trim(), soc:String(md.societe||'').trim(), email:(u&&u.email)||'', acts:Array.isArray(md.activites)?md.activites.filter(a=>PF_ACT[a]):[], mets:Array.isArray(md.metiers)?md.metiers.map(String):[], inv:(md.metiers_invites&&typeof md.metiers_invites==='object')?md.metiers_invites:{}};
   }
   /* v622 : activité et métier dans le profil (le menu Been11 en découle) */
   const PF_ACT = {ing:'Ingénierie', con:'Construction'};
-  const PF_MET = {ing:['Ingénieur bâtiment','Ingénieur structure','Ingénieur fluides','Ingénieur électricité','Ingénieur VRD','Ingénieur géotechnicien','Ingénieur ouvrages d’art','Économiste de la construction'],
+  /* libellé du métier « Ingénieur d’affaires » (FR / EN) : une seule constante, reprise par la liste des métiers ci-dessous ; l'arabe reste « Bientôt disponible » */
+  const MET_AFFAIRES = {fr:'Ingénieur d’affaires', en:'Business engineer'};
+  window.PILOTAGE_METIER_AFFAIRES = MET_AFFAIRES;
+  const PF_MET = {ing:['Ingénieur bâtiment','Ingénieur structure','Ingénieur fluides','Ingénieur électricité','Ingénieur VRD','Ingénieur géotechnicien','Ingénieur ouvrages d’art',MET_AFFAIRES.fr,'Économiste de la construction'],
                   con:['Directeur de travaux','Conducteur de travaux','Chef de chantier','Maître compagnon','Chef d’équipe','Compagnon']};
   window.PILOTAGE_METIERS_LISTE = PF_MET; window.PILOTAGE_ACTIVITES_LISTE = PF_ACT;
   function profilApply(v){
     me.prenom = v.prenom; me.nomFamille = v.nomF; me.societe = v.soc; me.email = v.email;
     if(v.prenom || v.nomF) me.nom = (v.prenom+' '+v.nomF).trim();
-    me.activites = v.acts||[]; me.metiers = v.mets||[];
+    me.activites = v.acts||[]; me.metiers = v.mets||[]; me.metiersInvites = v.inv||me.metiersInvites||{};
     me.missions = v.miss||me.missions||{}; me.clients = v.cli||me.clients||{};
     window.PILOTAGE_USER = Object.assign(window.PILOTAGE_USER||{}, {id:me.id, nom:me.nom, prenom:me.prenom, nomFamille:me.nomFamille, societe:me.societe, email:me.email, activites:me.activites, metiers:me.metiers, missions:me.missions||{}, clients:me.clients||{}});
   }
@@ -298,6 +301,42 @@
     if(ok){ try{ if(typeof userChipRender==='function') userChipRender(); }catch(e){} try{ window.pgSidebarRefresh && window.pgSidebarRefresh(); }catch(e){} }
     return ok;
   };
+  /* v633 : invitation à un espace → activité et métier ajoutés AUTOMATIQUEMENT au profil (menu Been11 = activités de ses espaces).
+     Pour chaque projet dont l'utilisateur est membre actif : activité déduite du type d'espace (Ingénierie : bureau d'études / architecte ; Construction : entreprise générale / corps d'état secondaire),
+     métier invité = colonne « fonction » du membre (= fonctions._role, déjà renvoyée par la lecture de projet_membres). Ajout sans doublon, sans rien écraser ; une seule écriture, via la même
+     sauvegarde du profil que le formulaire (auth.updateUser). Un métier déjà traité pour un projet (metiers_invites) n'est pas rajouté si la personne l'a retiré ensuite. */
+  const INV_ACT = {bureau_etudes:'ing', architecte:'ing', entreprise_generale:'con', ces:'con', gros_oeuvre:'con', second_oeuvre:'con'};
+  const INV_ALIAS = {ing:{'Chargé d’affaires':MET_AFFAIRES.fr}, con:{'Poseur':'Compagnon'}};
+  function invitationDeduire(projets, mem){
+    const acts = [], items = [];
+    (projets||[]).forEach(p=>{ const m = mem[p.id]; if(!m || !m.actif) return;
+      /* un administrateur du projet sans métier renseigné est le créateur de l'espace, pas une personne invitée : rien à ajouter à son profil (le créateur choisit lui-même son activité) */
+      if(m.role==='admin' && !String(m.fonction || (m.fonctions && m.fonctions._role) || '').trim()) return;
+      const t = p.type||'entreprise_generale', a = Object.prototype.hasOwnProperty.call(INV_ACT, t) ? INV_ACT[t] : (t==='nettoyage'||t==='logistique' ? '' : 'con');
+      if(!a) return; if(!acts.includes(a)) acts.push(a);
+      let f = String(m.fonction || (m.fonctions && m.fonctions._role) || '').trim(); f = (INV_ALIAS[a]||{})[f] || f;
+      items.push({pid:p.id, act:a, met:(f && PF_MET[a].includes(f)) ? f : ''}); });
+    return {acts, items};
+  }
+  async function invitationSync(projets, mem){
+    try{
+      if(!me || !me.id || me.role==='admin') return false;   /* administrateur général : voit tous les espaces, rien à déduire */
+      const d = invitationDeduire(projets, mem); if(!d.acts.length) return false;
+      const u0 = (me.activites||[]).slice(), m0 = (me.metiers||[]).slice();
+      const dejaVu = Object.assign({}, me.metiersInvites||{});
+      const acts = u0.slice(), mets = m0.slice(), vus = Object.assign({}, dejaVu);
+      d.acts.forEach(a=>{ if(!acts.includes(a)) acts.push(a); });
+      d.items.forEach(it=>{ if(it.met && vus[it.pid]!==it.met){ vus[it.pid] = it.met; if(!mets.includes(it.met)) mets.push(it.met); } });
+      const change = acts.length!==u0.length || mets.length!==m0.length || JSON.stringify(vus)!==JSON.stringify(dejaVu);
+      if(!change) return false;
+      me.activites = acts; me.metiers = mets; me.metiersInvites = vus;
+      window.PILOTAGE_USER = Object.assign(window.PILOTAGE_USER||{}, {activites:acts, metiers:mets});
+      if(window.PILOTAGE_OFFLINE || navigator.onLine===false) return true;   /* hors ligne : pris en compte ici, enregistré au prochain chargement en ligne */
+      await Promise.race([ sb.auth.updateUser({data:{activites:acts, metiers:mets, metiers_invites:vus}}), new Promise(r=>setTimeout(r, 6000)) ]);
+      return true;
+    }catch(e){ console.warn('profil : ajout automatique impossible', e); return false; }
+  }
+  window.PILOTAGE_INVITATION_SYNC = invitationSync;
   /* Projet : chaque utilisateur appartient à un ou plusieurs projets (rôle, fonctionnalités et validité propres à chacun). */
   async function chooseProjet(pre){
     const today = new Date().toISOString().slice(0,10), glob = me.role==='admin';
@@ -321,6 +360,7 @@
     }
     projets = projets.filter(p=>glob || (mem[p.id] && mem[p.id].actif));
     projets.forEach(p=>{ const mm=mem[p.id]||{}; p.mrole=glob?'admin':(mm.role||''); p.mfn=mm.fonction||''; p.mlots=mm.lots||null; });
+    try{ await invitationSync(projets, mem); }catch(e){}   /* v633 : activité + métier de l'espace où l'on a été invité → profil (menu) */
     /* première connexion : aucun projet -> la seule chose possible est de créer un projet (écran bloquant) */
     if(!projets.length && (glob || window.PILOTAGE_ESSAI)){
       const nomC = String(me.nom||'').split(/\s+/)[0], essai = !glob && window.PILOTAGE_ESSAI;

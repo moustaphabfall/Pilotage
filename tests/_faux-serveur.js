@@ -22,9 +22,9 @@ function creerBase(opt){
     const ok=(data)=>({data:data===undefined?null:data,error:null});
     if(q.rpc){ if(q.rpc==='pj_essai_statut') return ok({essai:false,expire:false}); return ok(null); }
     const eqs=q.eq||{}, T=q.table;
-    if(T==='profiles'){ const us=Object.values(B.users).find(x=>x.id===eqs.id); return ok(us?{nom:us.nom,role:'admin',approuve:true}:null); }
+    if(T==='profiles'){ const us=Object.values(B.users).find(x=>x.id===eqs.id); return ok(us?{nom:us.nom,role:us.role||'admin',approuve:true}:null); }
     if(T==='projets'){ const PL=B.projets||[{id:B.PID,nom:'BA test',type:'entreprise_generale'}]; if(q.op==='select') return ok(q.single?Object.assign({},PL.find(x=>x.id===(eqs.id||B.PID))||PL[0]):PL.map(x=>Object.assign({hebergement:null,types_autorises:null,archive:false},x))); return ok(null); }
-    if(T==='projet_membres'){ return ok(q.single?null:(B.projets||[{id:B.PID}]).map(x=>({projet_id:x.id,role:'admin',fonctions:{},valide_jusqu:null,actif:true,types_autorises:null,fonction:'',lots:null,user_id:u}))); }
+    if(T==='projet_membres'){ return ok(q.single?null:(B.projets||[{id:B.PID}]).filter(x=>eqs.projet_id===undefined||x.id===eqs.projet_id).map(x=>Object.assign({projet_id:x.id,role:'admin',fonctions:{},valide_jusqu:null,actif:true,types_autorises:null,fonction:'',lots:null,user_id:u},(B.membres||{})[x.id]||{}))); }   /* B.membres : réglages de membre par projet (rôle, fonction, actif…) pour simuler une invitation */
     if(T==='media'){ B.media=B.media||new Map(); if(q.op==='upsert'){ const row=q.payload; if(!B.media.has(row.id)) B.media.set(row.id,row.data); return ok(null); } if(q.op==='select'){ if(eqs.id!==undefined){ const d=B.media.get(eqs.id); return ok(d?{data:d}:null); } return ok([...(B.media||new Map()).keys()].map(id=>({id}))); } return ok(null); }
     if(T==='docs'){
       if(q.op==='select'){ const r=[]; B.docs.forEach((v,k)=>{ if(eqs.path!==undefined&&eqs.path!==k) return; r.push({projet_id:B.PID,path:k,data:v.data,updated_by:v.updated_by,updated_at:v.updated_at}); }); return ok(q.single?(r[0]||null):r); }
@@ -40,7 +40,7 @@ function creerBase(opt){
 /* script injecté dans la page : faux supabase-js */
 const FAUX_CLIENT=`
 window.supabase={createClient:function(){
- const U=window.__user; const md=U.profilVide?{}:Object.assign({prenom:String(U.nom||'').split(' ')[0],nom_famille:'Test',societe:'Société test',activites:['ing','con'],metiers:['Ingénieur structure','Conducteur de travaux']},U.md||{}); const sess={access_token:'jeton-'+U.id,user:{id:U.id,email:U.id+'@test.local',user_metadata:md}};
+ const U=window.__user; const md=U.profilVide?{}:Object.assign({prenom:String(U.nom||'').split(' ')[0],nom_famille:'Test',societe:'Société test',activites:['ing','con'],metiers:['Ingénieur structure','Conducteur de travaux']},U.md||{},U.persist?JSON.parse(localStorage.getItem('__md_'+U.id)||'{}'):{}); const sess={access_token:'jeton-'+U.id,user:{id:U.id,email:U.id+'@test.local',user_metadata:md}};
  function req(q){ return window.__srv(JSON.stringify(q)).then(r=>JSON.parse(r)); }
  function builder(table){ const q={table,op:'select',eq:{}}; const b={
   select(){ if(q.op==='upsert'||q.op==='insert'||q.op==='update'){ return b; } q.op='select'; return b; },
@@ -49,7 +49,7 @@ window.supabase={createClient:function(){
   upsert(p){ q.op='upsert'; q.payload=p; return b; }, insert(p){ q.op='insert'; q.payload=p; return b; }, update(p){ q.op='update'; q.payload=p; return b; }, delete(){ q.op='delete'; return b; },
   then(ok,ko){ return req(q).then(ok,ko); } }; return b; }
  return {
-  auth:{ getSession:async()=>({data:{session:sess}}), getUser:async()=>({data:{user:sess.user}}), updateUser:async o=>{ if(o&&o.data) Object.assign(sess.user.user_metadata,o.data); (window.__majProfil=window.__majProfil||[]).push(o); return {data:{user:sess.user},error:null}; }, refreshSession:async()=>({data:{session:sess}}), onAuthStateChange(){ return {data:{subscription:{unsubscribe(){}}}}; }, signOut:async()=>({}), signInWithPassword:async()=>({data:{session:sess}}) },
+  auth:{ getSession:async()=>({data:{session:sess}}), getUser:async()=>({data:{user:sess.user}}), updateUser:async o=>{ if(o&&o.data){ Object.assign(sess.user.user_metadata,o.data); if(U.persist) localStorage.setItem('__md_'+U.id,JSON.stringify(Object.assign(JSON.parse(localStorage.getItem('__md_'+U.id)||'{}'),o.data))); } (window.__majProfil=window.__majProfil||[]).push(o); return {data:{user:sess.user},error:null}; }, refreshSession:async()=>({data:{session:sess}}), onAuthStateChange(){ return {data:{subscription:{unsubscribe(){}}}}; }, signOut:async()=>({}), signInWithPassword:async()=>({data:{session:sess}}) },
   from:builder,
   rpc:(n,a)=>req({rpc:n,args:a}),
   channel(){ const ch={ on(t,f,cb){ (window.__rt=window.__rt||[]).push(()=>cb({})); return ch; }, subscribe(){ return ch; }, unsubscribe(){} }; return ch; },
