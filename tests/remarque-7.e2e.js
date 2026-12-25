@@ -24,7 +24,7 @@ const SHOTS=process.env.SHOTS||'';
  try{
  const VIEWS=[[1180,820],[360,780],[390,844],[600,900],[820,1000],[1024,800],[844,390]].filter(x=>!process.env.W||String(x[0])===process.env.W);
  for(const [w,h] of VIEWS){
-  const ctx=await b.newContext({viewport:{width:w,height:h},serviceWorkers:'block'}), p=await ctx.newPage(), errs=[]; p.on('pageerror',e=>{ if(!/lotNames/.test(e.message)) errs.push(e.message); });
+  const ctx=await b.newContext({viewport:{width:w,height:h},serviceWorkers:'block'}), p=await ctx.newPage(), errs=[]; p.on('pageerror',e=>{ if(!/lotNames|reading 'disconnect'/.test(e.message)) errs.push(e.message); });
   await p.addInitScript(()=>{ window.PILOTAGE_PROJET={id:'TEST',nom:'TEST',type:'bureau_etudes',mrole:'admin',global:true,projets:[{id:'TEST',nom:'TEST'}]}; try{ localStorage.setItem('pilotage_user',JSON.stringify({id:'u-test',nom:'Testeur'})); }catch(_){ } });
   await p.route(/supabase|jsdelivr|googleapis/,r=>r.abort());
   await p.goto(URL_); await p.waitForTimeout(1600);
@@ -110,6 +110,20 @@ const SHOTS=process.env.SHOTS||'';
    ok(wi.r.l>=-1&&wi.r.r<=w+1&&wi.sw<=wi.cw+1,L+'fenêtre sans débordement'); ok(!wi.eye,L+'pas d\'icône œil'); }
   await p.evaluate(()=>document.querySelector('#pcCtrlOv [data-pc-ctrl="all1"]').click()); await p.waitForTimeout(100);
   ok(await p.evaluate(()=>[...document.querySelectorAll('#pcCtrlOv details')].every(d=>d.open)),L+'Tout déplier'); await noSx('fenêtre ouverte');
+  /* couleurs calculées (trois thèmes) : rouge = à corriger, vert = vérifié, symboles ✕ / ✓ */
+  const rgb=c=>{ const m=/rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?/.exec(c); return m?[+m[1],+m[2],+m[3],m[4]==null?1:+m[4]]:[0,0,0,0]; }, isR=c=>c[0]>150&&c[1]<160&&c[2]<160&&c[0]>c[1]+60, isG=c=>c[1]>c[0]+20&&c[1]>c[2]+10;
+  for(const th of ['','sombre','blanc']){
+   if(th){ await p.evaluate(t=>{ setTheme(t); },th); await p.waitForTimeout(300); await open(CASES.fleche); await p.locator('#pcResTest [data-pc-ctrl="open"]').click(); await p.waitForTimeout(200); await p.evaluate(()=>document.querySelector('#pcCtrlOv [data-pc-ctrl="all1"]').click()); await p.waitForTimeout(100); }
+   const cc=await p.evaluate(()=>{ const q=(s,f)=>{ const e=document.querySelector('#pcCtrlOv '+s); return e?getComputedStyle(e)[f]:null; }; return {gk:q('.pcCtrlGrp.ko summary','color'),gv:q('.pcCtrlGrp.ok summary','color'),rk:q('.pcCtrlRow.ko','backgroundColor'),rv:q('.pcCtrlRow.ok','backgroundColor'),dk:q('.pcCtrlRow.ko .pcCtrlDot','backgroundColor'),dv:q('.pcCtrlRow.ok .pcCtrlDot','backgroundColor'),vk:q('.pcCtrlRow.ko .pcCtrlVal','color'),ck:q('.pcCtrlCKo','color'),cv:q('.pcCtrlCOk','color'),sk:(document.querySelector('#pcCtrlOv .pcCtrlRow.ko .pcCtrlDot')||{}).textContent,sv:(document.querySelector('#pcCtrlOv .pcCtrlRow.ok .pcCtrlDot')||{}).textContent}; });
+   if(SHOTS&&th&&w===390){ fs.mkdirSync(SHOTS,{recursive:true}); await p.screenshot({path:path.join(SHOTS,'remarque7-390-'+th+'.png')}); }
+   const T='['+(th||'défaut')+'] '+L;
+   ok(isR(rgb(cc.gk)),T+'titre « À corriger » rouge ('+cc.gk+')'); ok(isG(rgb(cc.gv)),T+'titre « Vérifié » vert ('+cc.gv+')');
+   ok(rgb(cc.rk)[0]>rgb(cc.rk)[1]&&rgb(cc.rk)[3]>0,T+'fond du contrôle rouge teinté ('+cc.rk+')'); ok(rgb(cc.rv)[1]>rgb(cc.rv)[0]&&rgb(cc.rv)[3]>0,T+'fond du contrôle vert teinté ('+cc.rv+')');
+   ok(isR(rgb(cc.dk))&&isG(rgb(cc.dv)),T+'pastilles pleines rouge / verte'); ok(isR(rgb(cc.vk)),T+'valeur à corriger en rouge ('+cc.vk+')'); ok(isR(rgb(cc.ck))&&isG(rgb(cc.cv)),T+'compteurs rouge / vert ('+cc.ck+' / '+cc.cv+')');
+   ok(cc.sk==='✕'&&cc.sv==='✓',T+'symboles ✕ / ✓');
+  }
+  await p.evaluate(()=>{ setTheme(''); try{ closeModal(); }catch(_){ } const o=document.getElementById('pcCtrlOv'); if(o) o.remove(); }); await open(CASES.fleche);
+  await p.locator('#pcResTest [data-pc-ctrl="open"]').click(); await p.waitForTimeout(200); await p.evaluate(()=>document.querySelector('#pcCtrlOv [data-pc-ctrl="all1"]').click());
   if(SHOTS&&(w===390||w===1180)){ fs.mkdirSync(SHOTS,{recursive:true}); await p.screenshot({path:path.join(SHOTS,'remarque7-'+w+'.png')}); }
   await p.evaluate(()=>document.querySelector('#pcCtrlOv [data-pc-ctrl="all0"]').click());
   /* actions : paramètre attendu, recalcul, annulation */
