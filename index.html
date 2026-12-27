@@ -7964,6 +7964,8 @@ async function sbPush(data){
   const str = lightJSON(data);
   let avantStr=''; try{ avantStr=P.parts.join(''); }catch(e){}   /* version en ligne lue avant cet envoi : base d'une éventuelle fusion */
   const forcer=!!window._sbForce;
+  /* copie de secours : l'état en ligne que cet envoi va remplacer est gardé sur l'appareil (IndexedDB) ; n'échoue jamais, n'attend pas plus de 2,5 s */
+  if(avantStr&&avantStr!==str){ try{ await Promise.race([secSauver(avantStr), new Promise(r=>setTimeout(r,2500))]); }catch(e){} }
   const meta = await sbExclusif('sync', ()=>P.push(str, {cnt: window.protEng.compter(data), force: forcer}));
   window._sbForce = false; _sbLast = P.parts.slice(); protBaseSet(meta.ts);
   /* Écritures vraiment simultanées de deux appareils : le serveur n'a pas de verrou, la dernière écriture l'emporte en silence. On relit juste après : si la version en ligne n'est plus la nôtre, on le traite comme un conflit (fusion), sans rien perdre. */
@@ -7973,6 +7975,7 @@ async function sbPush(data){
     if(m2&&m2.ts&&m2.ts!==meta.ts){ const er=new Error('protection:conflit'); er.code='conflit'; er.prot=true; er.base=avantStr; er.verif=true; throw er; }
   }catch(e){ if(e&&e.code==='conflit') throw e; } }
   try{ localStorage.setItem('pilotage_known_'+protPid(),'1'); }catch(e){}
+  try{ relAnnoncer(); }catch(e){}
   try{ if(typeof window.chResumeEcrire==='function') await window.chResumeEcrire(db); }catch(e){ /* le résumé est un plus : il ne bloque jamais la sauvegarde */ }
 }
 /* Copie locale de l'état : elle porte le projet (workspace) auquel elle appartient. Un seul emplacement sur l'appareil pour tous les workspaces :
@@ -7994,7 +7997,7 @@ function undoReset(){ try{ _undoStack.length=0; _redoStack.length=0; _undoLast=l
 var _sbTabId=Math.random().toString(36).slice(2,9), _sbDirtyMem=false;
 function sbDirty(v){
   if(v===undefined){ if(_sbDirtyMem) return true; try{ return sessionStorage.getItem('pilotage_dirty')==='1'; }catch(e){ return false; } }
-  _sbDirtyMem=!!v;
+  _sbDirtyMem=!!v; try{ window._sbAttenteMaj&&window._sbAttenteMaj(!!v); }catch(e){}
   try{ if(v) sessionStorage.setItem('pilotage_dirty','1'); else sessionStorage.removeItem('pilotage_dirty'); }catch(e){}
   try{ if(v) localStorage.setItem('pilotage_dirty',_sbTabId); else if(localStorage.getItem('pilotage_dirty')===_sbTabId) localStorage.removeItem('pilotage_dirty'); }catch(e){}
 }
@@ -8002,14 +8005,19 @@ function sbDirtyReprise(){ try{ if(!sbDirty()&&localStorage.getItem('pilotage_di
 window.sbDirty=sbDirty;
 
 /* v623 : l'étiquette du métier est à côté du bouton du profil ; l'indicateur « Synchronisé » se place juste après */
-window.pgPlaceSync=function(){ try{ const s=document.getElementById('syncStatus'), m=document.getElementById('pgFabMet'); if(!s) return; if(!m){ s.style.removeProperty('left'); return; } const r=m.getBoundingClientRect(); if(r.width) s.style.setProperty('left',Math.round(r.right+8)+'px','important'); }catch(_){} };
+window.pgPlaceSync=function(){ try{ const s=document.getElementById('syncStatus'), m=document.getElementById('pgFabMet'); if(!s) return; if(!m||innerWidth<=640){ s.style.removeProperty('left'); return; } const r=m.getBoundingClientRect(); if(r.width) s.style.setProperty('left',Math.round(r.right+8)+'px','important'); }catch(_){} };
 ['resize','click','transitionend'].forEach(ev=>window.addEventListener(ev,()=>setTimeout(()=>window.pgPlaceSync(),ev==='click'?350:0),{passive:true}));
 function setSyncStatus(kind, text){
   const el = document.getElementById('syncStatus'); if(!el) return;
   const colors = {ok:'var(--moss)', ko:'var(--rust)', pending:'var(--amber)', off:'var(--grey)'};
   const dot = kind==='pending' ? '◐' : '●';
-  el.textContent = dot+' '+text;
-  el.style.color = colors[kind] || 'var(--grey)'; el.dataset.kind = kind;
+  /* voyant : trois états simples (Synchronisé / En attente / Hors ligne) ; le détail reste dans l'infobulle ; les autres messages (initialisation, pause, erreur) gardent leur texte */
+  let ev={etat:'',label:null}; try{ ev=syncEtatDe(kind,text); }catch(e){}
+  const shown = ev.label || text;
+  el.textContent = dot+' '+shown;
+  if(shown!==text) el.title=text; else el.removeAttribute('title');
+  el.style.color = colors[kind] || 'var(--grey)'; el.dataset.kind = kind; el.dataset.etat = ev.etat;
+  try{ if(!el.getAttribute('role')){ el.setAttribute('role','button'); el.tabIndex=0; el.setAttribute('aria-label',syncT('pastilleAide')); syncCss(); } }catch(e){}
   try{ const pv=document.getElementById('pvSync'); if(pv) pv.textContent=el.textContent.replace(/^[●◐○]\s*/,''); }catch(e){}
 }
 
@@ -8063,6 +8071,7 @@ function _persistNow(){
     if(_bPending.size){ const _j=_js; blobFlush().then(ok=>{ try{ lsEtatSet(ok?_j:JSON.stringify(state)); }catch(e){ setSyncStatus('ko','Stockage local plein'); } }); }
     else lsEtatSet(_js); }
   catch(e){ console.error('Stockage local plein', e); setSyncStatus('ko','Stockage local plein (photos trop lourdes ?)'); }
+  try{ window._relValidation&&window._relValidation(_js); }catch(e){}
   scheduleSupabaseSync();
 }
 function undoRefresh(){ document.querySelectorAll('[data-undo]').forEach(b=>{ b.disabled=false; b.classList.toggle('undo-empty',!_undoStack.length); b.title=_undoStack.length?'Annuler la dernière action ('+_undoStack.length+' possible'+(_undoStack.length>1?'s':'')+') — Ctrl+Z':'Rien à annuler'; });
@@ -8122,7 +8131,7 @@ async function pushToSupabase(){
   try{
     persistFlush();
     try{ await blobUpload(); }catch(e){ console.error('Envoi des images',e); }
-    await sbPush(state);
+    await sbPush(state); try{ syncLog('envoi',syncNb(state)); }catch(e){}
     if(ver === sbVer){
       sbDirty(false); try{ localStorage.setItem('pilotage_synced','1'); }catch(e){}
       setSyncStatus('ok','Synchronisé');
@@ -8133,12 +8142,12 @@ async function pushToSupabase(){
     }
   } catch(e){
     if(e && e.prot){ sbDirty(true); window._sbForce=false; protGerer(e); return; }
-    console.error('Supabase sync erreur', e);
+    console.error('Supabase sync erreur', e); try{ syncLog('envoi-echec',0); }catch(_){}
     sbDirty(true);
     if(navigator.onLine===false) setSyncStatus('ko','📴 Hors connexion : modifications en attente, envoi au retour du réseau');
     else setSyncStatus('ko','Hors connexion : modifications en attente ('+String((e&&(e.code||e.message))||e).slice(0,60)+') · nouvel essai automatique');
     sbRetryLater();
-  } finally { sbBusy = false; window._sbFinEnvoi = Date.now(); }
+  } finally { sbBusy = false; window._sbFinEnvoi = Date.now(); try{ if(_rel.pending) relPlanifier(500); }catch(e){} }
 }
 /* Hors connexion : seules les modifications NON confirmées en ligne restent en attente sur l'appareil (file d'envoi, pas une source concurrente) ; dès que le réseau revient, les saisies en attente partent en ligne */
 let _sbRetryT=null, _sbRetryN=0;
@@ -8189,6 +8198,7 @@ async function initSupabaseSyncImpl(opt){
   try{
     const remote = await sbPull();
     lectSet(null); clearTimeout(_initT); clearInterval(_initCpt); protFermerFenetre();
+    try{ syncLog('lecture-ouverture',syncNb(remote&&remote.data)); }catch(e){}   /* la lecture d'ouverture est celle-ci (aucune autre ensuite) */
     /* Les données locales appartiennent-elles à un autre projet ? (changement de projet sur cet appareil) */
     const pidNow = (window.PILOTAGE_PROJET&&window.PILOTAGE_PROJET.id)||''; let pidOld=''; try{ pidOld=localStorage.getItem('pilotage_pid')||''; }catch(e){}
     let lsOwner='', lsKo=''; try{ lsOwner=localStorage.getItem('pilotage_state_pid')||''; lsKo=localStorage.getItem('pilotage_state_ko')||''; }catch(e){}
@@ -8316,13 +8326,150 @@ function sbSyncPause(){
   try{ setSyncStatus('ko','Synchronisation en pause : recharger la page'); }catch(e){}
 }
 window.sbSyncEtat=function(){ return {pause:_sd.pause,rafales:_sd.t.length}; };
+/* ===== Étape 1a : relectures DÉCLENCHÉES (plus de relecture périodique) · Étape 2 : voyant d'état et journal · Étape 3 : copies de secours =====
+   Une relecture n'a lieu que si quelque chose a bougé : ouverture, retour du réseau, retour de l'onglet, changement du stockage local (autre onglet),
+   et plus tard changement en ligne (étape 1b : appeler declencherRelecture('en-ligne')). Une seule à la fois, jamais pendant une saisie ; le contrôle de somme et les garde-fous restent ceux de pilotageDistant. */
+var SYNC_LIB={
+ fr:{etatSync:'Synchronisé',etatAttente:'En attente',etatHors:'Hors ligne',fermer:'Fermer',annuler:'Annuler',
+  bandeau:'En attente depuis plus d’une minute',pastilleAide:'État de la synchronisation : ouvrir le journal',
+  journalTitre:'Journal de synchronisation',journalAide:'Les 50 derniers événements, sur cet appareil. Aucune donnée personnelle.',journalVide:'Aucun événement pour l’instant.',journalNb:'élément(s)',
+  secoursBtn:'Restaurer une copie de secours',secoursSous:'Copies de l’état en ligne gardées avant chaque envoi',secoursTitre:'Copies de secours',
+  secoursAide:'Avant chaque envoi qui remplace la version en ligne, l’état précédent est gardé sur cet appareil (les 5 dernières copies).',
+  secoursVide:'Aucune copie de secours pour l’instant.',secoursIndispo:'Les copies de secours ne sont pas disponibles sur cet appareil.',secoursRest:'Restaurer',
+  secoursConf:'Restaurer la copie du {d} ? L’état affiché sera remplacé, puis renvoyé en ligne.',secoursOk:'Copie restaurée. Elle est renvoyée en ligne.',secoursKo:'Restauration impossible.',
+  nat:{'lecture-ouverture':'Lecture à l’ouverture','lecture-reseau':'Lecture au retour du réseau','lecture-onglet':'Lecture au retour de l’onglet','lecture-validation':'Lecture après une modification validée','lecture-stockage':'Lecture après un changement local','lecture-en-ligne':'Lecture après un changement en ligne','lecture-autre':'Lecture','lecture-rien':'Contrôle : rien de nouveau en ligne','lecture-echec':'Lecture impossible','envoi':'Envoi en ligne','envoi-echec':'Envoi impossible','hors-ligne':'Passage hors ligne','retour-reseau':'Retour du réseau','attente-longue':'En attente depuis plus d’une minute','copie-secours':'Copie de secours créée','copie-secours-indispo':'Copie de secours indisponible','restauration':'Copie de secours restaurée'}},
+ en:{etatSync:'Synced',etatAttente:'Pending',etatHors:'Offline',fermer:'Close',annuler:'Cancel',
+  bandeau:'Pending for more than a minute',pastilleAide:'Sync status: open the log',
+  journalTitre:'Sync log',journalAide:'The last 50 events, on this device. No personal data.',journalVide:'No event yet.',journalNb:'item(s)',
+  secoursBtn:'Restore a backup copy',secoursSous:'Copies of the online state kept before each upload',secoursTitre:'Backup copies',
+  secoursAide:'Before each upload that replaces the online version, the previous state is kept on this device (the last 5 copies).',
+  secoursVide:'No backup copy yet.',secoursIndispo:'Backup copies are not available on this device.',secoursRest:'Restore',
+  secoursConf:'Restore the copy of {d}? The displayed state will be replaced, then sent online again.',secoursOk:'Copy restored. It is being sent online again.',secoursKo:'Restore failed.',
+  nat:{'lecture-ouverture':'Read at opening','lecture-reseau':'Read when the network came back','lecture-onglet':'Read when the tab came back','lecture-validation':'Read after a validated edit','lecture-stockage':'Read after a local change','lecture-en-ligne':'Read after an online change','lecture-autre':'Read','lecture-rien':'Check: nothing new online','lecture-echec':'Read failed','envoi':'Upload','envoi-echec':'Upload failed','hors-ligne':'Went offline','retour-reseau':'Network back','attente-longue':'Pending for more than a minute','copie-secours':'Backup copy created','copie-secours-indispo':'Backup copy unavailable','restauration':'Backup copy restored'}},
+ ar:{bientot:'Bientôt disponible'}
+};
+function syncLang(){ try{ return (window.dimLang&&window.dimLang())||'fr'; }catch(e){ return 'fr'; } }
+function syncT(k){ const l=syncLang(), D=(l==='en'?SYNC_LIB.en:SYNC_LIB.fr); return D[k]!=null?D[k]:SYNC_LIB.fr[k]; }
+function syncNat(k){ const D=(syncLang()==='en'?SYNC_LIB.en:SYNC_LIB.fr).nat; return D[k]||SYNC_LIB.fr.nat[k]||k; }
+function syncNb(st){ try{ const c=window.protEng.compter(st||{}); return (c.taches|0)+(c.missions|0)+(c.documents|0)+(c.plans|0); }catch(e){ return 0; } }
+/* Journal local : 50 derniers événements. Seulement la nature, l'heure et un nombre d'éléments : aucune donnée personnelle. */
+var SYNC_JOURNAL_KEY='pilotage_sync_journal', SYNC_JOURNAL_MAX=50;
+function syncLog(k,n){ try{ let L=[]; try{ L=JSON.parse(localStorage.getItem(SYNC_JOURNAL_KEY)||'[]'); if(!Array.isArray(L)) L=[]; }catch(e){ L=[]; } L.push({t:Date.now(),k:String(k),n:n|0}); if(L.length>SYNC_JOURNAL_MAX) L=L.slice(-SYNC_JOURNAL_MAX); localStorage.setItem(SYNC_JOURNAL_KEY,JSON.stringify(L)); }catch(e){} }
+window.syncLog=syncLog;
+function syncCss(){ if(document.getElementById('syncEtatCss')) return; const s=document.createElement('style'); s.id='syncEtatCss';
+ s.textContent='html #syncStatus{cursor:pointer;border:12px solid transparent!important;background-clip:padding-box!important;transform:translate(-12px,12px)}@media (max-width:640px){html #syncStatus{left:12px!important;bottom:calc(74px + env(safe-area-inset-bottom,0px))!important;z-index:972}}#syncStatus[data-kind][data-etat=hors]{display:block!important}'
+ +'#syncAttBar{position:fixed;left:50%;width:max-content;transform:translateX(-50%);bottom:calc(124px + env(safe-area-inset-bottom,0px));z-index:2147482000;max-width:92vw;background:#222a30;color:#fff;border:1.5px solid #F5B000;border-radius:14px;padding:4px 6px 4px 14px;font:14px/1.3 system-ui,sans-serif;display:flex;gap:8px;align-items:center}'
+ +'#syncAttBar button{min-height:44px;min-width:44px;padding:0 12px;border-radius:12px;border:1.5px solid #F5B000;background:transparent;color:#F5B000;font:inherit;font-weight:700}'
+ +'.sj-l{list-style:none;margin:8px 0;padding:0;max-height:55vh;overflow:auto}.sj-l li{display:flex;gap:10px;align-items:center;justify-content:space-between;min-height:44px;padding:6px 0;border-bottom:1px solid rgba(128,128,128,.25);font-size:14px}.sj-l time{opacity:.7;font-size:12.5px;white-space:nowrap}'
+ +'.sj-b,.modal-actions .sj-b{min-height:44px!important;min-width:44px;padding:8px 14px}.sj-sub{font-weight:400;font-size:12.5px;opacity:.85}';
+ document.head.appendChild(s); }
+/* ----- voyant d'état ----- */
+function syncEtatDe(kind,text){
+ if(kind==='ok') return {etat:'synchro',label:syncT('etatSync')};
+ if(kind==='pending') return {etat:'attente',label:/^(Enregistrement|🔄)/.test(text||'')?syncT('etatAttente'):null};
+ if(kind==='ko') return (navigator.onLine===false||/Hors connexion|Hors ligne/i.test(text||''))?{etat:'hors',label:syncT('etatHors')}:{etat:'erreur',label:null};
+ return {etat:'',label:null};
+}
+function syncPastilleOuvrir(){ if(syncLang()==='ar'){ syncModal(syncT2('journalTitre'),'<p>'+SYNC_LIB.ar.bientot+'</p>'); return; } syncJournalOuvrir(); }
+function syncT2(k){ return SYNC_LIB.fr[k]; }
+function syncModal(titre,corps){ syncCss(); const f=syncT('fermer'); openModal('<button class="close-x" onclick="closeModal()" aria-label="'+f+'" title="'+f+'">×</button><h3>'+titre+'</h3>'+corps+'<div class="modal-actions"><button type="button" class="ghost sj-b" onclick="closeModal()">'+f+'</button></div>'); }
+function syncHeure(t){ try{ const d=new Date(t); return d.toLocaleDateString(syncLang()==='en'?'en-GB':'fr-FR')+' '+d.toLocaleTimeString(syncLang()==='en'?'en-GB':'fr-FR'); }catch(e){ return ''; } }
+window.syncJournalOuvrir=function(){
+ if(syncLang()==='ar'){ syncModal(SYNC_LIB.fr.journalTitre,'<p>'+SYNC_LIB.ar.bientot+'</p>'); return; }
+ let L=[]; try{ L=JSON.parse(localStorage.getItem(SYNC_JOURNAL_KEY)||'[]'); }catch(e){}
+ const li=(Array.isArray(L)?L:[]).slice().reverse().map(e=>'<li data-k="'+esc(e.k)+'"><span>'+esc(syncNat(e.k))+(e.n?' · '+(e.n|0)+' '+syncT('journalNb'):'')+'</span><time>'+esc(syncHeure(e.t))+'</time></li>').join('');
+ syncModal(syncT('journalTitre'),'<p style="font-size:13.5px;opacity:.85">'+syncT('journalAide')+'</p>'+(li?'<ul class="sj-l" id="sjList">'+li+'</ul>':'<p id="sjList">'+syncT('journalVide')+'</p>'));
+};
+document.addEventListener('click',ev=>{ const s=ev.target.closest&&ev.target.closest('#syncStatus'); if(s) syncPastilleOuvrir(); });
+document.addEventListener('keydown',ev=>{ if((ev.key==='Enter'||ev.key===' ')&&ev.target&&ev.target.id==='syncStatus'){ ev.preventDefault(); syncPastilleOuvrir(); } });
+/* ----- bandeau « en attente depuis plus d'une minute » (compté depuis la première saisie non envoyée) ----- */
+var _att={t:null,shown:false};
+window._sbAttenteMaj=function(sale){
+ if(sale){ if(!_att.t&&!_att.shown) _att.t=setTimeout(()=>{ _att.t=null; if(!sbDirty()) return; _att.shown=true; syncLog('attente-longue',0); syncCss(); if(document.getElementById('syncAttBar')) return;
+   const d=document.createElement('div'); d.id='syncAttBar'; d.setAttribute('role','status'); d.innerHTML='<span>'+syncT('bandeau')+'</span><button type="button">'+syncT('fermer')+'</button>';
+   d.querySelector('button').onclick=()=>{ d.remove(); }; document.body.appendChild(d); },60000); }
+ else { clearTimeout(_att.t); _att.t=null; _att.shown=false; const b=document.getElementById('syncAttBar'); if(b) b.remove(); }
+};
+/* ----- relectures déclenchées ----- */
+var _rel={on:false,pending:null,t:null,act:0,vis:0,sto:null,val:null,js:null};
+/* Déclencheur « modification validée à l'écran » : branché sur le point où l'application enregistre une modification validée (_persistNow, appelé par persist() / persistFlush() des boutons Valider/OK/Enregistrer, de la perte de focus et d'Entrée existants). Une seule relecture, 2 s après la dernière validation, et seulement quand la saisie est finie (relAttente). La première passe ne fait que noter l'état de départ. */
+window._relValidation=function(js){ if(js==null) return; if(_rel.js===null){ _rel.js=js; return; } if(js===_rel.js) return; _rel.js=js; clearTimeout(_rel.val); _rel.val=setTimeout(()=>window.declencherRelecture('validation'),2000); };
+['input','keydown','pointerdown','touchstart','wheel'].forEach(ev=>document.addEventListener(ev,()=>{ _rel.act=Date.now(); },{capture:true,passive:true}));
+function relPlanifier(ms){ clearTimeout(_rel.t); _rel.t=setTimeout(relEssayer,ms); }
+/* >0 : attendre ce nombre de ms ; -1 : attendre un événement (retour d'onglet / réseau) ; 0 : on peut lire ; -2 : à l'arrêt */
+function relAttente(){
+ if(!SB_ENABLED||_sd.pause) return -2;
+ if(document.visibilityState==='hidden'||navigator.onLine===false) return -1;
+ if(_rel.on||_sd.busy||sbBusy||sbHold||sbDirty()) return 2000;      /* une seule lecture à la fois ; les saisies locales partent d'abord */
+ const q=2000-(Date.now()-_rel.act); if(q>0) return q+50;           /* jamais pendant une saisie : on attend 2 s de calme */
+ if(sbEditionEnCours()) return 2000;
+ return 0;
+}
+async function relEssayer(){
+ _rel.t=null; if(!_rel.pending) return;
+ const w=relAttente(); if(w===-2){ _rel.pending=null; return; } if(w===-1) return; if(w>0){ relPlanifier(w); return; }
+ const raison=_rel.pending; _rel.pending=null; _rel.on=true;
+ try{
+  const db=await sbDb(), d=await db.doc('pilotage/meta').get(), m=d&&d.exists?d.data():null, ts=m&&m.ts;
+  const connue=(window._protInst&&window._protInst.meta&&window._protInst.meta.ts)||'';
+  if(!ts||ts===connue){ syncLog('lecture-rien',0); }
+  else { await window.pilotageDistant(ts); syncLog(/^(ouverture|reseau|onglet|stockage|en-ligne|validation)$/.test(raison)?'lecture-'+raison:'lecture-autre',syncNb(state)); }
+ }catch(e){ syncLog('lecture-echec',0); }
+ finally{ _rel.on=false; if(_rel.pending) relPlanifier(300); }
+}
+/* Point d'accroche : l'étape 1b (déclencheur en ligne, type Realtime) appellera declencherRelecture('en-ligne'). */
+window.declencherRelecture=function(raison){ try{ if(!SB_ENABLED) return false; _rel.pending=_rel.pending||String(raison||'autre'); relPlanifier(0); return true; }catch(e){ return false; } };
+window.addEventListener('online',()=>{ syncLog('retour-reseau',0); window.declencherRelecture('reseau'); });
+window.addEventListener('offline',()=>{ syncLog('hors-ligne',0); });
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'&&Date.now()-_rel.vis>3000){ _rel.vis=Date.now(); window.declencherRelecture('onglet'); } });
+/* un autre onglet du même navigateur a changé l'état local, ou annonce un envoi réussi */
+window.addEventListener('storage',ev=>{ if(ev.key!=='pilotage_state') return; clearTimeout(_rel.sto); _rel.sto=setTimeout(()=>window.declencherRelecture('stockage'),4000); });
+var _relBc=null; try{ if(window.BroadcastChannel){ _relBc=new BroadcastChannel('bina-sync'); _relBc.onmessage=ev=>{ try{ if(ev.data&&ev.data.pid===protPid()) window.declencherRelecture('stockage'); }catch(e){} }; } }catch(e){ _relBc=null; }
+function relAnnoncer(){ try{ if(_relBc) _relBc.postMessage({pid:protPid()}); }catch(e){} }
+/* ----- copies de secours (IndexedDB, 5 dernières, par projet) ----- */
+var SEC_MAX=5;
+function secDb(){ return new Promise((res,rej)=>{ try{ if(!window.indexedDB) return rej(new Error('idb')); const r=indexedDB.open('bina-secours-'+protPid(),1); r.onupgradeneeded=()=>{ try{ r.result.createObjectStore('copies',{keyPath:'id',autoIncrement:true}); }catch(e){} }; r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error||new Error('idb')); r.onblocked=()=>rej(new Error('idb')); }catch(e){ rej(e); } }); }
+function secReq(r){ return new Promise((res,rej)=>{ r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error||new Error('idb')); }); }
+function secFin(tx){ return new Promise((res,rej)=>{ tx.oncomplete=()=>res(); tx.onerror=tx.onabort=()=>rej(tx.error||new Error('idb')); }); }
+async function secLister(){ const db=await secDb(); try{ const a=await secReq(db.transaction('copies','readonly').objectStore('copies').getAll()); return (a||[]).sort((x,y)=>x.id-y.id); } finally{ try{ db.close(); }catch(e){} } }
+async function secSauver(str){
+ try{
+  if(!str) return false; const db=await secDb();
+  try{
+   const all=await secReq(db.transaction('copies','readonly').objectStore('copies').getAll()); all.sort((x,y)=>x.id-y.id);
+   if(all.length&&all[all.length-1].str===str) return true;
+   let n=0; try{ n=syncNb(JSON.parse(str)); }catch(e){}
+   const tx=db.transaction('copies','readwrite'), st=tx.objectStore('copies'); st.add({ts:Date.now(),n:n,str:str});
+   all.slice(0,Math.max(0,all.length+1-SEC_MAX)).forEach(x=>st.delete(x.id));
+   await secFin(tx); syncLog('copie-secours',n); return true;
+  } finally{ try{ db.close(); }catch(e){} }
+ }catch(e){ syncLog('copie-secours-indispo',0); return false; }
+}
+window.secoursOuvrir=async function(){
+ if(syncLang()==='ar'){ syncModal(SYNC_LIB.fr.secoursTitre,'<p>'+SYNC_LIB.ar.bientot+'</p>'); return; }
+ let L=null; try{ L=await secLister(); }catch(e){ L=null; }
+ if(L===null){ syncModal(syncT('secoursTitre'),'<p id="secMsg">'+syncT('secoursIndispo')+'</p>'); return; }
+ const li=L.slice().reverse().map(c=>'<li data-id="'+(c.id|0)+'"><span>'+esc(syncHeure(c.ts))+(c.n?' · '+(c.n|0)+' '+syncT('journalNb'):'')+'</span><button type="button" class="primary sj-b" data-sec="'+(c.id|0)+'" onclick="secoursRestaurer('+(c.id|0)+')">'+syncT('secoursRest')+'</button></li>').join('');
+ syncModal(syncT('secoursTitre'),'<p style="font-size:13.5px;opacity:.85">'+syncT('secoursAide')+'</p>'+(li?'<ul class="sj-l" id="secList">'+li+'</ul>':'<p id="secMsg">'+syncT('secoursVide')+'</p>'));
+};
+window.secoursRestaurer=async function(id){
+ let rec=null; try{ rec=(await secLister()).find(c=>c.id===id); }catch(e){}
+ if(!rec){ miniAlert(syncT('secoursKo')); return; }
+ miniConfirm(syncT('secoursConf').replace('{d}',syncHeure(rec.ts)),()=>{
+  try{
+   const st=mergeState(heavyParse(rec.str)); state=st; try{ userRebase(); }catch(e){} undoReset();
+   lsEtatSet(lightJSON(state)); closeModal(); renderAll(); try{ renderTravaux(); }catch(e){}
+   syncLog('restauration',rec.n|0); sbDirty(true); scheduleSupabaseSync(); miniAlert(syncT('secoursOk'));
+  }catch(e){ console.error(e); miniAlert(syncT('secoursKo')); }
+ },syncT('secoursRest'),syncT('annuler'));
+};
 window.pilotageDistant=async function(ts){
   if(!SB_ENABLED||_sd.pause) return false;
   if(_sd.busy) return false;
   /* écho de NOTRE propre enregistrement : on compare à la version propre à cet onglet (jamais à celle d'un autre onglet du même navigateur, qui n'a pas mis notre écran à jour) */
   const connue=(window._protInst&&window._protInst.meta&&window._protInst.meta.ts)||'';
   if(ts&&connue&&ts===connue) return true;
-  const _re=()=>{ if(!_sd.retry) _sd.retry=setTimeout(()=>{ _sd.retry=null; window.pilotageDistant(ts); },5000); return false; };   /* on réessaie dans 5 s (une seule attente à la fois) */
+  const _re=()=>{ window.declencherRelecture('en-ligne'); return false; };   /* plus de minuteur de relance : la lecture est remise en attente (une seule à la fois) et reprend quand les saisies sont parties et la saisie finie */
   if(sbDirty()||sbBusy||sbHold) return _re();                           /* des saisies locales partent d'abord */
   if(sbEditionEnCours()) return _re();
   _sd.busy=true; let rep=false;
@@ -11433,7 +11580,8 @@ function matLabel(t){ return t.matDispo==='oui'?'Disponible':(t.matDispo==='date
 /* ===== Bouton 📤 du haut : deux options ===== */
 window.exportChoose=()=>{ openModal(`<button class="close-x" onclick="closeModal()" aria-label="Fermer" title="Fermer">×</button><h3>📤 Exporter</h3>
   <div class="tf-a" style="flex-direction:column"><button type="button" class="primary" onclick="closeModal(); exportData()">💾 Exporter toutes les données<br><small style="font-weight:400">Sauvegarde complète (fichier à réimporter)</small></button>
-  <button type="button" class="primary" onclick="exportReporting()">📑 Faire un reporting<br><small style="font-weight:400">Base des ouvrages, prestations et ouvrages, avec filtres</small></button></div>
+  <button type="button" class="primary" onclick="exportReporting()">📑 Faire un reporting<br><small style="font-weight:400">Base des ouvrages, prestations et ouvrages, avec filtres</small></button>
+  <button type="button" class="primary" id="secBtn" onclick="secoursOuvrir()">🛟 ${syncT('secoursBtn')}<br><small style="font-weight:400">${syncT('secoursSous')}</small></button></div>
   <div class="modal-actions"><button class="ghost" onclick="closeModal()">Annuler</button></div>`); };
 window.rpType=t=>t.prestation?'prestation':((t.zoneFamilleId||t.pos)?'ouvrage':'tache');
 window.exportReporting=()=>{ closeModal(); const old=document.getElementById('rpOv'); if(old) old.remove();

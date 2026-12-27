@@ -596,7 +596,8 @@
         if(ts && ts!==lastTs){ if(await appliquerDistant(ts)) lastTs = ts; }
       }catch(e){} finally { enCours = false; }
     };
-    check(); setInterval(check, 30000); document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible') setTimeout(check, 1500); });
+    /* plus de lecture périodique (étape 1a) : une seule vérification de départ ; ensuite les relectures sont déclenchées par l'application (declencherRelecture : réseau, onglet, stockage) et, ici, par le changement en ligne signalé par le canal ci-dessous */
+    check();
     if(!store) sb.channel('pg-meta').on('postgres_changes', {event:'*', schema:'public', table:'docs', filter:'path=eq.pilotage/meta'}, check).subscribe();
   }
 
