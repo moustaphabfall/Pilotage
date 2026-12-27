@@ -1930,6 +1930,312 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
   </div>
 </div>
 
+<script id="verifJs">
+/* ===== MOTEUR DE VÉRIFICATION (noyau sans interface, testable) : écran ↔ navigateur ↔ serveur =====
+   Spécification : doc « Architecture des données · proposition », sections 1 bis, 1 ter, 1 quater, 4 bis, 4 quinquies.
+   NON BRANCHÉ : ce bloc n'est appelé par aucun code existant. Il expose seulement window.PilotageVerif.
+   Il ne parle jamais à Supabase : il reçoit un CONNECTEUR serveur et un STOCKAGE local (doubles en mémoire pour les tests).
+   Marqueur par ligne (proposition 1 ter) : id, champs, etat (nouvelle|modifiee|supprimee, sans effacement), version (numéro par ligne,
+   une nouvelle ligne commence à 1 côté serveur ; 0 = jamais envoyée), seq (ordre global des changements du serveur : sert de « point de
+   départ de synchronisation » par appareil), modifieLe, auteur, createur. Côté navigateur s'ajoutent : statut (synchro|attente|conflit),
+   base (champs à la dernière version commune avec le serveur). */
+(function(G){
+ 'use strict';
+ /* ---------- décisions encore OUVERTES (section 6) : paramétrables, défaut prudent, jamais tranchées ici ---------- */
+ var DEFAUTS={
+  ecranPendantVerification:'ecran-de-chargement', /* 6.20 : ou 'copie-a-verifier'. Le noyau n'affiche rien ; la valeur est seulement exposée à l'interface. */
+  copieHorsLigneAuChargement:true,                /* 6.x réseau absent au chargement : le noyau renvoie toujours la copie locale + horsLigne:true ; l'interface décide de l'afficher */
+  dureeFileMs:null,                               /* durée de la file : null = sans limite (prudent : rien n'est jamais jeté). Dépassée, une opération est marquée « perimee », jamais supprimée. */
+  envoi:'immediat',                               /* 'immediat' ou 'regroupe' (délai delaiRegroupeMs) */
+  delaiRegroupeMs:3000,
+  decideur:'saisisseur',                          /* 6.22 qui décide en conflit : le noyau ne décide jamais ; il appelle decider(conflit) */
+  doublons:'signaler',                            /* 6.24 : signaler seulement, aucune fusion ni suppression automatique */
+  suppressionContreModification:'conflit',        /* 6.25 : prudent = conflit soumis à l'utilisateur */
+  conserverSaisieEcartee:true
+ };
+ var DECISIONS_OUVERTES=[
+  {q:'6.20',sujet:'Écran pendant la vérification (chargement ou copie « à vérifier »)',defaut:'écran de chargement (option ecranPendantVerification)'},
+  {q:'6.x',sujet:'Réseau absent au chargement : afficher la copie « hors ligne » ?',defaut:'le noyau renvoie la copie locale + horsLigne:true, sans rien afficher'},
+  {q:'6.x',sujet:'Durée de la file hors ligne',defaut:'sans limite (dureeFileMs=null) ; dépassée : marquée « perimee », jamais jetée'},
+  {q:'6.x',sujet:'Envoi immédiat ou regroupé',defaut:'immédiat (option envoi)'},
+  {q:'6.22',sujet:'Qui décide en conflit (saisisseur ou créateur)',defaut:'le moteur ne décide jamais ; l\u2019appelant fournit decider(conflit)'},
+  {q:'6.24',sujet:'Doublons : que faire',defaut:'signalés seulement, aucune action'},
+  {q:'6.25',sujet:'Suppression contre modification',defaut:'conflit soumis à l\u2019utilisateur'},
+  {q:'6.x',sujet:'Écran garde la version de l\u2019utilisateur « en conflit » en attendant la décision',defaut:'oui : saisie conservée localement, statut « conflit »'},
+  {q:'6.x',sujet:'Navigateur refuse d\u2019enregistrer : alerter et garder à l\u2019écran',defaut:'alerte + modification gardée (repli mémoire), envoi serveur poursuivi'}
+ ];
+ /* règles du tableau « Ce que le moteur compare » qui sont des PROPOSITIONS non validées */
+ var PROPOSITIONS={
+  'ajout-copie':'Ajout : la donnée présente d\u2019un seul côté est copiée de l\u2019autre côté (proposition)',
+  'modification-plus-recente':'Modification simple : la version la plus récente remplace l\u2019autre (proposition)',
+  'suppression-retiree':'Suppression : la donnée est retirée de l\u2019autre côté, sans effacement (proposition ; 6.6, 6.25)',
+  'doublon-signale':'Doublon : signalé seulement (à décider, 6.24)'
+ };
+ /* ---------- utilitaires ---------- */
+ function stable(v){ if(v===null||typeof v!=='object') return JSON.stringify(v===undefined?null:v);
+  if(Array.isArray(v)) return '['+v.map(stable).join(',')+']';
+  return '{'+Object.keys(v).sort().map(function(k){ return JSON.stringify(k)+':'+stable(v[k]); }).join(',')+'}'; }
+ function egal(a,b){ return stable(a)===stable(b); }
+ function copie(o){ return o==null?o:JSON.parse(JSON.stringify(o)); }
+ function etatSupprime(r){ return !!r&&r.etat==='supprimee'; }
+ function enAttente(r){ return !!r&&(r.statut==='attente'||r.statut==='conflit'); }
+ function cleDoublon(champs){ var c={}; Object.keys(champs||{}).forEach(function(k){ var v=champs[k]; c[k]=typeof v==='string'?v.trim().toLowerCase():v; }); return stable(c); }
+ function champsConflit(base,loc,srv){ /* champs touchés des deux côtés, avec des valeurs différentes */
+  var ks={},r=[]; [base,loc,srv].forEach(function(o){ Object.keys(o||{}).forEach(function(k){ ks[k]=1; }); });
+  Object.keys(ks).forEach(function(k){ var b=(base||{})[k],l=(loc||{})[k],s=(srv||{})[k];
+   if(!egal(l,b)&&!egal(s,b)&&!egal(l,s)) r.push(k); });
+  return r; }
+ function fusion(base,loc,srv){ /* fusion champ par champ proposée : valable seulement sans champ en conflit */
+  var out={},ks={}; [base,loc,srv].forEach(function(o){ Object.keys(o||{}).forEach(function(k){ ks[k]=1; }); });
+  Object.keys(ks).forEach(function(k){ var b=(base||{})[k],l=(loc||{})[k],s=(srv||{})[k];
+   var v=egal(l,b)?s:l; if(v!==undefined) out[k]=copie(v); });
+  return out; }
+ /* =====================================================================================
+    (3) COMPARAISON PURE : aucune écriture, aucun accès réseau ni stockage
+    entrée  : { ecran:[{id,champs}], navigateur:[ligne], serveur:[ligne], depart:seq, ecranComplet:true }
+    sortie  : { versNavigateur:{ajoutees,modifiees,supprimees}   (écran → navigateur)
+                versServeur:{ajoutees,modifiees,supprimees}      (navigateur → serveur)
+                depuisServeur:{ajoutees,modifiees,supprimees}    (serveur → navigateur)
+                doublons:[[id,id…]], conflits:[…], propositions:[codes] }
+    ===================================================================================== */
+ function comparer(e){
+  e=e||{}; var depart=e.depart||0;
+  var nav=new Map(); (e.navigateur||[]).forEach(function(r){ nav.set(r.id,r); });
+  var out={versNavigateur:{ajoutees:[],modifiees:[],supprimees:[]},versServeur:{ajoutees:[],modifiees:[],supprimees:[]},
+   depuisServeur:{ajoutees:[],modifiees:[],supprimees:[]},doublons:[],conflits:[],propositions:[]};
+  var props={}; function act(liste,id,regle,ligne){ var p=!!PROPOSITIONS[regle]; if(p) props[regle]=1; liste.push({id:id,regle:regle,proposition:p,ligne:ligne}); }
+  /* A. écran → navigateur */
+  if(e.ecran){
+   var ec=new Map(); e.ecran.forEach(function(r){ ec.set(r.id,r); });
+   e.ecran.forEach(function(r){ var n=nav.get(r.id);
+    if(!n) act(out.versNavigateur.ajoutees,r.id,'ajout-copie',r);
+    else if(etatSupprime(n)||!egal(r.champs,n.champs)) act(out.versNavigateur.modifiees,r.id,'modification-plus-recente',r); });
+   if(e.ecranComplet!==false) nav.forEach(function(n,id){ if(!ec.has(id)&&!etatSupprime(n)) act(out.versNavigateur.supprimees,id,'suppression-retiree',n); });
+  }
+  /* B. navigateur ↔ serveur */
+  if(e.serveur||e.navigateur){
+   var srv=new Map(); (e.serveur||[]).forEach(function(r){ srv.set(r.id,r); });
+   var ids=new Set();
+   nav.forEach(function(n,id){ if(enAttente(n)||!(n.version>0)) ids.add(id); });
+   srv.forEach(function(s,id){ if(!(s.seq>0)||s.seq>depart) ids.add(id); });
+   ids.forEach(function(id){
+    var n=nav.get(id), s=srv.get(id);
+    var sNouveau=s&&(!(s.seq>0)||s.seq>depart); /* ligne serveur plus récente que le point de départ */
+    if(n&&!s){ if(enAttente(n)||!(n.version>0)){ act(etatSupprime(n)?out.versServeur.supprimees:(n.version>0?out.versServeur.modifiees:out.versServeur.ajoutees),id,etatSupprime(n)?'suppression-retiree':(n.version>0?'modification-plus-recente':'ajout-copie'),n); } return; }
+    if(!n&&s){ if(sNouveau){ if(etatSupprime(s)) return; act(out.depuisServeur.ajoutees,id,'ajout-copie',s); } return; }
+    if(!n||!s) return;
+    var local=enAttente(n)||!(n.version>0), srvChange=s.version>(n.version||0)&&sNouveau;
+    if(!local&&!srvChange) return;
+    if(!local&&srvChange){ if(etatSupprime(s)) act(out.depuisServeur.supprimees,id,'suppression-retiree',s); else act(out.depuisServeur.modifiees,id,'modification-plus-recente',s); return; }
+    if(local&&!srvChange){ if(n.statut==='conflit'&&s) { /* déjà en conflit, rien de nouveau */ out.conflits.push(conflitDe(n,s,'deja-en-conflit')); return; }
+     act(etatSupprime(n)?out.versServeur.supprimees:out.versServeur.modifiees,id,etatSupprime(n)?'suppression-retiree':'modification-plus-recente',n); return; }
+    /* touchée des deux côtés depuis la base commune */
+    if(etatSupprime(n)&&etatSupprime(s)){ act(out.depuisServeur.supprimees,id,'suppression-retiree',s); return; }
+    if(!etatSupprime(n)&&!etatSupprime(s)&&egal(n.champs,s.champs)){ act(out.depuisServeur.modifiees,id,'modification-plus-recente',s); return; } /* même résultat : on adopte la version serveur */
+    out.conflits.push(conflitDe(n,s,etatSupprime(n)||etatSupprime(s)?'suppression-contre-modification':'meme-ligne-modifiee'));
+   });
+   /* doublons : lignes d'ids différents au contenu identique (à normalisation près) parmi ce qui est touché */
+   var cles=new Map(); function noter(r){ if(!r||etatSupprime(r)||!r.champs) return; var k=cleDoublon(r.champs); if(!cles.has(k)) cles.set(k,new Set()); cles.get(k).add(r.id); }
+   ids.forEach(function(id){ noter(nav.get(id)); noter(srv.get(id)); });
+   srv.forEach(function(s){ if(s.seq>depart) { /* contre le navigateur : cherche un homologue d'id différent */ } });
+   cles.forEach(function(set){ if(set.size>1){ out.doublons.push(Array.from(set)); props['doublon-signale']=1; } });
+  }
+  out.propositions=Object.keys(props);
+  return out;
+ }
+ function conflitDe(n,s,raison){ var base=n.base||{};
+  var ch=champsConflit(base,n.champs,s.champs), fp=(!etatSupprime(n)&&!etatSupprime(s)&&!ch.length)?fusion(base,n.champs,s.champs):null;
+  return {id:n.id,raison:raison,local:{champs:copie(n.champs),version:n.version,etat:n.etat},serveur:{champs:copie(s.champs),version:s.version,etat:s.etat,seq:s.seq,auteur:s.auteur},
+   base:copie(base),champsEnConflit:ch,fusionProposee:fp,_serveurLigne:s}; }
+ /* =====================================================================================
+    (1) CONNECTEUR SERVEUR : interface + connecteur EN MÉMOIRE (tests). Le connecteur Supabase viendra à l'étape suivante.
+      lirePlusRecentQue(seq) → {lignes,seq}      ecrire(ligne,versionAttendue,idOperation) → {ok,ligne}|{ok:false,refuse:'version',courante}
+      supprimer(id,versionAttendue,idOperation)  sAbonner(rappel) → desabonner      lireFichiers(ids)/ecrireFichiers(fichiers)
+      verifierDroits(action,id) → {ok}           Erreur réseau : Error avec code 'reseau'
+    Contrôle de version (refus si la version a changé entre-temps) : « détail technique à valider » (doc 1 ter).
+    ===================================================================================== */
+ var INTERFACE_CONNECTEUR=['lirePlusRecentQue','ecrire','supprimer','sAbonner','lireFichiers','ecrireFichiers','verifierDroits'];
+ function erreurReseau(){ var e=new Error('reseau'); e.code='reseau'; return e; }
+ function connecteurMemoire(o){ o=o||{};
+  var c={nom:'memoire',enLigne:true,lignes:new Map(),seq:0,fichiers:new Map(),ops:new Map(),abonnes:[],droits:o.droits||null,
+   stats:{lectures:0,lecturesLignes:0,ecritures:0,refus:0,suppressions:0}};
+  function reseau(){ if(!c.enLigne) throw erreurReseau(); }
+  c.lirePlusRecentQue=async function(seq){ reseau(); c.stats.lectures++; var l=[]; c.lignes.forEach(function(r){ if(r.seq>(seq||0)) l.push(copie(r)); });
+   l.sort(function(a,b){ return a.seq-b.seq; }); c.stats.lecturesLignes+=l.length; return {lignes:l,seq:c.seq}; };
+  function notifier(r,sauf){ c.abonnes.forEach(function(f){ try{ f([copie(r)]); }catch(e){} }); }
+  async function ecrireOuSupprimer(type,ligne,versionAttendue,idOp){ reseau();
+   if(idOp&&c.ops.has(idOp)) return copie(c.ops.get(idOp)); /* idempotence : même opération rejouée = même résultat, rien n'est dupliqué */
+   var d=await c.verifierDroits(type,ligne.id); if(!d.ok){ return {ok:false,refuse:'droits'}; }
+   var ex=c.lignes.get(ligne.id), courante=ex?ex.version:0, res;
+   if((versionAttendue||0)!==courante){ c.stats.refus++; res={ok:false,refuse:'version',courante:copie(ex)}; }
+   else { var r=copie(ex)||{id:ligne.id,createur:ligne.createur||ligne.auteur||null};
+    r.champs=type==='supprimer'?(ex?ex.champs:{}):copie(ligne.champs); r.etat=type==='supprimer'?'supprimee':(ex?'modifiee':'nouvelle');
+    r.version=courante+1; r.seq=++c.seq; r.modifieLe=ligne.modifieLe||null; r.auteur=ligne.auteur||null;
+    c.lignes.set(r.id,r); if(type==='supprimer') c.stats.suppressions++; else c.stats.ecritures++; res={ok:true,ligne:copie(r)}; notifier(r); }
+   if(idOp) c.ops.set(idOp,copie(res)); return res; }
+  c.ecrire=function(ligne,versionAttendue,idOp){ return ecrireOuSupprimer('ecrire',ligne,versionAttendue,idOp); };
+  c.supprimer=function(id,versionAttendue,idOp,auteur){ return ecrireOuSupprimer('supprimer',{id:id,auteur:auteur},versionAttendue,idOp); };
+  c.sAbonner=function(f){ c.abonnes.push(f); return function(){ c.abonnes=c.abonnes.filter(function(x){ return x!==f; }); }; };
+  c.lireFichiers=async function(ids){ reseau(); return (ids||[]).map(function(i){ return c.fichiers.has(i)?{id:i,contenu:c.fichiers.get(i)}:null; }).filter(Boolean); };
+  c.ecrireFichiers=async function(fs){ reseau(); (fs||[]).forEach(function(f){ c.fichiers.set(f.id,f.contenu); }); return {ok:true,n:(fs||[]).length}; };
+  c.verifierDroits=async function(action,id){ if(typeof c.droits==='function') return {ok:!!c.droits(action,id)}; return {ok:true}; };
+  return c; }
+ /* =====================================================================================
+    (2) STOCKAGE LOCAL : interface + version mémoire (tests) + version IndexedDB réelle (non branchée)
+      ouvrir() lireLigne(id) ecrireLigne(r) toutesLignes() lireMeta(k) ecrireMeta(k,v)
+      ajouterOp(op)→op(avec n) lireFile() majOp(op) retirerOp(idOp)
+    ===================================================================================== */
+ function stockageMemoire(o){ o=o||{}; var s={nom:'memoire',lignes:new Map(),meta:new Map(),file:[],n:0,o:o};
+  function pleine(){ if(s.o.pleine) { var e=new Error('QuotaExceeded'); e.name='QuotaExceededError'; throw e; } }
+  s.ouvrir=async function(){ if(s.o.indisponible) throw new Error('IndexedDB indisponible'); return {ok:true}; };
+  s.lireLigne=async function(id){ return copie(s.lignes.get(id))||null; };
+  s.ecrireLigne=async function(r){ pleine(); s.lignes.set(r.id,copie(r)); };
+  s.toutesLignes=async function(){ return Array.from(s.lignes.values()).map(copie); };
+  s.lireMeta=async function(k){ return s.meta.has(k)?copie(s.meta.get(k)):null; };
+  s.ecrireMeta=async function(k,v){ pleine(); s.meta.set(k,copie(v)); };
+  s.ajouterOp=async function(op){ pleine(); op=copie(op); op.n=++s.n; s.file.push(op); return copie(op); };
+  s.lireFile=async function(){ return s.file.map(copie); };
+  s.majOp=async function(op){ pleine(); var i=s.file.findIndex(function(x){ return x.idOp===op.idOp; }); if(i>=0) s.file[i]=copie(op); };
+  s.retirerOp=async function(idOp){ s.file=s.file.filter(function(x){ return x.idOp!==idOp; }); };
+  return s; }
+ function stockageIndexedDB(o){ o=o||{}; var idb=('idb' in o)?o.idb:G.indexedDB, nom=o.nom||'pilotage-verif', db=null, s={nom:'indexeddb'};
+  function req(r){ return new Promise(function(ok,ko){ r.onsuccess=function(){ ok(r.result); }; r.onerror=function(){ ko(r.error); }; }); }
+  function st(n,mode){ return db.transaction(n,mode).objectStore(n); }
+  function fin(tx){ return new Promise(function(ok,ko){ tx.oncomplete=function(){ ok(); }; tx.onerror=function(){ ko(tx.error); }; tx.onabort=function(){ ko(tx.error||new Error('abandon')); }; }); }
+  s.ouvrir=function(){ return new Promise(function(ok,ko){ if(!idb){ ko(new Error('IndexedDB indisponible')); return; }
+   var r; try{ r=idb.open(nom,1); }catch(e){ ko(e); return; }
+   r.onupgradeneeded=function(){ var d=r.result; d.createObjectStore('lignes',{keyPath:'id'}); d.createObjectStore('meta',{keyPath:'k'}); d.createObjectStore('file',{keyPath:'n',autoIncrement:true}); };
+   r.onsuccess=function(){ db=r.result; ok({ok:true}); }; r.onerror=function(){ ko(r.error); }; r.onblocked=function(){ ko(new Error('bloque')); }; }); };
+  s.lireLigne=async function(id){ return (await req(st('lignes','readonly').get(id)))||null; };
+  s.ecrireLigne=async function(r){ var tx=db.transaction('lignes','readwrite'); tx.objectStore('lignes').put(r); await fin(tx); };
+  s.toutesLignes=async function(){ return req(st('lignes','readonly').getAll()); };
+  s.lireMeta=async function(k){ var r=await req(st('meta','readonly').get(k)); return r?r.v:null; };
+  s.ecrireMeta=async function(k,v){ var tx=db.transaction('meta','readwrite'); tx.objectStore('meta').put({k:k,v:v}); await fin(tx); };
+  s.ajouterOp=async function(op){ op=copie(op); delete op.n; var tx=db.transaction('file','readwrite'); var r=tx.objectStore('file').add(op); var n=await req(r); await fin(tx); op.n=n; return op; };
+  s.lireFile=async function(){ var l=await req(st('file','readonly').getAll()); return l.sort(function(a,b){ return a.n-b.n; }); };
+  s.majOp=async function(op){ var tx=db.transaction('file','readwrite'); tx.objectStore('file').put(op); await fin(tx); };
+  s.retirerOp=async function(idOp){ var l=await s.lireFile(); var x=l.find(function(o){ return o.idOp===idOp; }); if(!x) return; var tx=db.transaction('file','readwrite'); tx.objectStore('file').delete(x.n); await fin(tx); };
+  return s; }
+ /* =====================================================================================
+    (4)(5)(6)(7) LE MOTEUR : trois chaînes, conflits décidés par l'appelant, jamais de perte silencieuse, journal injectable
+    ===================================================================================== */
+ function creerMoteur(cfg){ cfg=cfg||{};
+  var c=cfg.connecteur, opt={}; Object.keys(DEFAUTS).forEach(function(k){ opt[k]=DEFAUTS[k]; }); Object.keys(cfg.options||{}).forEach(function(k){ opt[k]=cfg.options[k]; });
+  var auteur=cfg.auteur||'anonyme', appareil=cfg.appareil||'appareil', decider=cfg.decider||null, st=cfg.stockage||stockageMemoire();
+  var jr=cfg.journal||function(){}, maintenant=cfg.maintenant||function(){ return new Date().toISOString(); };
+  var planifier=cfg.planifier||function(f,ms){ return setTimeout(f,ms); }, cpt=0;
+  var genId=cfg.genId||function(){ return 'op-'+appareil+'-'+(++cpt)+'-'+Math.random().toString(36).slice(2,8); };
+  var M={options:opt,repli:false,alertes:[],doublons:[],conflitsEnAttente:new Map(),_flushEnCours:null,_minuteur:null,_desabo:null};
+  function log(type,x){ var e={type:type,t:maintenant()}; if(x) Object.keys(x).forEach(function(k){ e[k]=x[k]; }); try{ jr(e); }catch(_){} } /* jamais de champs ni de nom : ids et compteurs seulement */
+  function alerte(code,x){ var a={code:code}; if(x) Object.keys(x).forEach(function(k){ a[k]=x[k]; }); M.alertes.push(a); log('alerte',a); if(cfg.surAlerte) try{ cfg.surAlerte(a); }catch(_){} }
+  function reseauKO(e){ return e&&(e.code==='reseau'||/reseau|network|fetch/i.test(e.message||'')); }
+  /* écriture locale : confirmée dans le stockage ; si le stockage refuse, repli mémoire + alerte, la modification n'est JAMAIS perdue */
+  async function basculerRepli(raison){ if(M.repli) return; var ancien=st; var m=stockageMemoire(); try{ var l=await ancien.toutesLignes(); for(var i=0;i<l.length;i++) await m.ecrireLigne(l[i]); var f=await ancien.lireFile(); for(var j=0;j<f.length;j++) await m.ajouterOp(f[j]); }catch(_){ }
+   st=m; M.repli=true; alerte('stockage-local-indisponible',{raison:raison}); }
+  async function sur(fn){ try{ return await fn(st); }catch(e){ if(M.repli) throw e; await basculerRepli(e&&e.name||'erreur'); return fn(st); } }
+  M.demarrer=async function(){ try{ await st.ouvrir(); }catch(e){ st=stockageMemoire(); await st.ouvrir(); M.repli=true; alerte('stockage-local-indisponible',{raison:'ouverture'}); }
+   M.depart=(await st.lireMeta('depart'))||0; M.appareil=appareil; return {repli:M.repli}; };
+  async function lire(id){ return sur(function(s){ return s.lireLigne(id); }); }
+  async function ecrireL(r){ return sur(function(s){ return s.ecrireLigne(r); }); }
+  async function setDepart(v){ if(v>M.depart){ M.depart=v; await sur(function(s){ return s.ecrireMeta('depart',v); }); } }
+  M.lignesEcran=async function(){ var l=await sur(function(s){ return s.toutesLignes(); }); return l.filter(function(r){ return !etatSupprime(r); }); };
+  function versEcran(rows){ if(cfg.ecran&&rows&&rows.length) try{ cfg.ecran(rows.map(copie)); }catch(_){} }
+  function ligneServeur(s){ return {id:s.id,champs:copie(s.champs),etat:s.etat,version:s.version,seq:s.seq,modifieLe:s.modifieLe,auteur:s.auteur,createur:s.createur,statut:'synchro',base:copie(s.champs)}; }
+  /* ---- chaîne 1 : après validation d'une modification à l'écran ----
+     modifEcran = {ajouts:[{id?,champs}], modifs:[{id,champs}], suppressions:[id]}  (rien pendant la frappe : appelé à la validation) */
+  M.apresValidation=async function(modifEcran){ modifEcran=modifEcran||{}; var res={ok:true,ids:[],localConfirme:true,envoye:false,enFile:0,conflits:[],alertes:[]}; var avant=M.alertes.length;
+   var touches=[];
+   // 1) comparaison écran / navigateur, ligne par ligne, puis écriture locale confirmée AVANT tout envoi
+   var items=[]; (modifEcran.ajouts||[]).forEach(function(a){ items.push({t:'a',id:a.id||('L-'+genId()),champs:a.champs}); });
+   (modifEcran.modifs||[]).forEach(function(m){ items.push({t:'m',id:m.id,champs:m.champs}); });
+   (modifEcran.suppressions||[]).forEach(function(i){ items.push({t:'s',id:i}); });
+   for(var k=0;k<items.length;k++){ var it=items[k], n=await lire(it.id), now=maintenant(), cmp, r;
+    if(it.t==='s'){ if(!n||etatSupprime(n)) continue; r=copie(n); r.etat='supprimee'; r.statut='attente'; r.modifieLe=now; r.auteur=auteur; }
+    else { cmp=comparer({ecran:[{id:it.id,champs:it.champs}],navigateur:n?[n]:[],ecranComplet:false});
+     if(n&&!etatSupprime(n)&&!cmp.versNavigateur.modifiees.length){ log('inchange',{id:it.id}); continue; } /* rien n'a changé : aucune écriture */
+     r=n?copie(n):{id:it.id,version:0,base:null,createur:auteur,seq:0};
+     r.champs=copie(it.champs); r.etat=(n&&r.version>0)?'modifiee':'nouvelle'; if(n&&etatSupprime(n)&&r.version>0) r.etat='modifiee'; r.statut=n&&n.statut==='conflit'?'conflit':'attente'; r.modifieLe=now; r.auteur=auteur; }
+    await ecrireL(r); /* confirmé localement */
+    if(r.statut==='conflit'){ log('saisie-gardee-en-conflit',{id:r.id}); touches.push(r); res.ids.push(r.id); continue; } /* jamais envoyée par-dessus un conflit non décidé */
+    await sur(function(s){ return s.ajouterOp({idOp:genId(),type:it.t==='s'?'supprimer':'ecrire',id:r.id,ligne:{id:r.id,champs:copie(r.champs),etat:r.etat,auteur:auteur,createur:r.createur,modifieLe:now},creeLe:now,statut:'en-file'}); });
+    touches.push(r); res.ids.push(r.id); log('ecrit-local',{id:r.id,etat:r.etat}); }
+   versEcran(touches);
+   // 2) envoi (ou file d'attente sans réseau)
+   if(opt.envoi==='regroupe'){ M.planifierEnvoi(); res.enFile=(await sur(function(s){ return s.lireFile(); })).length; }
+   else { var f=await M.synchroniser(); res.envoye=f.envoyees>0; res.enFile=f.restantes; res.conflits=f.conflits||[]; res.horsLigne=!!f.horsLigne; }
+   res.alertes=M.alertes.slice(avant); return res; };
+  M.planifierEnvoi=function(){ if(M._minuteur) return; M._minuteur=planifier(function(){ M._minuteur=null; M.synchroniser().catch(function(e){ log('erreur-envoi',{code:e&&e.code}); }); },opt.delaiRegroupeMs); };
+  /* ---- envoi de la file, dans l'ordre, sans doublon (identifiant d'opération), reprise au retour du réseau ---- */
+  M.synchroniser=function(){ if(M._flushEnCours) return M._flushEnCours; M._flushEnCours=(async function(){ try{ var r=await flush(); var tours=0; while(M._rejouer&&tours++<5){ M._rejouer=false; var r2=await flush(); r.envoyees+=r2.envoyees; r.restantes=r2.restantes; r.conflits=r.conflits.concat(r2.conflits); r.horsLigne=r2.horsLigne; } return r; } finally{ M._flushEnCours=null; } })(); return M._flushEnCours; };
+  async function flush(){ var out={envoyees:0,restantes:0,conflits:[],horsLigne:false,refusees:0}; var file=await sur(function(s){ return s.lireFile(); });
+   var avecErr=false;
+   if(file.length){ try{ var d=await c.verifierDroits('ecrire'); if(!d.ok){ out.restantes=file.length; alerte('droits-refuses'); return out; } }catch(e){ if(reseauKO(e)){ out.horsLigne=true; out.restantes=file.length; log('hors-ligne',{enFile:file.length}); return out; } throw e; } }
+   for(var i=0;i<file.length;i++){ var op=file[i];
+    if(opt.dureeFileMs&&Date.parse(maintenant())-Date.parse(op.creeLe)>opt.dureeFileMs){ if(op.statut!=='perimee'){ op.statut='perimee'; await sur(function(s){ return s.majOp(op); }); alerte('operation-perimee',{id:op.id}); } out.restantes++; continue; }
+    var row=await lire(op.id); if(!row){ await sur(function(s){ return s.retirerOp(op.idOp); }); continue; }
+    if(row.statut==='conflit'){ out.restantes++; continue; } /* conflit non décidé : on n'envoie rien pour cette ligne, la saisie reste */
+    var res;
+    try{ var ver=row.version||0; op.versionAttendue=ver;
+     res=op.type==='supprimer'?await c.supprimer(op.id,ver,op.idOp,auteur):await c.ecrire(op.ligne,ver,op.idOp); }
+    catch(e){ if(reseauKO(e)){ out.horsLigne=true; out.restantes=file.length-i; log('hors-ligne',{enFile:out.restantes}); break; } throw e; }
+    if(res.ok){ out.envoyees++; var plus=file.slice(i+1).some(function(o){ return o.id===op.id&&o.statut!=='perimee'; });
+     row.version=res.ligne.version; row.seq=res.ligne.seq; if(!plus){ row.statut='synchro'; row.base=copie(res.ligne.champs); row.etat=res.ligne.etat; }
+     await ecrireL(row); await sur(function(s){ return s.retirerOp(op.idOp); }); log('envoye',{id:op.id,version:res.ligne.version}); }
+    else if(res.refuse==='droits'){ out.refusees++; op.statut='refuse-droits'; await sur(function(s){ return s.majOp(op); }); alerte('droits-refuses',{id:op.id}); out.restantes++; }
+    else if(res.refuse==='version'){ /* quelqu'un a écrit entre-temps : ni écrasement ni perte, la comparaison décide */
+     log('refus-version',{id:op.id}); var r=await integrer(res.courante?[res.courante]:[]); out.conflits=out.conflits.concat(r.conflits); out.restantes++; } }
+   if(!out.horsLigne&&!file.length) out.restantes=0;
+   return out; }
+  /* ---- intègre des lignes serveur dans le navigateur (jamais par-dessus une saisie en attente) ---- */
+  async function integrer(lignesServeur){ var nav=[]; for(var i=0;i<lignesServeur.length;i++){ var n=await lire(lignesServeur[i].id); if(n) nav.push(n); }
+   var cmp=comparer({navigateur:nav,serveur:lignesServeur,depart:0}); var touches=[], out={conflits:[],resolus:[],lues:lignesServeur.length};
+   var tout=cmp.depuisServeur.ajoutees.concat(cmp.depuisServeur.modifiees,cmp.depuisServeur.supprimees);
+   for(var j=0;j<tout.length;j++){ var a=tout[j], s=a.ligne, prev=await lire(s.id), r=ligneServeur(s);
+    if(prev&&prev.statut!=='synchro'){ /* même contenu adopté : on n'envoie plus l'opération redondante */
+     var f=await sur(function(x){ return x.lireFile(); }); for(var q=0;q<f.length;q++) if(f[q].id===s.id) await sur(function(x){ return x.retirerOp(f[q].idOp); }); }
+    await ecrireL(r); touches.push(r); log('recu-serveur',{id:s.id,regle:a.regle}); }
+   if(cmp.doublons.length){ M.doublons=M.doublons.concat(cmp.doublons); log('doublons',{n:cmp.doublons.length}); }
+   for(var k=0;k<cmp.conflits.length;k++){ var cf=cmp.conflits[k]; if(cf.raison==='deja-en-conflit') continue; var pub=await enregistrerConflit(cf); out.conflits.push(pub);
+    if(decider){ var dec=null; try{ dec=await decider(publique(pub)); }catch(e){ log('decider-erreur'); }
+     if(dec){ var rr=await M.resoudre(cf.id,dec,true); if(rr.ok){ out.resolus.push(cf.id); M._rejouer=true; } } } }
+   versEcran(touches); return out; }
+  function publique(c){ var o={}; Object.keys(c).forEach(function(k){ if(k[0]!=='_') o[k]=c[k]; }); return o; }
+  async function enregistrerConflit(cf){ var row=await lire(cf.id); row.statut='conflit'; row.conflit={serveur:copie(cf._serveurLigne),raison:cf.raison,champsEnConflit:cf.champsEnConflit,fusionProposee:cf.fusionProposee};
+   await ecrireL(row); /* la saisie reste conservée localement, marquée « en conflit » */ M.conflitsEnAttente.set(cf.id,cf); log('conflit',{id:cf.id,raison:cf.raison}); return cf; }
+  /* ---- décision d'un conflit : toujours fournie par l'appelant ({choix:'local'|'serveur'|'fusion', champs?}) ---- */
+  M.resoudre=async function(id,dec,sansEnvoi){ var row=await lire(id); if(!row||row.statut!=='conflit'||!row.conflit) return {ok:false,raison:'pas-en-conflit'};
+   var s=row.conflit.serveur, ch=dec&&dec.choix, nouv;
+   if(ch==='serveur'){ nouv=ligneServeur(s); if(opt.conserverSaisieEcartee) nouv.saisieEcartee={champs:copie(row.champs),etat:row.etat,le:maintenant()};
+    await ecrireL(nouv); var f=await sur(function(x){ return x.lireFile(); }); for(var i=0;i<f.length;i++) if(f[i].id===id) await sur(function(x){ return x.retirerOp(f[i].idOp); }); }
+   else if(ch==='local'||ch==='fusion'){ var champs=row.champs;
+    if(ch==='fusion'){ champs=dec.champs||row.conflit.fusionProposee; if(!champs) return {ok:false,raison:'fusion-impossible'}; }
+    nouv=copie(row); delete nouv.conflit; nouv.champs=copie(champs); nouv.version=s.version; nouv.base=copie(s.champs); nouv.statut='attente'; nouv.etat=ch==='local'&&etatSupprime(row)?'supprimee':(etatSupprime(s)?'nouvelle':'modifiee'); nouv.seq=s.seq;
+    await ecrireL(nouv); var f2=await sur(function(x){ return x.lireFile(); }); for(var j=0;j<f2.length;j++) if(f2[j].id===id) await sur(function(x){ return x.retirerOp(f2[j].idOp); });
+    var now=maintenant(); await sur(function(x){ return x.ajouterOp({idOp:genId(),type:nouv.etat==='supprimee'?'supprimer':'ecrire',id:id,ligne:{id:id,champs:copie(nouv.champs),etat:nouv.etat,auteur:auteur,createur:nouv.createur,modifieLe:now},creeLe:now,statut:'en-file'}); }); }
+   else return {ok:false,raison:'choix-inconnu'};
+   M.conflitsEnAttente.delete(id); log('conflit-resolu',{id:id,choix:ch}); versEcran([nouv]);
+   if(ch!=='serveur'&&opt.envoi!=='regroupe'&&!sansEnvoi) await M.synchroniser(); return {ok:true}; };
+  /* ---- chaîne 2 : chargement, serveur → navigateur → écran, uniquement les lignes plus récentes que le point de départ ---- */
+  M.chargement=async function(){ log('chargement-debut',{depart:M.depart}); var res={horsLigne:false,lues:0,conflits:[],lignes:[],options:opt};
+   try{ var d=await c.verifierDroits('lire'); if(!d.ok){ res.erreur='droits'; alerte('droits-refuses'); res.lignes=await M.lignesEcran(); return res; }
+    var lu=await c.lirePlusRecentQue(M.depart); res.lues=lu.lignes.length; var r=await integrer(lu.lignes); res.conflits=r.conflits; await setDepart(lu.seq); }
+   catch(e){ if(reseauKO(e)){ res.horsLigne=true; log('chargement-hors-ligne'); res.lignes=await M.lignesEcran(); return res; } throw e; }
+   var f=await M.synchroniser(); res.conflits=res.conflits.concat(f.conflits||[]); res.horsLigne=!!f.horsLigne; res.lignes=await M.lignesEcran(); log('chargement-fin',{lues:res.lues}); return res; };
+  /* ---- chaîne 3 : changement arrivé du serveur (abonnement) ---- */
+  M.surChangementDistant=async function(lignes){ lignes=(lignes||[]).slice().sort(function(a,b){ return a.seq-b.seq; }); if(!lignes.length) return {conflits:[],lues:0};
+   var r=await integrer(lignes); var prochain=M.depart+1; /* le point de départ n'avance que sur une suite continue : un trou sera rattrapé au chargement suivant */
+   for(var i=0;i<lignes.length;i++){ if(lignes[i].seq===prochain){ prochain++; } else if(lignes[i].seq>prochain){ log('trou-de-sequence',{attendu:prochain,recu:lignes[i].seq}); break; } }
+   await setDepart(prochain-1); return r; };
+  M.sAbonner=function(){ if(M._desabo) return; M._desabo=c.sAbonner(function(l){ M.surChangementDistant(l).catch(function(e){ log('erreur-distant'); }); }); };
+  M.seDesabonner=function(){ if(M._desabo){ M._desabo(); M._desabo=null; } };
+  M.surRetourReseau=function(){ return M.chargement(); }; /* reprise : relit ce qui est plus récent puis rejoue la file une seule fois */
+  M.file=function(){ return sur(function(s){ return s.lireFile(); }); };
+  M.decisionsOuvertes=function(){ return DECISIONS_OUVERTES.slice(); };
+  return M; }
+ G.PilotageVerif={version:1,comparer:comparer,creerMoteur:creerMoteur,connecteurMemoire:connecteurMemoire,stockageMemoire:stockageMemoire,stockageIndexedDB:stockageIndexedDB,
+  INTERFACE_CONNECTEUR:INTERFACE_CONNECTEUR,PROPOSITIONS:PROPOSITIONS,DECISIONS_OUVERTES:DECISIONS_OUVERTES,DEFAUTS:DEFAUTS};
+})(typeof window!=='undefined'?window:globalThis);
+</script>
 <script id="protJs">
 /* ===== PROTECTION DES DONNÉES : garde-fous de sauvegarde, historique des versions, récupération (moteur sans interface, testable) =====
    Le moteur ne touche jamais au serveur directement : il reçoit un « db » (doc(chemin).get/set/delete). Les tests lui donnent un double. */
