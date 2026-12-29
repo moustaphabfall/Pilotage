@@ -1,5 +1,5 @@
 /* Page d'accueil de Been11 : première page vue par un visiteur non connecté.
-   Aucun envoi de données, aucun traceur : uniquement du texte, des icônes dessinées ici et le logo local (assets/).
+   Aucun traceur. Tout est local (assets/, fonts/). Seul envoi : le formulaire de démonstration, traité par supabase-adapter.js.
    Fournit window.BeenAccueil = { html(go, login), css, voir(), langue() }.
    Le branchement est dans supabase-adapter.js : le bouton « Demander une démo gratuite » et le lien « Se connecter » ouvrent l'écran de connexion existant. */
 (function(){
@@ -27,248 +27,287 @@
   function passe(){ try{ sessionStorage.setItem('be_acc_pass','1'); }catch(e){} }
   function oublie(){ try{ sessionStorage.removeItem('be_acc_pass'); }catch(e){} }
 
-  /* icônes simples, sans cadre (traits jaunes sur fond noir, noirs sur fond blanc) */
-  const IC = {
-    plan:'<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path d="M6 12l12-4 12 4 12-4v28l-12 4-12-4-12 4z"/><path d="M18 8v28M30 12v28"/></svg>',
-    lien:'<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path d="M20 28a8 8 0 0 0 11 0l7-7a8 8 0 0 0-11-11l-3 3"/><path d="M28 20a8 8 0 0 0-11 0l-7 7a8 8 0 0 0 11 11l3-3"/></svg>',
-    planning:'<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path d="M6 12h22M6 24h30M6 36h18"/><path d="M34 10l4 4 6-7"/></svg>',
-    calcul:'<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path d="M6 36h36"/><path d="M10 36V24h28v12"/><path d="M14 24V12h20v12"/></svg>',
-    doc:'<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path d="M12 6h16l8 8v28H12z"/><path d="M28 6v8h8"/><circle cx="21" cy="30" r="3"/><path d="M16 40l6-6 4 4 4-5 4 5"/></svg>',
-    devis:'<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path d="M12 6h24v36l-4-3-4 3-4-3-4 3-4-3-4 3z"/><path d="M18 16h12M18 24h12"/></svg>',
-    appareils:'<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><rect x="4" y="10" width="26" height="18" rx="2"/><path d="M12 34h10M17 28v6"/><rect x="34" y="16" width="10" height="22" rx="2"/><path d="M38 34h2"/></svg>'
-  };
-
-  /* contenu : le texte vient d'ici, jamais d'un fichier source */
-  const IMG = 'assets/accueil/';
-  /* captures : [fichier sans extension, largeur, hauteur, texte alternatif, légende] (les quatre premières viennent de la v588) */
-  const CAP = {
-    graphique:['espace-graphique',1600,1000,'Capture de l’espace graphique de Been11 : le plan d’un étage avec ses pièces colorées selon l’avancement et ses pastilles numérotées, la liste des pièces à gauche, les ouvrages par lot à droite.','L’espace graphique : les zones à gauche, les ouvrages à droite.'],
-    planning:['planning',1600,1000,'Capture du planning de Been11 : un diagramme avec les tâches de plusieurs lots rangées par niveau, leurs dates et leurs liens.','Le planning en diagramme, niveau par niveau.'],
-    calcul:['fiche-de-calcul',1600,858,'Capture du bureau d’études de Been11 : le plan de ferraillage coté d’une poutre en béton armé avec ses chiffres clés.','Le plan de ferraillage d’une poutre, avec ses chiffres clés.'],
-    ouvrage:['fiche-ouvrage',1600,686,'Capture d’une fiche d’ouvrage de Been11 : son état, son emplacement et trois photos de chantier et son devis.','La fiche d’un ouvrage, avec ses photos.'],
-    devis:['outil-devis',1140,728,'Capture des devis de Been11 : le montant des devis, des situations et des factures dans le temps, avec la liste de chaque devis et de chaque situation.','Les devis, les situations et les factures au même endroit.']
-  };
-  const figure = g=>'<figure class="bh-fig"><button type="button" class="bh-zoom" data-bh-zoom="'+E(g[0])+'" data-bh-w="'+g[1]+'" data-bh-h="'+g[2]+'" aria-label="'+E(T('Agrandir la capture'))+' : '+E(T(g[4]))+'"><picture><source type="image/webp" srcset="'+IMG+g[0]+'.webp"><img src="'+IMG+g[0]+'.png" width="'+g[1]+'" height="'+g[2]+'" loading="lazy" decoding="async" alt="'+E(T(g[3]))+'"></picture></button><figcaption>'+E(T(g[4]))+'</figcaption></figure>';
-  const LIEN_TXT = 'Vous créez vos zones et placez vos ouvrages. Chaque ouvrage est associé aux prestations correspondantes du devis et aux tâches correspondantes du planning : quand il avance, tout se met à jour. Aucune ressaisie.';
-  const ESPACES = [
-    ['Entreprise générale','Suit le chantier avec la bibliothèque de projet : plans, devis, planning.',1],
-    ['Bureau d’études','Dimensionne la structure et produit les notes de calcul.',0],
-    ['Entreprise de nettoyage','Prépare et suit ses interventions sur le chantier.',0]
-  ];
-  const FONCTIONS = [
-    {id:'plans', ic:'plan', nom:'Plans et maquettes', carte:'Déposez vos plans, créez vos zones, placez vos ouvrages.',
-     titre:'Créez vos zones, <b>placez vos ouvrages.</b>',
-     sous:'C’est simple : déposez vos plans, créez vos zones, placez vos ouvrages. Ensuite, chaque ouvrage est associé aux prestations correspondantes du devis et aux tâches correspondantes du planning.',
-     etapes:[['Déposez','Vos plans et vos maquettes.'],['Créez vos zones','Sur le plan, une zone par endroit.'],['Placez vos ouvrages','Dans chaque zone, simplement.']],
-     puces:['<b>Les zones</b> d’un plan, avec le nombre d’ouvrages.','<b>L’avancement</b> de chaque zone, en couleur.','<b>Les lots</b> avec leur pourcentage.'],
-     figs:['graphique'],
-     det:[['Lecture automatique du plan','Been11 propose les ouvrages, vous validez.'],['Maquettes','Les maquettes se déposent comme les plans.'],['Sur téléphone et tablette','Même outil, boutons faciles à toucher.']]},
-    {id:'devis', ic:'devis', nom:'Devis', carte:'Des prestations de devis associées à vos ouvrages.',
-     titre:'Vos prestations de devis, <b>reliées aux ouvrages.</b>',
-     sous:'Déposez vos devis et vos CCTP : chaque prestation du devis est associée aux ouvrages correspondants, placés sur vos plans.',
-     puces:['<b>Les devis</b>, les situations et les factures au même endroit.','<b>Les montants</b> suivis dans le temps.','<b>L’avancement</b> des ouvrages repris directement dans les devis.'],
-     figs:['devis','ouvrage'],
-     det:[['Dépôt d’un devis','Déposez le fichier, Been11 en lit les prestations.'],['CCTP','Le CCTP reste lié au devis et aux ouvrages.'],['Situations','Elles se calculent à partir de l’avancement réel.']]},
-    {id:'planning', ic:'planning', nom:'Planning', carte:'Des tâches associées à vos ouvrages.',
-     titre:'Un planning <b>qui suit vos ouvrages.</b>',
-     sous:'Chaque tâche est associée aux ouvrages correspondants et suit leur avancement. Pas de tableur à refaire.',
-     puces:['<b>Le Gantt</b> du projet, du bâtiment jusqu’à l’ouvrage.','<b>Les dépendances</b> entre les tâches.','<b>Les dates</b> de début et de fin.'],
-     figs:['planning'],
-     det:[['Dépendances','Une tâche attend celle qui la précède.'],['Échelle','Jours, semaines ou mois.'],['Sur téléphone et tablette','Le même planning, partout.']]}
-  ];
-
   const css = `
-#pgAuth.home{padding:0;display:block;background:#0E0E0E}
-#pgAuth .bh{--bh-bg:#0E0E0E;--bh-ink:#FFFFFF;--bh-soft:#D4D4D4;--bh-acc:#FFC400;--bh-ic:#FFC400;--bh-btn:#FFC400;--bh-btn-ink:#0E0E0E;--bh-line:rgba(255,255,255,.2);--bh-card:#181818;--bh-frame:#000000;--bh-bar:#FFC400;
-  min-height:100%;background:var(--bh-bg);color:var(--bh-ink);font-family:'Baloo Bhaijaan 2','IBM Plex Sans',system-ui,sans-serif;font-size:18px;line-height:1.5;box-sizing:border-box;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom)}
-@media (prefers-color-scheme: light){html:not([data-theme="sombre"]) #pgAuth .bh{--bh-bg:#FFFFFF;--bh-ink:#0E0E0E;--bh-soft:#3D3D3D;--bh-ic:#0E0E0E;--bh-line:rgba(14,14,14,.28);--bh-card:#FFFFFF;--bh-frame:#0E0E0E}html:not([data-theme="sombre"]) #pgAuth.home{background:#FFFFFF}}
-html[data-theme="blanc"] #pgAuth .bh{--bh-bg:#FFFFFF;--bh-ink:#0E0E0E;--bh-soft:#3D3D3D;--bh-ic:#0E0E0E;--bh-line:rgba(14,14,14,.28);--bh-card:#FFFFFF;--bh-frame:#0E0E0E}
-html[data-theme="blanc"] #pgAuth.home{background:#FFFFFF}
-#pgAuth .bh *{box-sizing:border-box}
-#pgAuth .bh h1,#pgAuth .bh h2,#pgAuth .bh h3{text-align:left;border:0;padding:0;text-transform:none;font-family:inherit;color:inherit;letter-spacing:normal}
-#pgAuth .bh p{margin:0;font-size:inherit;line-height:inherit}
-#pgAuth .bh-fin h2,#pgAuth .bh-bientot h1,#pgAuth .bh-bientot p{text-align:center}
-#pgAuth .bh-in{width:100%;max-width:1080px;margin:0 auto;padding:0 20px}
-#pgAuth .bh-top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:max(14px,env(safe-area-inset-top));padding-bottom:6px}
-#pgAuth .bh-top img{display:block;height:40px;width:auto}
-#pgAuth .bh-clair{display:none!important}
-@media (prefers-color-scheme: light){html:not([data-theme="sombre"]) #pgAuth .bh .bh-sombre{display:none!important}html:not([data-theme="sombre"]) #pgAuth .bh .bh-clair{display:block!important}}
-html[data-theme="blanc"] #pgAuth .bh .bh-sombre{display:none!important}html[data-theme="blanc"] #pgAuth .bh .bh-clair{display:block!important}
-#pgAuth .bh button,#pgAuth .bh a{font-family:inherit}
-#pgAuth .bh .bh-lien{box-shadow:none;display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 14px;border:0;background:none;color:var(--bh-ink);font-size:16px;font-weight:600;text-decoration:underline;text-decoration-color:var(--bh-acc);text-decoration-thickness:2px;text-underline-offset:5px;cursor:pointer;border-radius:10px}
-#pgAuth .bh .bh-lien:hover{background:var(--bh-card)}
-#pgAuth .bh :focus-visible{outline:3px solid var(--bh-acc);outline-offset:3px}
-html[data-theme="blanc"] #pgAuth .bh :focus-visible{outline-color:#0E0E0E}
-@media (prefers-color-scheme: light){html:not([data-theme="sombre"]) #pgAuth .bh :focus-visible{outline-color:#0E0E0E}}
-/* vues : l'accueil et une page par fonction ; une seule est visible */
-#pgAuth .bh-vue{display:none}
-#pgAuth .bh:not([data-vue]) .bh-vue[data-v="accueil"],#pgAuth .bh[data-vue="accueil"] .bh-vue[data-v="accueil"],#pgAuth .bh[data-vue="plans"] .bh-vue[data-v="plans"],#pgAuth .bh[data-vue="devis"] .bh-vue[data-v="devis"],#pgAuth .bh[data-vue="planning"] .bh-vue[data-v="planning"]{display:block}
-#pgAuth .bh-hero{padding:clamp(28px,7vw,76px) 0 clamp(28px,5vw,56px);display:grid;grid-template-columns:1fr;gap:32px;align-items:center}
-@media (min-width:900px){#pgAuth .bh-hero{grid-template-columns:minmax(0,.9fr) minmax(0,1.3fr)}}
-#pgAuth .bh-vis{position:relative;min-width:0}
-#pgAuth .bh-pt{position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:var(--bh-acc);pointer-events:none}
-/* téléphone en paysage : le bouton de démo doit rester visible sans défiler */
-@media (max-height:480px){#pgAuth .bh-hero{padding:10px 0 20px;gap:18px}#pgAuth .bh h1{font-size:30px;margin-bottom:10px}#pgAuth .bh .bh-sub{font-size:16px;margin-bottom:14px}#pgAuth .bh-cta{min-height:48px}}
-#pgAuth .bh h1,#pgAuth .bh .bh-titre{margin:0 0 20px;font-size:clamp(28px,6vw,52px);line-height:1.1;font-weight:800;letter-spacing:-.01em}
-#pgAuth .bh h1 b,#pgAuth .bh .bh-titre b{color:var(--bh-acc);font-weight:800}
-@media (prefers-color-scheme: light){html:not([data-theme="sombre"]) #pgAuth .bh h1 b,html:not([data-theme="sombre"]) #pgAuth .bh .bh-titre b{color:#0E0E0E;background:linear-gradient(transparent 58%,#FFC400 58%);padding:0 4px}}
-html[data-theme="blanc"] #pgAuth .bh h1 b,html[data-theme="blanc"] #pgAuth .bh .bh-titre b{color:#0E0E0E;background:linear-gradient(transparent 58%,#FFC400 58%);padding:0 4px}
-#pgAuth .bh .bh-sub{margin:0 0 28px;max-width:34em;color:var(--bh-soft);font-size:clamp(17px,2.4vw,20px)}
-#pgAuth .bh-cta{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:56px;padding:0 30px;border:0;border-radius:999px;background:var(--bh-btn);color:var(--bh-btn-ink);font-size:20px;font-weight:700;cursor:pointer;max-width:100%;text-align:center;line-height:1.2}
-#pgAuth .bh-cta:hover{filter:brightness(1.07)}
-#pgAuth .bh-cta:active{transform:translateY(1px)}
-#pgAuth .bh .bh-note{margin:12px 0 0;font-size:16px;font-weight:600;color:var(--bh-soft)}
-/* planning animé : les barres se construisent puis se défont */
-#pgAuth .bh-gantt{border:1px solid var(--bh-line);border-radius:18px;padding:22px;display:grid;gap:14px;background:var(--bh-card)}
-#pgAuth .bh-gantt i{display:block;height:14px;border-radius:7px;background:var(--bh-bar);transform-origin:left}
-#pgAuth .bh-gantt i:nth-child(1){width:40%}
-#pgAuth .bh-gantt i:nth-child(2){margin-left:18%;width:50%;opacity:.8}
-#pgAuth .bh-gantt i:nth-child(3){margin-left:46%;width:44%;opacity:.6}
-#pgAuth .bh-gantt i:nth-child(4){margin-left:30%;width:30%;opacity:.45}
-#pgAuth .bh h2{margin:0 0 22px;font-size:clamp(22px,3.6vw,32px)!important;line-height:1.25;font-weight:800}
-#pgAuth .bh-sec{padding:clamp(28px,5vw,48px) 0;border-top:1px solid var(--bh-line)}
-#pgAuth .bh-lienbloc{padding:20px;border:1px solid var(--bh-acc);border-radius:18px;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
-#pgAuth .bh-lienbloc .bh-p{padding:6px 14px;border-radius:999px;border:1px solid var(--bh-line)}
-#pgAuth .bh-lienbloc .bh-f{color:var(--bh-ic);font-weight:800}
-#pgAuth .bh-lienbloc p{flex-basis:100%;color:var(--bh-soft);font-size:17px}
-#pgAuth .bh-esp{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr;gap:14px}
-@media (min-width:820px){#pgAuth .bh-esp{grid-template-columns:repeat(3,1fr)}}
-#pgAuth .bh-esp li{padding:20px;border-radius:18px;background:var(--bh-card);border:1px solid var(--bh-line)}
-#pgAuth .bh-esp li.bh-ici{border-color:var(--bh-acc)}
-#pgAuth .bh-esp h3{margin:0 0 6px;font-size:20px;font-weight:700}
-#pgAuth .bh-esp p{color:var(--bh-soft);font-size:17px}
-#pgAuth .bh-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr;gap:14px}
-@media (min-width:680px){#pgAuth .bh-grid{grid-template-columns:1fr 1fr}}
-@media (min-width:1100px){#pgAuth .bh-grid{grid-template-columns:1fr 1fr 1fr;gap:18px}}
-#pgAuth .bh-grid li{padding:0;border-radius:18px;background:var(--bh-card);border:1px solid var(--bh-line)}
-#pgAuth .bh-carte{display:block;width:100%;text-align:left;min-height:44px;padding:20px;background:none;border:0;border-radius:18px;color:inherit;cursor:pointer}
-#pgAuth .bh-grid li:hover{border-color:var(--bh-acc)}
-#pgAuth .bh-grid svg{display:block;width:44px;height:44px;margin:0 0 12px;fill:none;stroke:var(--bh-ic);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
-#pgAuth .bh-grid h3{margin:0 0 6px;font-size:20px;line-height:1.25;font-weight:700}
-#pgAuth .bh-grid p{margin:0;color:var(--bh-soft);font-size:17px;line-height:1.5}
-#pgAuth .bh-grid .bh-go{display:inline-block;margin-top:12px;color:var(--bh-ic);font-weight:700}
-#pgAuth .bh-retour{display:inline-flex;align-items:center;min-height:44px;margin-top:8px;padding:0 6px;border:0;background:none;color:var(--bh-ic);font-size:17px;font-weight:700;cursor:pointer}
-#pgAuth .bh-etapes{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr;gap:14px}
-@media (min-width:820px){#pgAuth .bh-etapes{grid-template-columns:repeat(3,1fr)}}
-#pgAuth .bh-etapes li{padding:18px 20px;border:1px solid var(--bh-line);border-radius:18px}
-#pgAuth .bh-etapes li::before{content:attr(data-n);display:block;color:var(--bh-ic);font-weight:800;font-size:28px;line-height:1.1}
-#pgAuth .bh-etapes b{display:block}#pgAuth .bh-etapes span{color:var(--bh-soft)}
-#pgAuth .bh-deux{display:grid;grid-template-columns:1fr;gap:24px;align-items:center}
-@media (min-width:820px){#pgAuth .bh-deux{grid-template-columns:1fr 1.3fr;gap:32px}}
-#pgAuth .bh-puces{list-style:none;margin:0;padding:0;display:grid;gap:10px;color:var(--bh-soft)}
-#pgAuth .bh-puces li{padding-left:28px;position:relative}
-#pgAuth .bh-puces li::before{content:"";position:absolute;left:4px;top:.6em;width:12px;height:6px;border-left:2px solid var(--bh-ic);border-bottom:2px solid var(--bh-ic);transform:rotate(-45deg)}
-#pgAuth .bh-puces b{color:var(--bh-ink)}
-#pgAuth .bh-figs{display:grid;gap:18px;min-width:0}
-#pgAuth .bh-figbe{margin-top:20px}
-#pgAuth .bh-fig{margin:0;min-width:0}
-#pgAuth .bh-fig .bh-zoom{display:block;width:100%;min-height:44px;padding:0;margin:0;border:0;background:none;cursor:zoom-in;border-radius:14px;box-shadow:none}
-#pgAuth .bh-fig .bh-zoom picture,#pgAuth .bh-fig img{display:block;width:100%;height:auto}
-#pgAuth .bh-fig img{border-radius:12px;border:1px solid var(--bh-line);background:#fff;box-shadow:0 8px 26px rgba(0,0,0,.28)}
-#pgAuth .bh-fig figcaption{margin:8px 2px 0;font-size:15px;color:var(--bh-soft);line-height:1.4}
-@media (min-width:820px){#pgAuth .bh-figbe .bh-fig{max-width:760px}}
-#pgAuth .bh-plier{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 12px}
-#pgAuth .bh-plier button{min-height:44px;padding:0 18px;border-radius:999px;background:none;border:1px solid var(--bh-line);color:var(--bh-ink);font-size:16px;cursor:pointer}
-#pgAuth .bh details{border-top:1px solid var(--bh-line)}
-#pgAuth .bh details:last-of-type{border-bottom:1px solid var(--bh-line)}
-#pgAuth .bh summary{list-style:none;cursor:pointer;min-height:56px;display:flex;align-items:center;justify-content:space-between;font-weight:700;font-size:19px}
-#pgAuth .bh summary::-webkit-details-marker{display:none}
-#pgAuth .bh summary::after{content:"";width:10px;height:10px;border-right:2px solid var(--bh-ic);border-bottom:2px solid var(--bh-ic);transform:rotate(45deg);margin-right:6px}
-#pgAuth .bh details[open] summary::after{transform:rotate(-135deg)}
-#pgAuth .bh details p{color:var(--bh-soft);margin:0 0 16px}
-#pgAuth .bh-fin{padding:clamp(36px,6vw,64px) 0 clamp(28px,5vw,44px);text-align:center;border-top:1px solid var(--bh-line)}
-#pgAuth .bh-fin h2{margin-bottom:18px}
-#pgAuth .bh-pied{margin-top:auto;border-top:1px solid var(--bh-line);padding:14px 0 18px;font-size:15px;color:var(--bh-soft)}
-#pgAuth .bh-pied .bh-in{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;justify-content:space-between}
-#pgAuth .bh-pied a{color:var(--bh-ink);display:inline-flex;align-items:center;min-height:44px;text-decoration:underline;text-underline-offset:4px}
-#pgAuth .bh-bientot{padding:clamp(40px,10vw,90px) 0;text-align:center}
-#pgAuth .bh-bientot p{font-size:24px;font-weight:700;margin:0 0 20px}
-@media (max-width:420px){#pgAuth .bh-cta{width:100%;padding:0 16px;font-size:19px}#pgAuth .bh-top img{height:34px}}
-#bhVis{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;padding:max(56px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom))}
-#bhVis img{display:block;max-width:100%;max-height:100%;width:auto;height:auto;border-radius:10px;background:#fff;box-shadow:0 10px 40px rgba(0,0,0,.5)}
-#bhVis .bh-x{position:absolute;top:max(8px,env(safe-area-inset-top));right:12px;width:48px;height:48px;min-width:48px;min-height:48px;padding:0;border:2px solid #FFC400;border-radius:14px;background:#0E0E0E;color:#FFC400;font-size:26px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:none;font-family:system-ui,sans-serif}
-#bhVis .bh-x:focus-visible{outline:3px solid #FFFFFF;outline-offset:2px}
-@media (prefers-reduced-motion:no-preference){
-#pgAuth .bh-cta{transition:filter .15s,transform .1s}
-#pgAuth .bh-grid li{transition:transform .25s,border-color .25s}#pgAuth .bh-grid li:hover{transform:translateY(-4px)}
-#pgAuth .bh-hero>div:first-child{animation:bhAp .7s both}
-#pgAuth .bh-pt{animation:bhPl 2.4s ease-out infinite}#pgAuth .bh-pt:nth-of-type(2){animation-delay:.8s}#pgAuth .bh-pt:nth-of-type(3){animation-delay:1.6s}
-@keyframes bhPl{0%{box-shadow:0 0 0 0 rgba(255,196,0,.7)}100%{box-shadow:0 0 0 16px rgba(255,196,0,0)}}
-#pgAuth .bh-gantt i{animation:bhG 4s ease-in-out infinite}
-#pgAuth .bh-gantt i:nth-child(2){animation-delay:.3s}#pgAuth .bh-gantt i:nth-child(3){animation-delay:.6s}#pgAuth .bh-gantt i:nth-child(4){animation-delay:.9s}
-#pgAuth .bh-vue{animation:bhAp .5s both}
-@keyframes bhAp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
-@keyframes bhG{0%{transform:scaleX(0)}30%,80%{transform:scaleX(1)}100%{transform:scaleX(0)}}
-}
+@font-face{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;src:url(fonts/inter-latin.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;src:url(fonts/inter-latin-ext.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+#pgAuth.home{padding:0;display:block;background:#FFFFFF}
+#pgAuth .bh{--bg:#FFFFFF;--ink:#271D11;--soft:#5C5146;--gold:#8A5A00;--line:#EFE7D6;--line2:#D9CCB0;--tint:#FAF6EC;--sand:#FDEBB8;--band:#271D11;
+ font-family:Inter,system-ui,sans-serif;color:var(--ink);background:var(--bg);overflow-x:clip;min-height:100%;font-size:16px;line-height:normal;text-align:left}
+html[data-theme="sombre"] #pgAuth .bh{--bg:#15100A;--ink:#F6EEDD;--soft:#C9BCA6;--gold:#F0B433;--line:#3A2F1E;--line2:#55462C;--tint:#1E180F;--sand:#2B2213;--band:#271D11}html[data-theme="sombre"] #pgAuth.home{background:#15100A}
+@media (prefers-color-scheme: dark){html:not([data-theme="blanc"]) #pgAuth .bh{--bg:#15100A;--ink:#F6EEDD;--soft:#C9BCA6;--gold:#F0B433;--line:#3A2F1E;--line2:#55462C;--tint:#1E180F;--sand:#2B2213;--band:#271D11}html:not([data-theme="blanc"]) #pgAuth.home{background:#15100A}}
+#pgAuth .bh *{box-sizing:border-box}#pgAuth .bh [hidden]{display:none!important}
+#pgAuth .bh h1,#pgAuth .bh h2,#pgAuth .bh h3{font-family:inherit;text-transform:none;border:0;padding:0;color:inherit;text-align:inherit;letter-spacing:inherit}
+#pgAuth .bh a,#pgAuth .bh button{font-family:inherit}
+#pgAuth .bh header a,#pgAuth .bh footer a{min-height:44px;display:inline-flex;align-items:center}
+#pgAuth .bh .bh-nu{display:block;min-height:44px;padding:0;border:0;border-radius:0;background:none;box-shadow:none;cursor:pointer}
+#pgAuth .bh .bh-burger{background:var(--bg)!important;color:var(--ink);box-shadow:none;min-width:48px}
+#pgAuth .bh .bh-logo img{height:34px;width:auto}
+#pgAuth .bh .bh-logo .bh-clair{display:block}#pgAuth .bh .bh-logo .bh-sombre{display:none}
+html[data-theme="sombre"] #pgAuth .bh .bh-logo .bh-clair{display:none}html[data-theme="sombre"] #pgAuth .bh .bh-logo .bh-sombre{display:block}
+@media (prefers-color-scheme: dark){html:not([data-theme="blanc"]) #pgAuth .bh .bh-logo .bh-clair{display:none}html:not([data-theme="blanc"]) #pgAuth .bh .bh-logo .bh-sombre{display:block}}
+#pgAuth .bh .bh-plier{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:28px}
+#pgAuth .bh .bh-plier button{min-height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--line2);background:none;color:var(--ink);box-shadow:none;font-size:15px;cursor:pointer}
+#pgAuth .bh input,#pgAuth .bh select{min-height:48px;margin:0}
+#pgAuth .bh .bh-msg{margin:0;font-weight:600;font-size:15px}#pgAuth .bh .bh-msg:empty{display:none}#pgAuth .bh .bh-msg.ko{color:#C0392B}
+#pgAuth .bh button[type=submit]{min-height:56px;box-shadow:none}#pgAuth .bh button[type=submit]:disabled{opacity:.6}
+#pgAuth .bh :focus-visible{outline:3px solid #E29502;outline-offset:3px}
+#pgAuth .bh section{scroll-margin-top:8px}
+@media (max-width:420px){#pgAuth .bh header>div{padding-left:16px!important;padding-right:16px!important;gap:8px!important}#pgAuth .bh .bh-logo img{height:28px}}
+@media (max-width:700px){#pgAuth .bh main>section,#pgAuth .bh main>section>div{padding-left:20px!important;padding-right:20px!important}#pgAuth .bh main>section>div{padding-left:0!important;padding-right:0!important}#pgAuth .bh form{padding:22px!important}#pgAuth .bh .chipL{left:-12px!important}#pgAuth .bh .chipR{right:-8px!important}}
+@media (max-height:480px){#pgAuth .bh .hero{padding-top:14px!important}#pgAuth .bh header>div{padding-top:8px!important;padding-bottom:8px!important}#pgAuth .bh h1{font-size:34px!important}}
+
+#pgAuth .bh a{color:var(--ink)}
+@keyframes up{from{opacity:0;transform:translateY(28px)}to{opacity:1;transform:none}}
+@keyframes phone{from{opacity:0;transform:translateY(80px) rotate(10deg)}to{opacity:1;transform:rotate(-4deg)}}
+@keyframes shot{from{opacity:0;transform:translateY(70px) scale(.95)}to{opacity:1;transform:none}}
+.hin{animation:up .9s cubic-bezier(.2,.7,.2,1) both}
+.d1{animation-delay:.12s}.d2{animation-delay:.24s}.d3{animation-delay:.36s}
+.phone{animation:phone 1.3s .4s cubic-bezier(.2,.7,.2,1) both}
+@supports (animation-timeline: view()){.rv{animation:up linear both;animation-timeline:view();animation-range:entry 0% cover 30%}.shot{animation:shot linear both;animation-timeline:view();animation-range:entry 0% cover 40%}}
+.card{transition:transform .35s ease}.card:hover{transform:translateY(-6px)}
+@keyframes word{from{opacity:0;filter:blur(10px);transform:translateY(18px)}to{opacity:1;filter:none;transform:none}}
+.w{display:inline-block;animation:word .8s cubic-bezier(.2,.7,.2,1) both}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+@keyframes bar{0%,8%{width:0}35%,100%{width:100%}}
+@keyframes pop{0%,38%{opacity:0;transform:translateY(10px) scale(.9)}46%,90%{opacity:1;transform:none}100%{opacity:0}}
+@keyframes flow{to{stroke-dashoffset:-24}}
+@keyframes glow{0%,60%,100%{box-shadow:0 0 0 0 rgba(226,149,2,0)}30%{box-shadow:0 0 0 8px rgba(226,149,2,.25)}}
+.float{animation:float 6s ease-in-out infinite}.bar{animation:bar 5s ease-in-out infinite}.pop{animation:pop 5s ease-in-out infinite}
+.flow{stroke-dasharray:6 6;animation:flow 1s linear infinite}.glow{animation:glow 3s ease-in-out infinite}
+.bh .hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);grid-template-areas:"txt ph" "cta ph";column-gap:56px;align-items:center}
+@media (max-width: 860px){.bh .hero{grid-template-columns:minmax(0,1fr);grid-template-areas:"txt" "ph" "cta"}.chipL{left:-24px!important;top:200px!important}.chipR{right:-16px!important}}
+.bh details summary{cursor:pointer;list-style:none;min-height:44px;display:flex;align-items:center}.bh details summary::-webkit-details-marker{display:none}
+@media (prefers-reduced-motion: reduce){.hin,.phone,.shot,.rv,.w,.float,.bar,.pop,.flow,.glow{animation:none!important}.bar{width:100%}.pop{opacity:1}.card,.card:hover{transition:none;transform:none}}
 `;
+  const LOGOS = '<img class="bh-sombre" src="assets/logo-been11-sombre.svg" alt="Been11" width="124" height="34"><img class="bh-clair" src="assets/logo-been11-clair.svg" alt="Been11" width="124" height="34">';
+  const PAGE = `
+<div class="bh" lang="fr">
+<header style="border-bottom: 1px solid var(--line); background: var(--bg)">
+<div style="max-width: 1200px; margin: 0 auto; padding: 18px 32px; display: flex; align-items: center; justify-content: space-between; gap: 16px">
+<span class="bh-logo">@LOGOS@</span>
+<div style="display: flex; align-items: center; gap: 12px">
+<a href="#demo" data-bh="ancre:demo" style="text-decoration: none; white-space: nowrap; background: var(--band); color: #FDEBB8; padding: 12px 18px; border-radius: 999px; font-size: 15px; font-weight: 600">Essai gratuit</a>
+<button type="button" data-bh="menu" class="bh-burger" aria-label="Ouvrir le menu" aria-expanded="false" style="width: 48px; height: 48px; border-radius: 999px; border: 1.5px solid var(--ink); background: var(--bg); display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+<span class="bh-icoX" hidden><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4l12 12M16 4L4 16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
+<span class="bh-icoM"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
+</button>
+</div>
+</div>
+<nav class="bh-menu" hidden aria-label="Menu principal" style="border-top: 1px solid var(--line)">
+<div style="max-width: 1200px; margin: 0 auto; padding: 24px 32px 32px; display: flex; flex-direction: column; gap: 6px; font-size: 24px; font-weight: 600">
+<a href="#solution" data-bh="ancre:solution" data-close style="text-decoration: none; padding: 10px 0">La solution</a>
+<a href="#metiers" data-bh="ancre:metiers" data-close style="text-decoration: none; padding: 10px 0">Pour qui</a>
+<a href="#faq" data-bh="ancre:faq" data-close style="text-decoration: none; padding: 10px 0">Questions fréquentes</a>
+<button type="button" class="bh-nu" data-bh="go" style="padding: 10px 0; color: var(--gold); text-align: left; font-size: 24px; font-weight: 600">Se connecter</button>
+</div>
+</nav>
+</header>
+<main><section class="hero" style="max-width: 1200px; margin: 0 auto; padding: 88px 32px 96px">
+<div style="grid-area: txt; min-width: 0">
+<h1 style="margin: 0; font-size: clamp(42px, 5.6vw, 78px) !important; line-height: 1.04 !important; font-weight: 700 !important; letter-spacing: -0.03em !important"><span class="w" style="animation-delay: 0.08s">Plateforme</span> <span class="w" style="animation-delay: 0.17s">collaborative</span> <span class="w" style="animation-delay: 0.26s">de</span> <span class="w" style="animation-delay: 0.35s">suivi</span> <span class="w" style="animation-delay: 0.44s">de</span> <span class="w" style="animation-delay: 0.53s">chantier</span></h1>
+<p class="hin d2" style="margin: 28px 0 0; font-size: clamp(22px, 2.3vw, 29px); line-height: 1.3; font-weight: 600; color: var(--gold)">Tous les intervenants du chantier, sur les mêmes données.</p>
+<p class="hin d3" style="margin: 18px 0 0; max-width: 560px; font-size: 19px; line-height: 1.55; color: var(--soft)">Plans, avancement, devis et planning réunis au même endroit. Chaque avancement saisi sur le terrain est visible par tous, sans ressaisie.</p>
+</div>
+<div class="hin d3" style="grid-area: cta; min-width: 0; margin-top: 36px; display: flex; flex-wrap: wrap; gap: 14px">
+<a href="#demo" data-bh="ancre:demo" style="text-decoration: none; background: #E29502; color: #1C140B; padding: 17px 30px; border-radius: 999px; font-size: 17px; font-weight: 600">Essayer gratuitement pendant un mois</a>
+<a href="#demo" data-bh="ancre:demo" style="text-decoration: none; border: 1.5px solid var(--ink); padding: 16px 30px; border-radius: 999px; font-size: 17px; font-weight: 600">Demander une démonstration</a>
+</div>
+<div style="grid-area: ph; min-width: 0; display: flex; justify-content: center; padding: 40px 0">
+<div class="phone" style="position: relative">
+<div class="float">
+<div style="color: #271D11; width: 280px; background: #271D11; border-radius: 46px; padding: 12px; box-shadow: 0 30px 60px rgba(39,29,17,.22)">
+<div style="background: #FFFFFF; border-radius: 35px; overflow: hidden">
+<div style="padding: 22px 20px 14px; display: flex; align-items: center; justify-content: space-between">
+<div><p style="margin: 0; font-size: 12px; font-weight: 600; color: #8A5A00">R+0 · Faux plafonds</p><p style="margin: 4px 0 0; font-size: 17px; font-weight: 700">Pointer l'avancement</p></div>
+<img src="assets/logo-been11-clair.svg" alt="" width="58" height="16" style="height: 16px; width: auto">
+</div>
+<img src="assets/accueil/telephone.webp" width="740" height="794" decoding="async" alt="Pointage de l'avancement des ouvrages depuis le téléphone : à faire, en cours, fait ou en pourcentage" style="display: block; width: 100%; height: auto">
+<div style="padding: 16px 18px 22px"><div style="background: #E29502; color: #271D11; text-align: center; padding: 13px; border-radius: 999px; font-size: 14px; font-weight: 700">Envoyer le reporting</div></div>
+</div>
+</div>
+</div>
+<div aria-hidden="true" class="chipL" style="position: absolute; left: -70px; top: 230px; width: 210px; background: var(--bg); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; box-shadow: 0 16px 36px rgba(39,29,17,.14)">
+<p style="margin: 0; font-size: 12px; font-weight: 600; color: var(--gold)">T-004 · Plafond</p>
+<p style="margin: 4px 0 10px; font-size: 14px; font-weight: 700">Avancement saisi</p>
+<div style="height: 8px; background: var(--line); border-radius: 99px; overflow: hidden"><div class="bar" style="height: 100%; background: #E29502; border-radius: 99px"></div></div>
+</div>
+<div aria-hidden="true" class="pop chipR" style="position: absolute; right: -60px; bottom: 150px; display: flex; align-items: center; gap: 10px; background: var(--band); color: #FDEBB8; border-radius: 999px; padding: 12px 18px; font-size: 14px; font-weight: 600; box-shadow: 0 16px 36px rgba(39,29,17,.2)">
+<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="9" fill="#E29502"/><path d="M5 9.5l2.5 2.5L13 6.5" fill="none" stroke="#271D11" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Devis et planning à jour
+</div>
+</div>
+</div>
+</section>
+<section style="background: var(--tint)">
+<div style="max-width: 1200px; margin: 0 auto; padding: 104px 32px">
+<p class="rv" style="margin: 0 0 16px; font-size: 14px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--gold)">Le constat</p>
+<h2 class="rv" style="margin: 0; font-size: clamp(30px, 3.8vw, 50px) !important; line-height: 1.08 !important; font-weight: 700 !important; letter-spacing: -0.02em !important; max-width: 900px">Sur un chantier, l'information se perd entre le terrain et le bureau.</h2>
+<div class="rv" style="margin-top: 56px; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 40px">
+<div style="border-top: 2px solid var(--ink); padding-top: 24px"><h3 style="margin: 0; font-size: 22px !important; font-weight: 700 !important">Les avancements se ressaisissent</h3><p style="margin: 12px 0 0; font-size: 17px; line-height: 1.55; color: var(--soft)">Pointés sur le terrain, puis recopiés au bureau pour le suivi et la situation de fin de mois.</p></div>
+<div style="border-top: 2px solid var(--ink); padding-top: 24px"><h3 style="margin: 0; font-size: 22px !important; font-weight: 700 !important">Chacun travaille sur sa version</h3><p style="margin: 12px 0 0; font-size: 17px; line-height: 1.55; color: var(--soft)">Plans, devis et planning vivent dans des fichiers séparés, rarement à jour en même temps.</p></div>
+<div style="border-top: 2px solid var(--ink); padding-top: 24px"><h3 style="margin: 0; font-size: 22px !important; font-weight: 700 !important">Les documents se refont à la main</h3><p style="margin: 12px 0 0; font-size: 17px; line-height: 1.55; color: var(--soft)">Reportings, devis et notes de calcul se reconstruisent à chaque étape du projet.</p></div>
+</div>
+</div>
+</section>
+<section style="background: var(--band); color: #FDEBB8">
+<div style="max-width: 980px; margin: 0 auto; padding: 112px 32px">
+<p class="rv" style="margin: 0 0 16px; font-size: 14px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--gold); color: #E29502">Ce que ça coûte</p>
+<h2 class="rv" style="margin: 0; font-size: clamp(30px, 3.8vw, 50px) !important; line-height: 1.08 !important; font-weight: 700 !important; letter-spacing: -0.02em !important">Et chaque ressaisie se paie.</h2>
+<div style="margin-top: 48px">
+<p class="rv" style="margin: 0; padding: 26px 0; border-top: 1px solid rgba(253,235,184,.22); font-size: clamp(20px, 2vw, 26px); line-height: 1.4; font-weight: 600">Des heures perdues, chaque fin de mois, à reconstituer ce qui a été fait.</p>
+<p class="rv" style="margin: 0; padding: 26px 0; border-top: 1px solid rgba(253,235,184,.22); font-size: clamp(20px, 2vw, 26px); line-height: 1.4; font-weight: 600">Des décisions prises sur des chiffres déjà dépassés.</p>
+<p class="rv" style="margin: 0; padding: 26px 0; border-top: 1px solid rgba(253,235,184,.22); font-size: clamp(20px, 2vw, 26px); line-height: 1.4; font-weight: 600">Des écarts entre ce qui est réalisé, ce qui est prévu et ce qui est facturé.</p>
+</div>
+</div>
+</section>
+<section id="solution" style="max-width: 1200px; margin: 0 auto; padding: 112px 32px 104px; text-align: center">
+<p class="rv" style="margin: 0 0 16px; font-size: 14px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--gold)">La solution</p>
+<h2 class="rv" style="margin: 0; font-size: clamp(30px, 3.8vw, 50px) !important; line-height: 1.08 !important; font-weight: 700 !important; letter-spacing: -0.02em !important; max-width: 920px; margin-left: auto; margin-right: auto">Been11 réunit tout le chantier dans une seule plateforme, à jour en temps réel.</h2>
+<p class="rv" style="margin: 24px auto 0; max-width: 700px; font-size: 20px; line-height: 1.55; color: var(--soft)">Le plan devient le point de départ commun. Dès qu'un avancement est saisi, chaque intervenant voit la même information, au bureau comme sur le chantier.</p>
+<div class="shot" style="margin: 64px auto 0; max-width: 1080px; border-radius: 22px; padding: 10px; background: var(--band)">
+<img src="assets/accueil/plateforme.webp" width="1600" height="846" decoding="async" alt="Plateforme Been11 : plan d'un niveau avec l'avancement de chaque ouvrage par corps d'état" style="display: block; width: 100%; height: auto; border-radius: 14px">
+</div>
+<div class="rv" style="margin-top: 88px; display: flex; flex-direction: column; align-items: center; gap: 14px">
+<h3 style="margin: 0 0 12px; font-size: clamp(24px, 2.4vw, 32px) !important; font-weight: 700 !important">Un ouvrage avance, tout se met à jour.</h3>
+<div class="glow" style="background: var(--band); color: #FDEBB8; padding: 16px 26px; border-radius: 999px; font-size: 18px; font-weight: 600; animation-delay: 0s">L'ouvrage, pointé sur le plan</div>
+<svg width="28" height="44" viewBox="0 0 28 44" aria-hidden="true"><path class="flow" d="M14 2v32" fill="none" stroke="#E29502" stroke-width="3" stroke-linecap="round"/><path d="M5 31l9 10 9-10" fill="none" stroke="#E29502" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 14px"><div class="glow" style="border: 1.5px solid var(--ink); padding: 16px 26px; border-radius: 999px; font-size: 18px; font-weight: 600; animation-delay: 0.6s">Devis et CCTP</div><div class="glow" style="border: 1.5px solid var(--ink); padding: 16px 26px; border-radius: 999px; font-size: 18px; font-weight: 600; animation-delay: 0.9s">Planning</div><div class="glow" style="border: 1.5px solid var(--ink); padding: 16px 26px; border-radius: 999px; font-size: 18px; font-weight: 600; animation-delay: 1.2s">Reporting</div></div>
+<p style="margin: 18px 0 0; max-width: 620px; font-size: 18px; line-height: 1.55; color: var(--soft)">Chaque ouvrage est relié à sa ligne de devis et à sa tâche de planning. Quand il avance, le reste suit.</p>
+</div>
+</section>
+<section style="border-top: 1px solid var(--line)">
+<div style="max-width: 1200px; margin: 0 auto; padding: 96px 32px">
+<p class="rv" style="margin: 0 0 16px; font-size: 14px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--gold)">Comment ça marche</p>
+<h2 class="rv" style="margin: 0; font-size: clamp(30px, 3.8vw, 50px) !important; line-height: 1.08 !important; font-weight: 700 !important; letter-spacing: -0.02em !important">Trois étapes, sans rien ressaisir.</h2>
+<div style="margin-top: 48px; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 40px">
+<div class="rv"><p style="margin: 0; font-size: 44px; font-weight: 700; color: #E29502">1</p><h3 style="margin: 8px 0 0; font-size: 22px !important; font-weight: 700 !important">Déposez le plan</h3><p style="margin: 10px 0 0; font-size: 17px; line-height: 1.55; color: var(--soft)">Importez votre plan, ou dessinez directement les pièces, les zones et les ouvrages.</p></div>
+<div class="rv"><p style="margin: 0; font-size: 44px; font-weight: 700; color: #E29502">2</p><h3 style="margin: 8px 0 0; font-size: 22px !important; font-weight: 700 !important">Suivez sur le terrain</h3><p style="margin: 10px 0 0; font-size: 17px; line-height: 1.55; color: var(--soft)">Chacun voit ce qu'il a à faire et met à jour l'avancement en un geste, même sans réseau.</p></div>
+<div class="rv"><p style="margin: 0; font-size: 44px; font-weight: 700; color: #E29502">3</p><h3 style="margin: 8px 0 0; font-size: 22px !important; font-weight: 700 !important">Générez le document</h3><p style="margin: 10px 0 0; font-size: 17px; line-height: 1.55; color: var(--soft)">Reporting, devis ou note de calcul : le document se crée à partir de ce qui a été saisi.</p></div>
+</div>
+</div>
+</section>
+<section id="metiers" style="background: var(--sand)">
+<div style="max-width: 1200px; margin: 0 auto; padding: 104px 32px">
+<p class="rv" style="margin: 0 0 16px; font-size: 14px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--gold)">Pour qui</p>
+<h2 class="rv" style="margin: 0; font-size: clamp(30px, 3.8vw, 50px) !important; line-height: 1.08 !important; font-weight: 700 !important; letter-spacing: -0.02em !important">Un espace pour chaque métier du chantier.</h2>
+<p class="rv" style="margin: 18px 0 0; max-width: 600px; font-size: 19px; line-height: 1.5; color: var(--soft)">Chacun retrouve les outils de son métier, et tous partagent les mêmes données.</p>
+<div class="rv" style="margin-top: 48px; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px">
+<a href="#demo" data-bh="ancre:demo" data-metier="entreprise_generale" class="card" style="text-decoration: none; background: var(--bg); border-radius: 22px; overflow: hidden; display: flex; flex-direction: column">
+<img src="assets/accueil/plateforme.webp" width="1600" height="846" decoding="async" alt="Suivi d'avancement des ouvrages sur le plan" style="display: block; width: 100%; height: 190px; object-fit: cover; object-position: left top">
+<div style="padding: 28px; display: flex; flex-direction: column; gap: 10px; flex-grow: 1">
+<p style="margin: 0; font-size: 14px; font-weight: 600; color: var(--gold)">Entreprise générale, conducteur de travaux</p>
+<h3 style="margin: 0; font-size: 24px !important; line-height: 1.2 !important; font-weight: 700 !important">Vous pilotez des chantiers</h3>
+<p style="margin: 0; font-size: 17px; line-height: 1.5; color: var(--soft); flex-grow: 1">Suivez l'avancement de chaque ouvrage et gardez plans, devis et planning à jour.</p>
+<span style="margin-top: 8px; font-size: 16px; font-weight: 600">Découvrir cet espace →</span>
+</div>
+</a>
+<a href="#demo" data-bh="ancre:demo" data-metier="bureau_etudes" class="card" style="text-decoration: none; background: var(--bg); border-radius: 22px; overflow: hidden; display: flex; flex-direction: column">
+<img src="assets/accueil/poutre.webp" width="1600" height="644" decoding="async" alt="Calcul d'une poutre en béton armé saisi sur le schéma" style="display: block; width: 100%; height: 190px; object-fit: cover; object-position: center top">
+<div style="padding: 28px; display: flex; flex-direction: column; gap: 10px; flex-grow: 1">
+<p style="margin: 0; font-size: 14px; font-weight: 600; color: var(--gold)">Bureau d'études structure</p>
+<h3 style="margin: 0; font-size: 24px !important; line-height: 1.2 !important; font-weight: 700 !important">Vous dimensionnez des structures</h3>
+<p style="margin: 0; font-size: 17px; line-height: 1.5; color: var(--soft); flex-grow: 1">Dimensionnez la structure et produisez notes de calcul et plans de ferraillage.</p>
+<span style="margin-top: 8px; font-size: 16px; font-weight: 600">Découvrir cet espace →</span>
+</div>
+</a>
+<a href="#demo" data-bh="ancre:demo" data-metier="nettoyage" class="card" style="text-decoration: none; background: var(--bg); border-radius: 22px; overflow: hidden; display: flex; flex-direction: column">
+<img src="assets/accueil/nettoyage.webp" width="1482" height="561" decoding="async" alt="Liste des demandes d'intervention de nettoyage" style="display: block; width: 100%; height: 190px; object-fit: cover; object-position: left top">
+<div style="padding: 28px; display: flex; flex-direction: column; gap: 10px; flex-grow: 1">
+<p style="margin: 0; font-size: 14px; font-weight: 600; color: var(--gold)">Société de nettoyage</p>
+<h3 style="margin: 0; font-size: 24px !important; line-height: 1.2 !important; font-weight: 700 !important">Vous organisez des interventions</h3>
+<p style="margin: 0; font-size: 17px; line-height: 1.5; color: var(--soft); flex-grow: 1">Organisez vos interventions et suivez la présence de vos agents.</p>
+<span style="margin-top: 8px; font-size: 16px; font-weight: 600">Découvrir cet espace →</span>
+</div>
+</a>
+</div>
+</div>
+</section>
+<section style="max-width: 1200px; margin: 0 auto; padding: 104px 32px">
+<p class="rv" style="margin: 0 0 16px; font-size: 14px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--gold)">Tout en un</p>
+<h2 class="rv" style="margin: 0; font-size: clamp(30px, 3.8vw, 50px) !important; line-height: 1.08 !important; font-weight: 700 !important; letter-spacing: -0.02em !important; max-width: 820px">Ce que vous gériez dans plusieurs outils, au même endroit.</h2>
+<div class="rv" style="margin-top: 48px; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 36px">
+<div style="border-top: 2px solid #E29502; padding-top: 22px; display: flex; flex-direction: column; gap: 8px"><h3 style="margin: 0 0 6px; font-size: 22px !important; font-weight: 700 !important">Piloter</h3><p style="margin: 0; font-size: 16px; line-height: 1.5; color: var(--soft)">Plans, zones et ouvrages</p><p style="margin: 0; font-size: 16px; line-height: 1.5; color: var(--soft)">Avancement en un geste</p><p style="margin: 0; font-size: 16px; line-height: 1.5; color: var(--soft)">Tableau de bord réalisé / prévu</p></div>
+<div style="border-top: 2px solid #E29502; padding-top: 22px; display: flex; flex-direction: column; gap: 8px"><h3 style="margin: 0 0 6px; font-size: 22px !important; font-weight: 700 !important">Chiffrer</h3><p style="margin: 0; font-size: 16px; line-height: 1.5; color: var(--soft)">Devis et CCTP reliés aux ouvrages</p><p style="margin: 0; font-size: 16px; line-height: 1.5; color: var(--soft)">Planning relié à l'avancement</p></div>
+<div style="border-top: 2px solid #E29502; padding-top: 22px; display: flex; flex-direction: column; gap: 8px"><h3 style="margin: 0 0 6px; font-size: 22px !important; font-weight: 700 !important">Produire</h3><p style="margin: 0; font-size: 16px; line-height: 1.5; color: var(--soft)">Reporting PDF par mail ou SMS</p><p style="margin: 0; font-size: 16px; line-height: 1.5; color: var(--soft)">Notes de calcul Eurocode 2 et BAEL</p><p style="margin: 0; font-size: 16px; line-height: 1.5; color: var(--soft)">Plans de ferraillage, export A4 à A0</p></div>
+<div style="border-top: 2px solid #E29502; padding-top: 22px; display: flex; flex-direction: column; gap: 8px"><h3 style="margin: 0 0 6px; font-size: 22px !important; font-weight: 700 !important">Organiser</h3><p style="margin: 0; font-size: 16px; line-height: 1.5; color: var(--soft)">Pointage des équipes</p><p style="margin: 0; font-size: 16px; line-height: 1.5; color: var(--soft)">Documents classés par indice et par lot</p></div>
+</div>
+</section>
+<section style="background: var(--band); color: #FDEBB8">
+<div style="max-width: 1200px; margin: 0 auto; padding: 64px 32px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 32px; text-align: center">
+<div><p style="margin: 0; font-size: 34px; font-weight: 700; color: #E29502">1 mois</p><p style="margin: 6px 0 0; font-size: 17px">d'essai gratuit</p></div><div><p style="margin: 0; font-size: 34px; font-weight: 700; color: #E29502">3 écrans</p><p style="margin: 6px 0 0; font-size: 17px">ordinateur, tablette et téléphone</p></div><div><p style="margin: 0; font-size: 34px; font-weight: 700; color: #E29502">Hors réseau</p><p style="margin: 6px 0 0; font-size: 17px">l'application se rouvre sur chantier</p></div><div><p style="margin: 0; font-size: 34px; font-weight: 700; color: #E29502">A4 à A0</p><p style="margin: 6px 0 0; font-size: 17px">exports PDF prêts pour l'exécution</p></div>
+</div>
+</section>
+<section style="max-width: 1200px; margin: 0 auto; padding: 104px 32px 0">
+<div style="display: flex; flex-wrap: wrap; gap: 56px; align-items: center">
+<div style="flex: 1 1 460px; min-width: 0">
+<p class="rv" style="margin: 0 0 16px; font-size: 14px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--gold)">Qui est derrière Been11</p>
+<h2 class="rv" style="margin: 0; font-size: clamp(30px, 3.8vw, 50px) !important; line-height: 1.08 !important; font-weight: 700 !important; letter-spacing: -0.02em !important">Conçu par un ingénieur, pour le terrain.</h2>
+<p class="rv" style="margin: 22px 0 0; font-size: 19px; line-height: 1.6; color: var(--soft)">Been11 a été conçu par un ingénieur en génie civil, à partir des situations rencontrées sur les chantiers.</p>
+<p class="rv" style="margin: 18px 0 0; font-size: 15px; line-height: 1.5; color: var(--gold)">Les résultats de calcul sont à faire valider par un ingénieur structure avant exécution.</p>
+</div>
+</div>
+</section>
+<section id="faq" style="max-width: 860px; margin: 0 auto; padding: 104px 32px 0">
+<h2 class="rv" style="margin: 0; font-size: clamp(30px, 3.8vw, 50px) !important; line-height: 1.08 !important; font-weight: 700 !important; letter-spacing: -0.02em !important; text-align: center">Questions fréquentes</h2>
+<div class="bh-plier"><button type="button" data-bh="deplier">Tout déplier</button><button type="button" data-bh="replier">Tout replier</button></div>
+<div style="margin-top: 16px; border-top: 1px solid var(--line)">
+<details class="rv" style="border-bottom: 1px solid var(--line); padding: 24px 0"><summary style="font-size: 20px; font-weight: 600">À qui s'adresse Been11 ?</summary><p style="margin: 14px 0 0; font-size: 17px; line-height: 1.6; color: var(--soft)">Aux entreprises générales et conducteurs de travaux, aux bureaux d'études structure et aux sociétés de nettoyage. Chaque métier dispose de son propre espace sur la plateforme.</p></details>
+<details class="rv" style="border-bottom: 1px solid var(--line); padding: 24px 0"><summary style="font-size: 20px; font-weight: 600">Peut-on l'essayer avant de s'abonner ?</summary><p style="margin: 14px 0 0; font-size: 17px; line-height: 1.6; color: var(--soft)">Oui, un essai gratuit d'un mois est proposé.</p></details>
+<details class="rv" style="border-bottom: 1px solid var(--line); padding: 24px 0"><summary style="font-size: 20px; font-weight: 600">Faut-il du réseau sur le chantier ?</summary><p style="margin: 14px 0 0; font-size: 17px; line-height: 1.6; color: var(--soft)">Non. L'application se rouvre sans réseau sur le chantier, sur ordinateur, tablette ou téléphone.</p></details>
+</div>
+</section>
+<section id="demo" style="max-width: 1200px; margin: 0 auto; padding: 104px 32px">
+<div style="display: flex; flex-wrap: wrap; gap: 56px; align-items: flex-start">
+<div style="flex: 1 1 380px; min-width: 0">
+<p class="rv" style="margin: 0 0 16px; font-size: 14px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--gold)">Passez à l'essai</p>
+<h2 class="rv" style="margin: 0; font-size: clamp(30px, 3.8vw, 50px) !important; line-height: 1.08 !important; font-weight: 700 !important; letter-spacing: -0.02em !important">Testez Been11 sur un vrai chantier, pendant un mois.</h2>
+<p class="rv" style="margin: 22px 0 0; font-size: 19px; line-height: 1.6; color: var(--soft)">Laissez vos coordonnées : nous vous présentons la plateforme sur votre métier, puis nous ouvrons votre essai gratuit.</p>
+</div>
+<form data-bh-demo class="rv" style="flex: 1 1 460px; min-width: 0; background: var(--tint); border-radius: 24px; padding: 36px; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 18px">
+<label for="bh-nom" style="display: flex; flex-direction: column; gap: 8px; font-size: 15px; font-weight: 600">Nom et prénom<input id="bh-nom" name="nom" autocomplete="name" maxlength="60" required type="text" style="width: 100%; box-sizing: border-box; padding: 15px 16px; border: 1.5px solid var(--line2); border-radius: 12px; font-size: 16px; font-family: inherit; color: var(--ink); background: var(--bg)"></label>
+<label for="bh-entreprise" style="display: flex; flex-direction: column; gap: 8px; font-size: 15px; font-weight: 600">Entreprise<input id="bh-entreprise" name="entreprise" autocomplete="organization" maxlength="60" type="text" style="width: 100%; box-sizing: border-box; padding: 15px 16px; border: 1.5px solid var(--line2); border-radius: 12px; font-size: 16px; font-family: inherit; color: var(--ink); background: var(--bg)"></label>
+<label for="bh-metier" style="display: flex; flex-direction: column; gap: 8px; font-size: 15px; font-weight: 600">Votre métier<select id="bh-metier" name="type" style="width: 100%; box-sizing: border-box; padding: 15px 16px; border: 1.5px solid var(--line2); border-radius: 12px; font-size: 16px; font-family: inherit; color: var(--ink); background: var(--bg)"><option value="entreprise_generale">Entreprise générale, conduite de travaux</option><option value="bureau_etudes">Bureau d'études structure</option><option value="nettoyage">Société de nettoyage</option></select></label>
+<label for="bh-tel" style="display: flex; flex-direction: column; gap: 8px; font-size: 15px; font-weight: 600">Téléphone<input id="bh-tel" name="telephone" autocomplete="tel" maxlength="40" type="tel" style="width: 100%; box-sizing: border-box; padding: 15px 16px; border: 1.5px solid var(--line2); border-radius: 12px; font-size: 16px; font-family: inherit; color: var(--ink); background: var(--bg)"></label>
+<label for="bh-email" style="display: flex; flex-direction: column; gap: 8px; font-size: 15px; font-weight: 600; grid-column: 1 / -1">E-mail professionnel<input id="bh-email" name="email" autocomplete="email" maxlength="160" required type="email" style="width: 100%; box-sizing: border-box; padding: 15px 16px; border: 1.5px solid var(--line2); border-radius: 12px; font-size: 16px; font-family: inherit; color: var(--ink); background: var(--bg)"></label>
+<p class="bh-msg" role="status" style="grid-column: 1 / -1"></p>
+<button type="submit" style="grid-column: 1 / -1; margin-top: 6px; border: 0; cursor: pointer; background: #E29502; color: #1C140B; padding: 18px 24px; border-radius: 999px; font-size: 17px; font-weight: 600; font-family: inherit">Demander ma démonstration</button>
+</form>
+</div>
+</section>
+</main>
+<footer style="background: var(--band); color: #FDEBB8">
+<div style="max-width: 1200px; margin: 0 auto; padding: 48px 32px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 24px; font-size: 15px">
+<img src="assets/logo-been11-sombre.svg" alt="Been11" width="109" height="30" style="height: 30px; width: auto">
+<div style="display: flex; flex-wrap: wrap; gap: 24px">
+<a href="confidentialite.html" target="_blank" rel="noopener" style="color: #FDEBB8; display: inline-flex; align-items: center; min-height: 44px">Confidentialité</a>
+</div>
+</div>
+</footer>
 
-  const E = s=>String(s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-  const LOGOS = '<img class="bh-sombre" src="assets/logo-been11-sombre.svg" alt="Been11" width="145" height="40"><img class="bh-clair" src="assets/logo-been11-clair.svg" alt="Been11" width="145" height="40">';
-  const GANTT = '<div class="bh-gantt" aria-hidden="true"><i></i><i></i><i></i><i></i></div>';
-  const CTA = '<button type="button" class="bh-cta" data-bh="go">'+'@DEMO@'+'</button><p class="bh-note">'+'@ESSAI@'+'</p>';
-  const lienBloc = ()=>'<div class="bh-lienbloc"><span class="bh-p">'+E(T('Plans et ouvrages'))+'</span><span class="bh-f" aria-hidden="true">⇄</span><span class="bh-p">'+E(T('Devis et CCTP'))+'</span><span class="bh-f" aria-hidden="true">⇄</span><span class="bh-p">'+E(T('Planning'))+'</span><p>'+E(T(LIEN_TXT))+'</p></div>';
-  /* grande capture de l'espace graphique en tête de page : chargée tout de suite (pas paresseuse), taille déclarée donc aucun décalage ; les pastilles qui pulsent sont décoratives */
-  const heroVis = ()=>{ const g = CAP.graphique, f = figure(g).replace('loading="lazy" decoding="async"','loading="eager" fetchpriority="high" decoding="async"');
-    return '<div class="bh-vis">'+f+'<span class="bh-pt" style="left:21%;top:31%" aria-hidden="true"></span><span class="bh-pt" style="left:56%;top:27%" aria-hidden="true"></span><span class="bh-pt" style="left:43%;top:62%" aria-hidden="true"></span></div>'; };
-  const cta = ()=>CTA.replace('@DEMO@',E(T('Demander une démo gratuite'))).replace('@ESSAI@',E(T('Essai gratuit d’un mois')));
-  /* une page par fonction : titre, capture de l'outil, lien avec le reste, rubriques repliées (Tout déplier / Tout replier) */
-  function vueFonction(f){
-    const etapes = f.etapes ? '<section class="bh-sec"><ol class="bh-etapes">'+f.etapes.map((e,i)=>'<li data-n="0'+(i+1)+'"><b>'+E(T(e[0]))+'</b><span>'+E(T(e[1]))+'</span></li>').join('')+'</ol></section>' : '';
-    return '<div class="bh-vue" data-v="'+f.id+'"><div class="bh-in"><button type="button" class="bh-retour" data-bh="vue:accueil">← '+E(T('Bibliothèque de projet'))+'</button>'
-      +'<section class="bh-hero"><div><h2 class="bh-titre" tabindex="-1" style="font-size:clamp(28px,6vw,52px)!important">'+f.titre+'</h2><p class="bh-sub">'+E(T(f.sous))+'</p>'+cta()+'</div>'+GANTT+'</section>'
-      +etapes
-      +'<section class="bh-sec"><div class="bh-deux"><div><h2>'+E(T('Ce que vous voyez'))+'</h2><ul class="bh-puces">'+f.puces.map(p=>'<li>'+p+'</li>').join('')+'</ul></div>'
-      +'<div class="bh-figs">'+f.figs.map(k=>figure(CAP[k])).join('')+'</div></div></section>'
-      +'<section class="bh-sec"><h2>'+E(T('Relié au reste'))+'</h2>'+lienBloc()+'</section>'
-      +'<section class="bh-sec"><h2>'+E(T('En détail'))+'</h2><div class="bh-plier"><button type="button" data-bh="deplier">'+E(T('Tout déplier'))+'</button><button type="button" data-bh="replier">'+E(T('Tout replier'))+'</button></div>'
-      +f.det.map(d=>'<details><summary>'+E(T(d[0]))+'</summary><p>'+E(T(d[1]))+'</p></details>').join('')+'</section></div></div>';
-  }
-
+</div>
+`;
   function html(){
-    const top = '<header class="bh-top">'+LOGOS+'<button type="button" class="bh-lien" data-bh="go">'+E(T('Se connecter'))+'</button></header>';
-    if(lang()==='ar'){
-      return '<div class="bh" lang="fr"><div class="bh-in">'+top+'<main class="bh-bientot"><h1>Been11</h1><p>'+E(T('Bientôt disponible'))+'</p><p lang="ar" dir="rtl">قريبًا</p></main></div></div>';
-    }
-    const cartes = FONCTIONS.map(f=>'<li><button type="button" class="bh-carte" data-bh="vue:'+f.id+'">'+IC[f.ic]+'<h3>'+E(T(f.nom))+'</h3><p>'+E(T(f.carte))+'</p><span class="bh-go">'+E(T('Découvrir'))+' →</span></button></li>').join('');
-    const esp = ESPACES.map(e=>'<li'+(e[2]?' class="bh-ici"':'')+'><h3>'+E(T(e[0]))+'</h3><p>'+E(T(e[1]))+'</p></li>').join('');
-    const accueil = '<div class="bh-vue" data-v="accueil"><div class="bh-in"><section class="bh-hero" aria-labelledby="bhH1"><div><h1 id="bhH1" tabindex="-1">'+E(T('Votre chantier,'))+' <b>'+E(T('suivi sur le plan.'))+'</b></h1>'
-      +'<p class="bh-sub">'+E(T('Pour les bureaux d’études, les entreprises générales et les entreprises de nettoyage : placez vos ouvrages sur le plan, le devis et le planning suivent leur avancement.'))+'</p>'+cta()+'</div>'+heroVis()+'</section>'
-      +'<section class="bh-sec" aria-labelledby="bhH0"><h2 id="bhH0">'+E(T('Tout est lié'))+'</h2>'+lienBloc()+'</section>'
-      +'<section class="bh-sec" aria-labelledby="bhH4"><h2 id="bhH4">'+E(T('Trois espaces, déjà disponibles'))+'</h2><ul class="bh-esp">'+esp+'</ul><div class="bh-figbe">'+figure(CAP.calcul)+'</div></section>'
-      +'<section class="bh-sec" aria-labelledby="bhH2"><h2 id="bhH2">'+E(T('Bibliothèque de projet'))+'</h2><p class="bh-sub" style="margin-bottom:20px">'+E(T('Pour l’entreprise générale : trois piliers, une page pour chacun.'))+'</p><ul class="bh-grid">'+cartes+'</ul></section>'
-      +'<section class="bh-fin" aria-labelledby="bhH3"><h2 id="bhH3">'+E(T('Prêt à essayer ?'))+'</h2>'+cta()+'</section></div></div>';
-    return '<div class="bh" lang="fr"><div class="bh-in">'+top+'</div><main>'+accueil+FONCTIONS.map(vueFonction).join('')+'</main>'
-      +'<footer class="bh-pied"><div class="bh-in"><span>© Been11</span><a href="confidentialite.html" target="_blank" rel="noopener">'+E(T('Confidentialité'))+'</a></div></footer></div>';
+    if(lang()==='ar') return '<div class="bh" lang="fr"><main style="padding:60px 20px;text-align:center"><span class="bh-logo" style="display:flex;justify-content:center">'+LOGOS+'</span><h1>Been11</h1><p>'+T('Bientôt disponible')+'</p><p lang="ar" dir="rtl">قريبًا</p><button type="button" class="bh-nu" data-bh="go" style="margin:20px auto;text-decoration:underline;color:var(--ink)">'+T('Se connecter')+'</button></main></div>';
+    return PAGE.replace('@LOGOS@', LOGOS);
   }
 
-  /* navigation interne (accueil <-> pages de fonction) et rubriques : un seul écouteur, aucun envoi de données */
+  /* menu, liens internes et questions : un seul écouteur, aucun envoi de données */
+  function menu(bh, ouvert){
+    const m=bh.querySelector('.bh-menu'), b=bh.querySelector('.bh-burger'); if(!m||!b) return;
+    m.hidden=!ouvert; bh.querySelector('.bh-icoM').hidden=ouvert; bh.querySelector('.bh-icoX').hidden=!ouvert;
+    b.setAttribute('aria-expanded', ouvert?'true':'false'); b.setAttribute('aria-label', ouvert?'Fermer le menu':'Ouvrir le menu');
+  }
   function clic(ev){
-    const b = ev.target && ev.target.closest && ev.target.closest('#pgAuth .bh [data-bh]'); if(!b) return;
+    const b = ev.target && ev.target.closest && ev.target.closest('.bh [data-bh]'); if(!b) return;
     const a = b.getAttribute('data-bh'), bh = b.closest('.bh');
-    if(a.indexOf('vue:')===0){
-      bh.setAttribute('data-vue', a.slice(4));
-      const s = document.getElementById('pgAuth'); if(s) s.scrollTop = 0;
-      try{ window.scrollTo(0,0); }catch(e){}
-      const cur = bh.querySelector('.bh-vue[data-v="'+a.slice(4)+'"] '+(a.slice(4)==='accueil'?'h1':'.bh-titre')); if(cur) try{ cur.focus({preventScroll:true}); }catch(e){}
-    } else if(a==='deplier' || a==='replier'){
-      b.closest('.bh-vue').querySelectorAll('details').forEach(d=>{ d.open = (a==='deplier'); });
+    if(a==='menu'){ menu(bh, bh.querySelector('.bh-menu').hidden); }
+    else if(a.indexOf('ancre:')===0){
+      ev.preventDefault(); menu(bh,false);
+      const m=b.getAttribute('data-metier'), s=bh.querySelector('select[name=type]'); if(m&&s) s.value=m;
+      const c=bh.querySelector('#'+a.slice(6)); if(c) c.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
     }
+    else if(a==='deplier' || a==='replier'){ bh.querySelectorAll('details').forEach(d=>{ d.open = (a==='deplier'); }); }
   }
 
-  /* visionneuse : l'image s'ouvre en grand ; fermeture au clic extérieur, avec Échap ou avec le bouton */
-  let vis = null, vOri = null;
-  function fermer(){ if(!vis) return; vis.remove(); vis = null; document.removeEventListener('keydown', touche, true); try{ if(vOri&&vOri.focus) vOri.focus(); }catch(e){} vOri = null; }
-  function touche(e){ if(e.key==='Escape'||e.key==='Esc'){ e.preventDefault(); e.stopPropagation(); fermer(); } else if(e.key==='Tab'&&vis){ e.preventDefault(); const x=vis.querySelector('.bh-x'); if(x) x.focus(); } }
-  function ouvrir(btn){
-    fermer(); vOri = btn; const im = btn.querySelector('img'), n = btn.getAttribute('data-bh-zoom');
-    const d = document.createElement('div'); d.id = 'bhVis'; d.setAttribute('role','dialog'); d.setAttribute('aria-modal','true'); d.setAttribute('aria-label', im ? im.alt : '');
-    d.innerHTML = '<button type="button" class="bh-x" aria-label="'+E(T('Fermer'))+'">&#10005;</button><picture><source type="image/webp" srcset="'+IMG+E(n)+'.webp"><img src="'+IMG+E(n)+'.png" alt="'+E(im?im.alt:'')+'"></picture>';
-    d.addEventListener('click', e=>{ if(!e.target.closest('img')) fermer(); });
-    document.body.appendChild(d); vis = d; document.addEventListener('keydown', touche, true);
-    const x = d.querySelector('.bh-x'); if(x) x.focus();
-  }
-  document.addEventListener('click', e=>{ const b = e.target.closest && e.target.closest('[data-bh-zoom]'); if(b && document.getElementById('pgAuth')) ouvrir(b); });
   let st = null;
   function installeStyle(){ if(st) return; st = document.createElement('style'); st.id = 'beenAccueilCss'; st.textContent = css; document.head.appendChild(st); document.addEventListener('click', clic); }
-  window.BeenAccueil = { html:html, fermerVisionneuse:fermer, css:css, voir:voir, permis:permis, passe:passe, oublie:oublie, langue:lang, style:installeStyle };
+  window.BeenAccueil = { html:html, css:css, voir:voir, permis:permis, passe:passe, oublie:oublie, langue:lang, style:installeStyle };
 })();

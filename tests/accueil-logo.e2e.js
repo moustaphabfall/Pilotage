@@ -40,43 +40,52 @@ const EXT=new Set(['cdn.jsdelivr.net','fonts.googleapis.com','fonts.gstatic.com'
    return r.fulfill({status:200,contentType:'application/json',body:'{}'}); });
   return {c,ext};
  }
- for(const [w,h] of [[390,800],[820,1100],[1180,820]]){
+ for(const [w,h] of [[360,740],[390,844],[600,900],[820,1100],[1024,768],[1180,820],[844,390]]){
   for(const mode of ['sombre','clair']){
-   const {c,ext}=await ctx(w,h,{scheme:mode==='sombre'?'dark':'light',theme:mode==='sombre'?'sombre':''}); const p=await c.newPage(); const errs=[]; p.on('pageerror',e=>errs.push(e.message)); const tg=w+' px '+mode;
-   await p.goto(URL_); await p.waitForSelector('#pgAuth .bh',{timeout:15000}).catch(()=>{});
-   const v=await p.evaluate(()=>{ const q=s=>document.querySelector(s); const bh=q('#pgAuth .bh'); if(!bh) return null; const vis=e=>{ const r=e.getBoundingClientRect(), cs=getComputedStyle(e); return r.width>0&&r.height>0&&cs.display!=='none'&&cs.visibility!=='hidden'; };
-    const btns=[...document.querySelectorAll('#pgAuth button, #pgAuth a')].filter(vis).map(e=>{ const r=e.getBoundingClientRect(); return [e.textContent.trim(),Math.round(r.width),Math.round(r.height)]; });
-    const imgs=[...document.querySelectorAll('#pgAuth .bh-top img')].filter(vis);
-    return {h1:[...document.querySelectorAll('#pgAuth h1')].map(e=>e.textContent), nh1:document.querySelectorAll('#pgAuth h1').length, h2:document.querySelectorAll('#pgAuth h2').length, h3:document.querySelectorAll('#pgAuth .bh-grid h3').length, txt:bh.innerText, btns, imgs:imgs.length, imgOk:imgs.every(i=>i.naturalWidth>0), lang:bh.getAttribute('lang'), bg:getComputedStyle(bh).backgroundColor, ink:getComputedStyle(bh).color, sw:document.getElementById('pgAuth').scrollWidth, cw:document.getElementById('pgAuth').clientWidth, font:getComputedStyle(bh).fontFamily, title:document.title}; });
-   ok(!!v,tg+' : l\'accueil s\'affiche pour un visiteur non connecté'); if(!v){ await c.close(); continue; }
-   ok(v.nh1===1&&/Votre chantier, suivi sur le plan/.test(v.h1[0]),tg+' : accroche en titre principal');
-   ok(v.h2>=2&&v.h3===3,tg+' : titres hiérarchisés, 3 pages de la bibliothèque ('+v.h3+')');
-   ok(/Demander une démo gratuite/.test(v.txt)&&/Essai gratuit d.un mois/.test(v.txt)&&/Se connecter/.test(v.txt),tg+' : bouton de démo, mention d\'essai, lien de connexion');
-   ok(!/\bTEST\b/.test(v.txt)&&v.title==='Been11',tg+' : aucun « TEST », titre « Been11 »');
-   ok(v.btns.every(x=>x[1]>=44&&x[2]>=44),tg+' : zones tactiles >= 44 px '+JSON.stringify(v.btns.filter(x=>x[1]<44||x[2]<44)));
-   ok(v.imgs===1&&v.imgOk,tg+' : un seul logo visible, chargé');
+   const {c,ext}=await ctx(w,h,{scheme:mode==='sombre'?'dark':'light',theme:mode==='sombre'?'sombre':''}); const p=await c.newPage(); const errs=[]; p.on('pageerror',e=>errs.push(e.message)); const tg=w+'x'+h+' '+mode;
+   await p.goto(URL_); await p.waitForSelector('#pgAuth .bh',{timeout:15000}).catch(()=>{}); await p.waitForTimeout(400);
+   const v=await p.evaluate(()=>{ const q=s=>[...document.querySelectorAll(s)]; const bh=document.querySelector('#pgAuth .bh'); if(!bh) return null; const vis=e=>{ const r=e.getBoundingClientRect(), cs=getComputedStyle(e); return r.width>0&&r.height>0&&cs.visibility!=='hidden'; };
+    const zones=q('#pgAuth header a, #pgAuth header button, #pgAuth .hero a, #pgAuth summary, #pgAuth .bh-plier button, #pgAuth input, #pgAuth select, #pgAuth form button, #pgAuth footer a').filter(vis).map(e=>{ const r=e.getBoundingClientRect(); return [(e.textContent||e.name||e.tagName).trim().slice(0,20),Math.round(r.width),Math.round(r.height)]; });
+    const logos=q('#pgAuth header .bh-logo img').filter(vis);
+    return {h1:q('#pgAuth h1').map(e=>e.textContent), h1g:getComputedStyle(q('#pgAuth h1')[0]).textAlign, h2s:q('#pgAuth h2').map(e=>parseFloat(getComputedStyle(e).fontSize)), txt:bh.textContent, zones, logos:logos.length, src:logos.length?logos[0].getAttribute('src'):'', bg:getComputedStyle(bh).backgroundColor, sw:document.getElementById('pgAuth').scrollWidth, cw:document.getElementById('pgAuth').clientWidth, font:getComputedStyle(bh).fontFamily, ouverts:q('#pgAuth details').filter(d=>d.open).length, title:document.title}; });
+   ok(!!v,tg+' : l\'accueil s\'affiche'); if(!v){ await c.close(); continue; }
+   ok(v.h1.length===1&&/Plateforme collaborative de suivi de chantier/.test(v.h1[0].replace(/\s+/g,' ')),tg+' : titre principal');
+   ok(v.h2s.length>=7&&v.h2s.every(x=>x>=28),tg+' : grands titres de la maquette '+v.h2s);
+   ok(!/\[[A-ZÉ]/.test(v.txt),tg+' : aucun champ « à compléter » affiché'); ok(!/\bTEST\b/.test(v.txt)&&v.title==='Been11',tg+' : titre « Been11 »');
+   ok(v.zones.every(x=>x[1]>=44&&x[2]>=44),tg+' : zones tactiles >= 44 px '+JSON.stringify(v.zones.filter(x=>x[1]<44||x[2]<44)));
+   ok(v.logos===1&&(mode==='sombre'?/sombre/:/clair/).test(v.src),tg+' : un seul logo, adapté au fond ('+v.logos+' '+v.src+')');
    ok(v.sw<=v.cw,tg+' : aucun défilement horizontal ('+v.sw+'/'+v.cw+')');
-   ok(v.lang==='fr'&&/Baloo/.test(v.font),tg+' : langue et police de la charte');
-   ok(mode==='sombre'?v.bg==='rgb(14, 14, 14)':v.bg==='rgb(255, 255, 255)',tg+' : fond noir en sombre, blanc en clair ('+v.bg+')');
-   if(mode==='clair'&&w===390){ /* clair : logo foncé */ const src=await p.evaluate(()=>{ const i=[...document.querySelectorAll('#pgAuth .bh-top img')].find(e=>e.getBoundingClientRect().width>0); return i.getAttribute('src'); }); ok(/clair/.test(src),tg+' : logo foncé sur fond clair'); }
-   if(mode==='sombre'&&w===390){ const src=await p.evaluate(()=>{ const i=[...document.querySelectorAll('#pgAuth .bh-top img')].find(e=>e.getBoundingClientRect().width>0); return i.getAttribute('src'); }); ok(/sombre/.test(src),tg+' : logo crème sur fond sombre'); }
-   if(w===390&&mode==='sombre'){
-    /* bouton de démo -> écran de connexion */
-    await p.click('#pgAuth .bh-hero .bh-cta'); await p.waitForSelector('#pgEm',{timeout:5000}).catch(()=>{});
-    const l=await p.evaluate(()=>({em:!!document.getElementById('pgEm'),pw:!!document.getElementById('pgPw'),home:!!document.querySelector('#pgAuth .bh'),h1:(document.querySelector('#pgAuth h1')||{}).textContent,req:!!document.getElementById('pgReq'),back:!!document.getElementById('pgHome'),logo:!!document.querySelector('#pgAuth .lgo img'),lg:[...document.querySelectorAll('#pgAuth .lgo img')].filter(i=>i.getBoundingClientRect().width>0).map(i=>i.naturalWidth>0)}));
-    ok(l.em&&l.pw&&!l.home&&l.h1==='Connexion',tg+' : le bouton de démo mène à l\'écran de connexion');
-    ok(l.req,tg+' : le parcours « Demander un accès » est toujours là'); ok(l.back&&l.logo&&l.lg.length===1&&l.lg[0],tg+' : bouton Retour et logo sur la connexion');
-    await p.screenshot({path:process.env.SHOTS?process.env.SHOTS+'connexion-sombre-390.png':'/tmp/x.png'});
+   ok(/Inter/.test(v.font)&&v.ouverts===0,tg+' : police locale, questions repliées');
+   ok(mode==='sombre'?v.bg==='rgb(21, 16, 10)':v.bg==='rgb(255, 255, 255)',tg+' : fond '+v.bg);
+   if(w===390){
+    await p.click('#pgAuth .bh-burger'); ok(await p.evaluate(()=>!document.querySelector('#pgAuth .bh-menu').hidden),tg+' : le menu s\'ouvre');
+    await p.click('#pgAuth .bh-menu [data-bh="ancre:faq"]'); await p.waitForTimeout(3000);  ok(await p.evaluate(()=>document.querySelector('#pgAuth .bh-menu').hidden&&Math.abs(document.getElementById('faq').getBoundingClientRect().top)<60),tg+' : le menu mène à la section et se referme');
+    await p.click('#pgAuth [data-bh=deplier]'); ok(await p.evaluate(()=>[...document.querySelectorAll('#pgAuth details')].every(d=>d.open)),tg+' : Tout déplier');
+    await p.click('#pgAuth [data-bh=replier]'); ok(await p.evaluate(()=>[...document.querySelectorAll('#pgAuth details')].every(d=>!d.open)),tg+' : Tout replier');
+    await p.click('#pgAuth .card[data-metier=nettoyage]'); await p.waitForTimeout(900); ok(await p.evaluate(()=>document.getElementById('bh-metier').value==='nettoyage'&&document.getElementById('demo').getBoundingClientRect().top<200),tg+' : une carte mène au formulaire, métier choisi');
+    /* formulaire : même action que « Demander un accès » */
+    let env=null; await p.route(/functions\/v1\/acces/,r=>{ env=JSON.parse(r.request().postData()); r.fulfill({contentType:'application/json',body:'{"ok":true}'}); });
+    await p.fill('#bh-nom','Awa Diop'); await p.fill('#bh-entreprise','Atelier test'); await p.fill('#bh-tel','0600000000'); await p.fill('#bh-email','awa@exemple.fr'); await p.click('#pgAuth form button[type=submit]'); await p.waitForTimeout(600);
+    ok(!!env&&env.action==='demande'&&env.email==='awa@exemple.fr'&&env.telephone==='0600000000'&&env.nom==='Awa Diop · Atelier test'&&env.type==='nettoyage',tg+' : demande envoyée '+JSON.stringify(env));
+    ok(await p.evaluate(()=>/a été envoyée/.test(document.querySelector('#pgAuth .bh-msg').textContent)&&document.getElementById('bh-email').value===''),tg+' : confirmation affichée, formulaire vidé');
+    /* Se connecter -> écran de connexion, puis retour */
+    await p.click('#pgAuth .bh-burger'); await p.click('#pgAuth .bh-menu [data-bh=go]'); await p.waitForSelector('#pgEm',{timeout:5000}).catch(()=>{});
+    ok(await p.evaluate(()=>!!document.getElementById('pgEm')&&!!document.getElementById('pgReq')&&!!document.getElementById('pgHome')),tg+' : « Se connecter » mène à la connexion');
     await p.click('#pgHome'); await p.waitForSelector('#pgAuth .bh',{timeout:3000}).catch(()=>{}); ok(await p.evaluate(()=>!!document.querySelector('#pgAuth .bh')),tg+' : Retour ramène à l\'accueil');
-    await p.click('#pgAuth .bh-top .bh-lien'); await p.waitForSelector('#pgEm',{timeout:3000}).catch(()=>{}); ok(await p.evaluate(()=>!!document.getElementById('pgEm')),tg+' : « Se connecter » mène aussi à la connexion');
-    await p.reload(); await p.waitForSelector('#pgEm',{timeout:8000}).catch(()=>{}); ok(await p.evaluate(()=>!!document.getElementById('pgEm')&&!document.querySelector('#pgAuth .bh')),tg+' : après le choix, un rechargement reste sur la connexion');
+    await p.click('#pgAuth .bh-burger'); await p.click('#pgAuth .bh-menu [data-bh=go]'); await p.waitForSelector('#pgEm',{timeout:3000}).catch(()=>{}); await p.reload(); await p.waitForSelector('#pgEm',{timeout:8000}).catch(()=>{}); ok(await p.evaluate(()=>!!document.getElementById('pgEm')&&!document.querySelector('#pgAuth .bh')),tg+' : après le choix, un rechargement reste sur la connexion');
    }
-   if(process.env.SHOTS){ if(w!==390||mode!=='sombre'){} }
    ok(errs.length===0,tg+' : aucune erreur de page '+errs.slice(0,2));
    const bad2=[...new Set(ext)].filter(h=>!EXT.has(h)); ok(bad2.length===0,tg+' : aucune requête externe nouvelle '+bad2);
    await c.close();
   }
  }
+ /* images de l'accueil : présentes, légères, gardées hors ligne ; réduction des animations */
+ for(const f of ['telephone','plateforme','poutre','nettoyage']){ const q='assets/accueil/'+f+'.webp'; ok(fs.existsSync(path.join(ROOT,q))&&fs.statSync(path.join(ROOT,q)).size<=250*1024&&sw.includes("'./"+q+"'"),'image '+f+' présente, légère, en cache'); }
+ for(const f of ['fonts/inter-latin.woff2','fonts/inter-latin-ext.woff2']) ok(sw.includes("'./"+f+"'"),'police en cache '+f);
+ { const {c}=await ctx(390,800); const p=await c.newPage(); await p.emulateMedia({reducedMotion:'reduce'}); await p.goto(URL_); await p.waitForSelector('#pgAuth .bh',{timeout:15000}).catch(()=>{}); await p.waitForTimeout(400);
+   ok(await p.evaluate(()=>[...document.querySelectorAll('#pgAuth .bh *')].every(e=>getComputedStyle(e).animationName==='none')),'animations coupées avec « réduire les animations »');
+   await p.evaluate(()=>document.querySelectorAll('#pgAuth img').forEach(i=>i.scrollIntoView())); await p.waitForTimeout(500);
+   ok(await p.evaluate(()=>[...document.querySelectorAll('#pgAuth img')].filter(i=>i.getBoundingClientRect().width>0).every(i=>i.complete&&i.naturalWidth>0)),'toutes les images se chargent'); await c.close(); }
  /* saut de l'accueil : ?connexion=1 */
  { const {c}=await ctx(390,800); const p=await c.newPage(); await p.goto(URL_+'?connexion=1'); await p.waitForSelector('#pgEm',{timeout:15000}).catch(()=>{}); ok(await p.evaluate(()=>!!document.getElementById('pgEm')&&!document.querySelector('#pgAuth .bh')),'?connexion=1 saute l\'accueil'); await c.close(); }
  /* liens existants : invitation, retour de connexion */
@@ -84,7 +93,7 @@ const EXT=new Set(['cdn.jsdelivr.net','fonts.googleapis.com','fonts.gstatic.com'
  /* utilisateur connecté : pas d'accueil */
  { const {c}=await ctx(1180,800,{session:true}); const p=await c.newPage(); await p.goto(URL_); await p.waitForTimeout(4000); ok(await p.evaluate(()=>!document.querySelector('.bh')&&!document.getElementById('pgEm')),'utilisateur connecté : pas d\'accueil ni d\'écran de connexion'); await c.close(); }
  /* arabe : « Bientôt disponible » */
- { const {c}=await ctx(390,800,{lang:'ar'}); const p=await c.newPage(); await p.goto(URL_); await p.waitForSelector('#pgAuth .bh',{timeout:15000}).catch(()=>{}); const t=await p.evaluate(()=>(document.querySelector('#pgAuth .bh')||{innerText:''}).innerText); ok(/Bientôt disponible|قريب/.test(t)&&!/démo gratuite/.test(t),'arabe : « Bientôt disponible »'); await c.close(); }
+ { const {c}=await ctx(390,800,{lang:'ar'}); const p=await c.newPage(); await p.goto(URL_); await p.waitForSelector('#pgAuth .bh',{timeout:15000}).catch(()=>{}); const t=await p.evaluate(()=>(document.querySelector('#pgAuth .bh')||{innerText:''}).innerText); ok(/Bientôt disponible|قريب/.test(t)&&!/Essai gratuit/.test(t),'arabe : « Bientôt disponible »'); await c.close(); }
  /* logo de la barre latérale : sombre, en clair comme en sombre, sans connexion en ligne (mode local) */
  for(const [th,sch] of [['','light'],['sombre','dark']]){ const {c}=await ctx(1180,800,{scheme:sch,theme:th,stub:false}); const p=await c.newPage(); const errs=[]; p.on('pageerror',e=>errs.push(e.message)); await p.goto(URL_); await p.waitForTimeout(2500);
   const s=await p.evaluate(()=>{ const i=document.querySelector('nav.tab-menu .sb-logo img'); if(!i) return null; const r=i.getBoundingClientRect(), nb=getComputedStyle(document.getElementById('tabMenu')).backgroundColor; return {w:Math.round(r.width),h:Math.round(r.height),ok:i.naturalWidth>0,src:i.getAttribute('src'),bg:nb,alt:i.alt}; });
