@@ -26,7 +26,7 @@ const EXT=new Set(['cdn.jsdelivr.net','fonts.googleapis.com','fonts.gstatic.com'
    await p.goto(URL_); await p.waitForSelector('#pgAuth .bh',{timeout:15000}).catch(()=>{}); await p.waitForTimeout(500);
    const v0=await p.evaluate(()=>{ const bh=document.querySelector('#pgAuth .bh'); const vis=e=>{ const r=e.getBoundingClientRect(); return r.width>0&&r.height>0; }; return {acc:vis(bh.querySelector('[data-v=accueil]')), autres:[...bh.querySelectorAll('.bh-vue:not([data-v=accueil])')].some(vis), txt:bh.querySelector('[data-v=accueil]').innerText}; });
    ok(v0.acc&&!v0.autres,tg+' : seul l\'accueil est visible au départ');
-   ok(/Entreprise générale/.test(v0.txt)&&/Bureau d.études/.test(v0.txt)&&/Nettoyage/.test(v0.txt),tg+' : les trois espaces');
+   ok(/Entreprise générale/.test(v0.txt)&&/Bureau d.études/.test(v0.txt)&&/nettoyage/i.test(v0.txt)&&/bureaux d.études, les entreprises générales et les entreprises de nettoyage/.test(v0.txt),tg+' : les trois espaces');
    ok(/prestations correspondantes du devis et aux tâches correspondantes du planning/.test(v0.txt),tg+' : lien ouvrages, devis, planning');
    if(CAPT){ fs.mkdirSync(CAPT,{recursive:true}); await p.screenshot({path:path.join(CAPT,'accueil-'+mode+'-'+w+'.png'),fullPage:true}); }
    for(const [id,titre,det] of PAGES){
@@ -54,6 +54,9 @@ const EXT=new Set(['cdn.jsdelivr.net','fonts.googleapis.com','fonts.gstatic.com'
    await c.close();
   }
  }
+ /* paysage téléphone et téléphone : le bouton de démo se voit sans défiler */
+ for(const [w,h] of [[844,390],[390,844],[360,780]]){ const {c}=await ctx(w,h); const p=await c.newPage(); await p.goto(URL_); await p.waitForSelector('#pgAuth .bh',{timeout:15000}).catch(()=>{}); await p.waitForTimeout(600);
+   const r=await p.evaluate(()=>{ const b=document.querySelector('#pgAuth .bh-hero .bh-cta').getBoundingClientRect(); return {bas:Math.round(b.bottom),h:innerHeight}; }); ok(r.bas<=r.h,w+'x'+h+' : le bouton de démo est visible sans défiler ('+r.bas+'/'+r.h+')'); await c.close(); }
  /* réduction des animations : plus aucune animation sur l'accueil */
  { const {c}=await ctx(390,800); const p=await c.newPage(); await p.emulateMedia({reducedMotion:'reduce'}); await p.goto(URL_); await p.waitForSelector('#pgAuth .bh',{timeout:15000}).catch(()=>{}); await p.waitForTimeout(400);
    ok(await p.evaluate(()=>[...document.querySelectorAll('#pgAuth .bh-gantt i, #pgAuth .bh-vue')].every(e=>getComputedStyle(e).animationName==='none')),'animations coupées avec « réduire les animations »');

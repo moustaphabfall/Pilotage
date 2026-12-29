@@ -53,7 +53,7 @@
   const ESPACES = [
     ['Entreprise générale','Suit le chantier avec la bibliothèque de projet : plans, devis, planning.',1],
     ['Bureau d’études','Dimensionne la structure et produit les notes de calcul.',0],
-    ['Nettoyage','Prépare et suit ses interventions sur le chantier.',0]
+    ['Entreprise de nettoyage','Prépare et suit ses interventions sur le chantier.',0]
   ];
   const FONCTIONS = [
     {id:'plans', ic:'plan', nom:'Plans et maquettes', carte:'Déposez vos plans, créez vos zones, placez vos ouvrages.',
@@ -104,7 +104,11 @@ html[data-theme="blanc"] #pgAuth .bh :focus-visible{outline-color:#0E0E0E}
 #pgAuth .bh-vue{display:none}
 #pgAuth .bh:not([data-vue]) .bh-vue[data-v="accueil"],#pgAuth .bh[data-vue="accueil"] .bh-vue[data-v="accueil"],#pgAuth .bh[data-vue="plans"] .bh-vue[data-v="plans"],#pgAuth .bh[data-vue="devis"] .bh-vue[data-v="devis"],#pgAuth .bh[data-vue="planning"] .bh-vue[data-v="planning"]{display:block}
 #pgAuth .bh-hero{padding:clamp(28px,7vw,76px) 0 clamp(28px,5vw,56px);display:grid;grid-template-columns:1fr;gap:32px;align-items:center}
-@media (min-width:820px){#pgAuth .bh-hero{grid-template-columns:1.25fr 1fr}}
+@media (min-width:900px){#pgAuth .bh-hero{grid-template-columns:minmax(0,.9fr) minmax(0,1.3fr)}}
+#pgAuth .bh-vis{position:relative;min-width:0}
+#pgAuth .bh-pt{position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:var(--bh-acc);pointer-events:none}
+/* téléphone en paysage : le bouton de démo doit rester visible sans défiler */
+@media (max-height:480px){#pgAuth .bh-hero{padding:10px 0 20px;gap:18px}#pgAuth .bh h1{font-size:30px;margin-bottom:10px}#pgAuth .bh .bh-sub{font-size:16px;margin-bottom:14px}#pgAuth .bh-cta{min-height:48px}}
 #pgAuth .bh h1,#pgAuth .bh .bh-titre{margin:0 0 20px;font-size:clamp(28px,6vw,52px);line-height:1.1;font-weight:800;letter-spacing:-.01em}
 #pgAuth .bh h1 b,#pgAuth .bh .bh-titre b{color:var(--bh-acc);font-weight:800}
 @media (prefers-color-scheme: light){html:not([data-theme="sombre"]) #pgAuth .bh h1 b,html:not([data-theme="sombre"]) #pgAuth .bh .bh-titre b{color:#0E0E0E;background:linear-gradient(transparent 58%,#FFC400 58%);padding:0 4px}}
@@ -188,6 +192,8 @@ html[data-theme="blanc"] #pgAuth .bh h1 b,html[data-theme="blanc"] #pgAuth .bh .
 #pgAuth .bh-cta{transition:filter .15s,transform .1s}
 #pgAuth .bh-grid li{transition:transform .25s,border-color .25s}#pgAuth .bh-grid li:hover{transform:translateY(-4px)}
 #pgAuth .bh-hero>div:first-child{animation:bhAp .7s both}
+#pgAuth .bh-pt{animation:bhPl 2.4s ease-out infinite}#pgAuth .bh-pt:nth-of-type(2){animation-delay:.8s}#pgAuth .bh-pt:nth-of-type(3){animation-delay:1.6s}
+@keyframes bhPl{0%{box-shadow:0 0 0 0 rgba(255,196,0,.7)}100%{box-shadow:0 0 0 16px rgba(255,196,0,0)}}
 #pgAuth .bh-gantt i{animation:bhG 4s ease-in-out infinite}
 #pgAuth .bh-gantt i:nth-child(2){animation-delay:.3s}#pgAuth .bh-gantt i:nth-child(3){animation-delay:.6s}#pgAuth .bh-gantt i:nth-child(4){animation-delay:.9s}
 #pgAuth .bh-vue{animation:bhAp .5s both}
@@ -201,6 +207,9 @@ html[data-theme="blanc"] #pgAuth .bh h1 b,html[data-theme="blanc"] #pgAuth .bh .
   const GANTT = '<div class="bh-gantt" aria-hidden="true"><i></i><i></i><i></i><i></i></div>';
   const CTA = '<button type="button" class="bh-cta" data-bh="go">'+'@DEMO@'+'</button><p class="bh-note">'+'@ESSAI@'+'</p>';
   const lienBloc = ()=>'<div class="bh-lienbloc"><span class="bh-p">'+E(T('Plans et ouvrages'))+'</span><span class="bh-f" aria-hidden="true">⇄</span><span class="bh-p">'+E(T('Devis et CCTP'))+'</span><span class="bh-f" aria-hidden="true">⇄</span><span class="bh-p">'+E(T('Planning'))+'</span><p>'+E(T(LIEN_TXT))+'</p></div>';
+  /* grande capture de l'espace graphique en tête de page : chargée tout de suite (pas paresseuse), taille déclarée donc aucun décalage ; les pastilles qui pulsent sont décoratives */
+  const heroVis = ()=>{ const g = CAP.graphique, f = figure(g).replace('loading="lazy" decoding="async"','loading="eager" fetchpriority="high" decoding="async"');
+    return '<div class="bh-vis">'+f+'<span class="bh-pt" style="left:21%;top:31%" aria-hidden="true"></span><span class="bh-pt" style="left:56%;top:27%" aria-hidden="true"></span><span class="bh-pt" style="left:43%;top:62%" aria-hidden="true"></span></div>'; };
   const cta = ()=>CTA.replace('@DEMO@',E(T('Demander une démo gratuite'))).replace('@ESSAI@',E(T('Essai gratuit d’un mois')));
   /* une page par fonction : titre, capture de l'outil, lien avec le reste, rubriques repliées (Tout déplier / Tout replier) */
   function vueFonction(f){
@@ -222,8 +231,8 @@ html[data-theme="blanc"] #pgAuth .bh h1 b,html[data-theme="blanc"] #pgAuth .bh .
     }
     const cartes = FONCTIONS.map(f=>'<li><button type="button" class="bh-carte" data-bh="vue:'+f.id+'">'+IC[f.ic]+'<h3>'+E(T(f.nom))+'</h3><p>'+E(T(f.carte))+'</p><span class="bh-go">'+E(T('Découvrir'))+' →</span></button></li>').join('');
     const esp = ESPACES.map(e=>'<li'+(e[2]?' class="bh-ici"':'')+'><h3>'+E(T(e[0]))+'</h3><p>'+E(T(e[1]))+'</p></li>').join('');
-    const accueil = '<div class="bh-vue" data-v="accueil"><div class="bh-in"><section class="bh-hero" aria-labelledby="bhH1"><div><h1 id="bhH1" tabindex="-1">'+E(T('Chaque métier du chantier'))+' <b>'+E(T('a son espace.'))+'</b></h1>'
-      +'<p class="bh-sub">'+E(T('Entreprise générale, bureau d’études, nettoyage : chaque métier a son espace, et tous travaillent sur les mêmes données.'))+'</p>'+cta()+'</div>'+GANTT+'</section>'
+    const accueil = '<div class="bh-vue" data-v="accueil"><div class="bh-in"><section class="bh-hero" aria-labelledby="bhH1"><div><h1 id="bhH1" tabindex="-1">'+E(T('Votre chantier,'))+' <b>'+E(T('suivi sur le plan.'))+'</b></h1>'
+      +'<p class="bh-sub">'+E(T('Pour les bureaux d’études, les entreprises générales et les entreprises de nettoyage : placez vos ouvrages sur le plan, le devis et le planning suivent leur avancement.'))+'</p>'+cta()+'</div>'+heroVis()+'</section>'
       +'<section class="bh-sec" aria-labelledby="bhH0"><h2 id="bhH0">'+E(T('Tout est lié'))+'</h2>'+lienBloc()+'</section>'
       +'<section class="bh-sec" aria-labelledby="bhH4"><h2 id="bhH4">'+E(T('Trois espaces, déjà disponibles'))+'</h2><ul class="bh-esp">'+esp+'</ul><div class="bh-figbe">'+figure(CAP.calcul)+'</div></section>'
       +'<section class="bh-sec" aria-labelledby="bhH2"><h2 id="bhH2">'+E(T('Bibliothèque de projet'))+'</h2><p class="bh-sub" style="margin-bottom:20px">'+E(T('Pour l’entreprise générale : trois piliers, une page pour chacun.'))+'</p><ul class="bh-grid">'+cartes+'</ul></section>'
