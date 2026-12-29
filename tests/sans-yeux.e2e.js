@@ -14,7 +14,7 @@ const DOC=(k)=>'<div class="'+k+'"><div class="pjBeamRoot"><div class="pcPanel">
   await p.evaluate(()=>{ window.PILOTAGE_PROJET={id:'P1',nom:'R',role:'admin',type:'entreprise_generale',global:true,projets:[{id:'P1',nom:'R',type:'entreprise_generale'}]}; window.PILOTAGE_RESUMES={liste:async()=>[],doc:async()=>null}; });
   await p.waitForTimeout(2500);
   /* pages de l'application */
-  for(const pg of ['chantiers','travaux','planif','plans','refac','rex']){ await p.evaluate(x=>{ try{ showPage(x); }catch(e){} },pg); await p.waitForTimeout(500); const r=await p.evaluate(NOEYE); ok(r.cls===0&&r.lab===0&&r.pth===0,tg+' : page '+pg+' sans œil '+JSON.stringify(r)); }
+  for(const pg of ['chantiers','travaux','planif','plans','refac','rapports']){ await p.evaluate(x=>{ try{ showPage(x); }catch(e){} },pg); await p.waitForTimeout(500); const r=await p.evaluate(NOEYE); ok(r.cls===0&&r.lab===0&&r.pth===0,tg+' : page '+pg+' sans œil '+JSON.stringify(r)); }
   /* fiche / note / plan */
   await p.evaluate(h=>{ openModal(h); },DOC('x')); await p.waitForTimeout(900);
   let r=await p.evaluate(NOEYE); ok(r.cls===0&&r.lab===0&&r.pth===0,tg+' : fiche, note et plan sans œil '+JSON.stringify(r));

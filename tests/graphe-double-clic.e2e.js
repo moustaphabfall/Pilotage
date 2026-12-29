@@ -59,13 +59,8 @@ const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
  await ouvrirGraphe(p);
  for(const v of ['matrice','gantt']){ await p.evaluate(v=>{ document.querySelector('.pjp-v[data-v="'+v+'"]').click(); },v); await p.waitForTimeout(300); const q=await centre(p,'.pjp-area [data-fi="T2"]'); ok(!!q,'planning '+v+' : un ouvrage est affiché'); if(q){ await p.mouse.click(q.x,q.y); await p.waitForTimeout(700); ok(!(await ouverte(p)),'planning '+v+' : simple clic n’ouvre pas'); await p.mouse.dblclick(q.x,q.y); await p.waitForTimeout(600); ok(await ouverte(p)&&await fiche(p)==='T2','planning '+v+' : double-clic ouvre la fiche'); await fermerFiche(p); await ouvrirGraphe(p); } }
  await p.evaluate(()=>closeModal());
- /* ===== plan avec pastilles (bureau) ===== */
- await p.evaluate(()=>{ closeModal(); tabHome('travaux'); document.getElementById('rtSection').classList.add('open'); document.getElementById('rtRibPlan').open=true; rtRender(); }); await p.waitForTimeout(700);
- await p.click('.rt-pin[data-rtw="T1"]'); await p.waitForTimeout(500); ok(!(await ouverte(p)),'plan : simple clic sur une pastille n’ouvre pas la fiche');
- await p.dblclick('.rt-pin[data-rtw="T2"]'); await p.waitForTimeout(600); ok(await ouverte(p)&&await fiche(p)==='T2','plan : double-clic sur une pastille ouvre la fiche'); await fermerFiche(p);
- /* double-clic réaliste : deux clics espacés de 150 ms */
- await p.evaluate(()=>{ rtRender(); }); const pc=await centre(p,'.rt-pin[data-rtw="T1"]'); await p.mouse.click(pc.x,pc.y); await p.waitForTimeout(150); await p.mouse.click(pc.x,pc.y); await p.waitForTimeout(600);
- ok(await ouverte(p)&&await fiche(p)==='T1','plan : deux clics à 150 ms ouvrent la fiche'); await fermerFiche(p);
+/* ===== l'ancien écran Travaux (pastilles .rt-pin) est supprimé : le Plan est testé dans plan-espace et nav-plan ===== */
+await p.evaluate(()=>{ closeModal(); showPage('dashboard'); });
  /* journal (pastilles du plan et cartes) et mode chantier */
  await p.evaluate(()=>{ const x=document.querySelector('#fpWin [data-x]'); if(x) x.click(); const b=document.querySelector('.fp-btn[data-k=taches]'); if(b) b.click(); }); await p.waitForTimeout(700);
  for(const [lab,sel,id] of [['journal : pastille du plan','.jr-pin[data-jrpin="T1"]','T1'],['journal : carte','[data-jrcard="T2"]','T2']]){ const q=await centre(p,sel); ok(!!q,lab+' affichée'); if(q){ await p.mouse.dblclick(q.x,q.y); await p.waitForTimeout(700); ok(await ouverte(p)&&await fiche(p)===id,lab+' : double-clic ouvre la fiche'); await fermerFiche(p); } }
@@ -79,17 +74,8 @@ const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
  c=await centre(p,'[data-node="N1"] circle.pjg-c'); await p.touchscreen.tap(c.x,c.y); await p.waitForTimeout(700); ok(!(await ouverte(p)),'tactile graphe : un tap n’ouvre pas');
  c=await centre(p,'[data-node="N1"] circle.pjg-c'); await p.touchscreen.tap(c.x,c.y); await p.waitForTimeout(120); c=await centre(p,'[data-node="N1"] circle.pjg-c'); await p.touchscreen.tap(c.x,c.y); await p.waitForTimeout(700);
  ok(await ouverte(p)&&await fiche(p)==='T1','tactile graphe : double-tap sur un nœud ouvre la fiche'); await fermerFiche(p);
- await p.evaluate(()=>{ closeModal(); tabHome('travaux'); document.getElementById('rtSection').classList.add('open'); document.getElementById('rtRibPlan').open=true; rtRender(); }); await p.waitForTimeout(700);
- const t1=await centre(p,'.rt-pin[data-rtw="T1"]'); await p.touchscreen.tap(t1.x,t1.y); await p.waitForTimeout(700); ok(!(await ouverte(p)),'tactile plan : un tap n’ouvre pas');
- await p.evaluate(()=>{ const x=document.querySelector('#fpWin [data-x]'); if(x) x.click(); rtRender(); }); await p.waitForTimeout(300); const t1b=await centre(p,'.rt-pin[data-rtw="T1"]'); await p.touchscreen.tap(t1b.x,t1b.y); await p.waitForTimeout(100); await p.touchscreen.tap(t1b.x,t1b.y); await p.waitForTimeout(700);
- ok(await ouverte(p)&&await fiche(p)==='T1','tactile plan : double-tap sur une pastille ouvre la fiche (même si une fenêtre s’ouvre par-dessus)');
  ok(errs.length===0,'tactile : aucune erreur de page : '+errs.join('|'));
  await p.context().close();
- /* tactile : premier tap sur une pastille ouvre une fenêtre par-dessus, le second tap doit quand même ouvrir la fiche */
- ({p,errs,ctx}=await neuf(390,true));
- await p.evaluate(()=>{ tabHome('travaux'); document.getElementById('rtSection').classList.add('open'); document.getElementById('rtRibPlan').open=true; rtRender(); }); await p.waitForTimeout(700);
- const t2=await centre(p,'.rt-pin[data-rtw="T1"]'); await p.touchscreen.tap(t2.x,t2.y); await p.waitForTimeout(100); await p.touchscreen.tap(t2.x,t2.y); await p.waitForTimeout(700);
- ok(await ouverte(p)&&await fiche(p)==='T1','tactile plan : double-tap direct ouvre la fiche');
  await b.close();
  console.log(bad?('ECHECS : '+bad+' / '+n):('tous verts ('+n+')')); process.exit(bad?1:0);
 })();

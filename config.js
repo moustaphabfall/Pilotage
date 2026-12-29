@@ -1,3 +1,4 @@
+/* SERVEUR EN LIGNE : c'est le SEUL endroit où se trouvent l'adresse du serveur et la clé publique. Pour changer de serveur, modifier uniquement `url` et `anonKey` ci-dessous (aucune autre valeur n'est écrite dans index.html). La version en ligne est la seule source de vérité. */
 /* À renseigner : Supabase → Project Settings → API (URL du projet + clé « anon / publishable »). La clé anon est publique par conception ; l'accès est protégé par les règles RLS de supabase/schema.sql. */
 window.PILOTAGE_CONFIG = {
   url: 'https://mejwjoyumcuxvaqfooxq.supabase.co',      // ex. https://xxxxxxxx.supabase.co
@@ -12,3 +13,5 @@ window.PILOTAGE_CONFIG.inactiviteMin = 30;   // déconnexion automatique après 
 window.PILOTAGE_CONFIG.vapidPublic = '';
 /* Fonctionnalités : le module Démarches administratives est masqué par défaut (mettre true pour le réactiver ; les données déjà saisies sont conservées). */
 window.PILOTAGE_CONFIG.fonctions = { demarches: false };
+/* Vérification de l'appareil par e-mail à la reconnexion : désactivée sur demande du propriétaire (mettre true pour la réactiver : un lien est alors envoyé à chaque nouvel appareil ou appareil oublié). */
+window.PILOTAGE_CONFIG.verifAppareil = false;

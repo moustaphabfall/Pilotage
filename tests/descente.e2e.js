@@ -16,7 +16,7 @@ const MIME = { '.js': 'application/javascript', '.wasm': 'application/wasm', '.h
   const ferme = async (p) => { await p.waitForTimeout(300); await p.evaluate(() => { const o = document.getElementById('miniPromptOverlay'); if (o && getComputedStyle(o).display !== 'none') { const bt = o.querySelector('button'); if (bt) bt.click(); } }); };
   async function importer(p, fichier) {
     await p.evaluate(() => window.ifcOuvrir()); await p.waitForSelector('#ifcFile', { state: 'attached' }); await p.setInputFiles('#ifcFile', fichier); await p.waitForSelector('#ifcTree', { timeout: 40000 });
-    await p.click('[data-ifc="dlg-import"]'); await p.waitForSelector('.ifcDlg'); await p.click('.ifcDlg [data-d="accepte"]'); await p.click('.ifcDlg [data-d="importer"]'); await p.waitForSelector('text=Import terminé', { timeout: 60000 });
+    await p.click('[data-ifc="dlg-import"]'); await p.waitForSelector('.ifcDlg'); await p.click('.ifcDlg [data-d="accepte"]'); await p.waitForSelector('text=Import terminé', { timeout: 60000 });
     await p.click('[data-ifc="valider-tout"]'); await p.waitForTimeout(300); await p.evaluate(() => ifcUi.fermer());
   }
   const ouvrages = async (p) => { await p.evaluate(() => { const m = document.querySelector('#pjDb [data-mode="exe"]'); if (m) m.click(); }); await p.waitForTimeout(400); };

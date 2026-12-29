@@ -28,6 +28,7 @@
   css.textContent += '#pgAuth .e{color:var(--err);font-size:14px;line-height:1.4;min-height:0}#pgAuth .e:empty{display:none}#pgAuth .e.ok{color:var(--ok)}#pgAuth small{color:var(--soft);font-size:13px;line-height:1.4;text-align:center}#pgAuth .alt{text-align:center;color:var(--soft);font-size:15px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:2px 4px}';
   css.textContent += '#pgAuth .pw{position:relative}#pgAuth .pw input{padding-inline-end:52px}#pgAuth .pw button.eye{position:absolute;inset-inline-end:2px;top:2px;width:44px;height:44px;min-height:44px;padding:0;border:0;background:none;color:var(--ink);border-radius:10px}';
   css.textContent += '#pgAuth .tst{align-self:center;background:#0E0E0E;color:#FFC400;font:700 11px/1 system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;padding:6px 10px;border-radius:999px}';
+  css.textContent += '#pgAuth .pf-fs{border:1.5px solid var(--gold);border-radius:14px;padding:8px 12px 10px;margin:0;display:grid;gap:6px}#pgAuth .pf-fs legend{padding:0 6px;font-weight:700}#pgAuth .pf-fs small{opacity:.7}#pgAuth .pf-mg{display:grid;gap:4px}#pgAuth .pf-mg[hidden],#pgAuth .pf-mh[hidden]{display:none}#pgAuth .pf-ch{display:flex;flex-wrap:wrap;gap:6px}#pgAuth .pf-ch label{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 12px;border:1px solid var(--gold);border-radius:999px;cursor:pointer;font-size:14px}#pgAuth .pf-ch input{display:inline-block;width:16px;height:16px;min-height:0;padding:0;margin:0;accent-color:#F2A900}#pgAuth .pf-ch label{margin:0;font-weight:500}#pgAuth .pf-ch label:has(input:checked){background:#F2A900;color:#0E0E0E}#pgAuth form{max-height:calc(100dvh - 32px);overflow:auto}';
   css.textContent += '@media (max-height:540px){#pgAuth .lgo{width:120px}#pgAuth form,#pgAuth .box{padding:16px;gap:10px}}';
   document.head.appendChild(css);
   try{ if(window.BeenAccueil) window.BeenAccueil.style(); }catch(e){}
@@ -132,6 +133,7 @@
 
   /* Vérification de l'appareil : au premier appareil et à chaque nouvel appareil, un lien est envoyé à l'adresse e-mail de la personne ; l'accès n'est ouvert qu'après le clic. */
   async function verifAppareil(email, pw){
+    if(cfg.verifAppareil===false) return true;   /* vérification de l'appareil désactivée (config.js : verifAppareil:false) : le mot de passe suffit à chaque reconnexion */
     const {data:{session}} = await sb.auth.getSession(); const uid = session && session.user.id;
     if(cfg.verifAdmin!==true && uid){ try{ const {data:pf} = await sb.from('profiles').select('role').eq('id', uid).maybeSingle(); if(pf && pf.role==='admin') return true; }catch(e){} }   /* administrateur général exempté : évite un blocage tant que l'envoi d'e-mails n'est pas réglé */
     try{ const {data:ok} = await sb.rpc('appareil_ok', {p_email:email, p_dev:DEV}); if(ok===true) return true; }catch(e){}
@@ -181,12 +183,13 @@
       const draw = err=>{
         const d = screen('<form><div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.7">Been11</div><h2>🔐 Créez votre compte</h2><p>'+who+'</p>'+(mail?'<small>Identifiant : '+H(mail)+'</small><br>':'')
           +'<input name="prenom" type="text" placeholder="Prénom" required autocomplete="given-name" maxlength="60" value="'+H(nomActuel.split(/\s+/)[0]||'')+'"><input name="nom" type="text" placeholder="Nom" required autocomplete="family-name" maxlength="60" value="'+H(nomActuel.split(/\s+/).slice(1).join(' '))+'">'
+          +'<input name="societe" type="text" placeholder="Nom de ma société" required autocomplete="organization" maxlength="80" value="'+H(md.societe||'')+'">'
           +'<small>Votre adresse e-mail est vérifiée. Choisissez maintenant votre mot de passe (8 caractères minimum) : personne d’autre ne le verra, pas même l’administrateur.</small>'
           +'<input name="p1" type="password" placeholder="Nouveau mot de passe" minlength="8" required autocomplete="new-password"><input name="p2" type="password" placeholder="Confirmer le mot de passe" minlength="8" required autocomplete="new-password"><div class="e">'+(err||'')+'</div><button type="submit">Enregistrer et entrer</button></form>');
         d.querySelector('form').onsubmit = async ev=>{ ev.preventDefault(); const f = new FormData(ev.target), a = f.get('p1'), b = f.get('p2');
           if(a!==b){ draw('Les deux mots de passe ne sont pas identiques.'); return; }
           const fullName = (String(f.get('prenom')||'').trim()+' '+String(f.get('nom')||'').trim()).trim();
-          const {error} = await sb.auth.updateUser({password:a, data:{nom:fullName}}); if(error){ draw(error.message); return; }
+          const {error} = await sb.auth.updateUser({password:a, data:{nom:fullName, prenom:String(f.get('prenom')||'').trim(), nom_famille:String(f.get('nom')||'').trim(), societe:String(f.get('societe')||'').trim()}}); if(error){ draw(error.message); return; }
           try{ await sb.rpc('pg_set_my_name', {p_nom: fullName}); }catch(e){}   /* au mieux : si la base n'a pas encore la fonction, le compte reste utilisable, seul le nom restera celui saisi par l'administrateur */
           try{ history.replaceState(null,'',location.pathname); }catch(e){}
           await sb.auth.signOut();   /* la personne se connecte ensuite elle-même avec son nouveau mot de passe */
@@ -209,7 +212,7 @@
       }
       window.PILOTAGE_ESSAI = (st && st.essai) ? st : null;
       const {data, error} = await sb.from('profiles').select('nom,role,approuve').eq('id', user.id).maybeSingle();
-      if(!error && data && data.approuve){ me = {id:user.id, nom:data.nom||user.email, role:data.role}; return; }
+      if(!error && data && data.approuve){ me = {id:user.id, nom:data.nom||user.email, role:data.role}; await profilComplet(user); return; }
       await new Promise(res=>{
         const d = screen(`<div class="box"><h2>⏳ Accès en attente</h2><p>Votre compte (${user.email}) doit être validé par un administrateur du chantier.</p><button id="pgRe">Vérifier</button><button class="l" id="pgOut">Se déconnecter</button></div>`);
         d.querySelector('#pgRe').onclick = ()=>res(); d.querySelector('#pgOut').onclick = async ()=>{ await sb.auth.signOut(); location.reload(); };
@@ -218,6 +221,83 @@
     }
   }
 
+  /* Profil de l'utilisateur (étape 0 du .pro) : prénom, nom, e-mail et nom de sa société.
+     Obligatoire à la première connexion : tant qu'il n'est pas complet, on ne peut rien faire d'autre (seulement se déconnecter).
+     Rangé dans les métadonnées du compte (aucune table à créer) ; le nom complet reste aussi dans « profiles » via pg_set_my_name. */
+  function profilVals(u){
+    const md = (u && u.user_metadata) || {}, base = String(me && me.nom && !/@/.test(me.nom) ? me.nom : (md.nom||'')).trim().split(/\s+/).filter(Boolean);
+    return {miss:(md.missions&&typeof md.missions==='object')?md.missions:{}, cli:(md.clients&&typeof md.clients==='object')?md.clients:{}, prenom:String(md.prenom||base[0]||'').trim(), nomF:String(md.nom_famille||base.slice(1).join(' ')||'').trim(), soc:String(md.societe||'').trim(), email:(u&&u.email)||'', acts:Array.isArray(md.activites)?md.activites.filter(a=>PF_ACT[a]):[], mets:Array.isArray(md.metiers)?md.metiers.map(String):[]};
+  }
+  /* v622 : activité et métier dans le profil (le menu Been11 en découle) */
+  const PF_ACT = {ing:'Ingénierie', con:'Construction'};
+  const PF_MET = {ing:['Ingénieur bâtiment','Ingénieur structure','Ingénieur fluides','Ingénieur électricité','Ingénieur VRD','Ingénieur géotechnicien','Ingénieur ouvrages d’art','Économiste de la construction'],
+                  con:['Directeur de travaux','Conducteur de travaux','Chef de chantier','Maître compagnon','Chef d’équipe','Compagnon']};
+  window.PILOTAGE_METIERS_LISTE = PF_MET; window.PILOTAGE_ACTIVITES_LISTE = PF_ACT;
+  function profilApply(v){
+    me.prenom = v.prenom; me.nomFamille = v.nomF; me.societe = v.soc; me.email = v.email;
+    if(v.prenom || v.nomF) me.nom = (v.prenom+' '+v.nomF).trim();
+    me.activites = v.acts||[]; me.metiers = v.mets||[];
+    me.missions = v.miss||me.missions||{}; me.clients = v.cli||me.clients||{};
+    window.PILOTAGE_USER = Object.assign(window.PILOTAGE_USER||{}, {id:me.id, nom:me.nom, prenom:me.prenom, nomFamille:me.nomFamille, societe:me.societe, email:me.email, activites:me.activites, metiers:me.metiers, missions:me.missions||{}, clients:me.clients||{}});
+  }
+  /* v623 : type de mission (conception, suivi) et client de chaque projet d'ingénierie, rangés dans le profil */
+  window.PILOTAGE_SET_MISSION = async function(pid, types, client){
+    const U = window.PILOTAGE_USER = window.PILOTAGE_USER||{};
+    const miss = Object.assign({}, me.missions||U.missions||{}, {[pid]:(types||[]).filter(t=>t==='conception'||t==='suivi')});
+    const cli = Object.assign({}, me.clients||U.clients||{}); if(client!=null){ const c=String(client).trim(); if(c) cli[pid]=c; else delete cli[pid]; }
+    me.missions = miss; me.clients = cli; U.missions = miss; U.clients = cli;
+    const {error} = await sb.auth.updateUser({data:{missions:miss, clients:cli}}); if(error) throw error;
+  };
+  function profilOk(v){ return !!(v.prenom && v.nomF && v.soc && (v.acts||[]).length && (v.mets||[]).length); }
+  function profilForm(u, v, oblig){
+    const H = t=>String(t||'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+    return new Promise(res=>{
+      const draw = err=>{
+        const d = screen('<form novalidate><div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.7">Been11</div><h2>👤 Mon profil</h2>'
+          +(oblig?'<p>Avant de commencer, complétez votre profil. Vos saisies seront signées avec ces informations.</p>':'')
+          +'<input name="prenom" type="text" placeholder="Prénom" aria-label="Prénom" required autocomplete="given-name" maxlength="60" value="'+H(v.prenom)+'">'
+          +'<input name="nom" type="text" placeholder="Nom" aria-label="Nom" required autocomplete="family-name" maxlength="60" value="'+H(v.nomF)+'">'
+          +'<input name="email" type="email" aria-label="Adresse e-mail" value="'+H(v.email)+'" readonly title="L’adresse e-mail est celle du compte" style="opacity:.7">'
+          +'<input name="societe" type="text" placeholder="Nom de ma société" aria-label="Nom de ma société" required autocomplete="organization" maxlength="80" value="'+H(v.soc)+'">'
+          +'<fieldset class="pf-fs"><legend>Quelle est votre activité ?</legend><div class="pf-ch">'+Object.keys(PF_ACT).map(k=>'<label><input type="checkbox" name="act" value="'+k+'"'+((v.acts||[]).includes(k)?' checked':'')+'><span>'+H(PF_ACT[k])+'</span></label>').join('')+'</div><small>Une ou plusieurs.</small></fieldset>'
+          +'<fieldset class="pf-fs"><legend>Votre métier</legend>'+Object.keys(PF_MET).map(k=>'<div class="pf-mg" data-mg="'+k+'"'+((v.acts||[]).includes(k)?'':' hidden')+'><b>'+H(PF_ACT[k])+'</b><div class="pf-ch">'+PF_MET[k].map(m=>'<label><input type="checkbox" name="met" value="'+H(m)+'"'+((v.mets||[]).includes(m)?' checked':'')+'><span>'+H(m)+'</span></label>').join('')+'</div></div>').join('')+'<small class="pf-mh"'+((v.acts||[]).length?' hidden':'')+'>Choisissez d’abord une activité.</small></fieldset>'
+          +'<div class="e" role="alert">'+(err||'')+'</div><button type="submit">'+(oblig?'Enregistrer et entrer':'Enregistrer')+'</button>'
+          +(oblig?'<button type="button" class="l" id="pfOut">Se déconnecter</button>':'<button type="button" class="l" id="pfCancel">Annuler</button>')+'</form>');
+        d.querySelectorAll('input[name=act]').forEach(c=>c.onchange=()=>{ const on=[...d.querySelectorAll('input[name=act]:checked')].map(x=>x.value); d.querySelectorAll('[data-mg]').forEach(g=>{ g.hidden=!on.includes(g.dataset.mg); }); d.querySelector('.pf-mh').hidden=!!on.length; });
+        const out = d.querySelector('#pfOut'); if(out) out.onclick = async ()=>{ try{ await sb.auth.signOut(); }catch(e){} location.reload(); };
+        const cn = d.querySelector('#pfCancel'); if(cn) cn.onclick = ()=>{ close(); res(false); };
+        if(!oblig) d.addEventListener('pointerdown', e=>{ if(e.target===d){ close(); res(false); } });
+        d.querySelector('form').onsubmit = async ev=>{ ev.preventDefault(); const f = new FormData(ev.target);
+          const acts = f.getAll('act').map(String).filter(a=>PF_ACT[a]), mets = [...ev.target.querySelectorAll('[data-mg]:not([hidden]) input[name=met]:checked')].map(x=>x.value);
+          const n = {prenom:String(f.get('prenom')||'').trim(), nomF:String(f.get('nom')||'').trim(), soc:String(f.get('societe')||'').trim(), email:v.email, acts:acts, mets:mets};
+          if(!n.prenom){ draw('Indiquez votre prénom.'); return; } if(!n.nomF){ draw('Indiquez votre nom.'); return; } if(!n.soc){ draw('Indiquez le nom de votre société.'); return; } if(!n.acts.length){ v = n; draw('Choisissez votre activité.'); return; } if(!n.mets.length){ v = n; draw('Choisissez au moins un métier.'); return; }
+          const bt = ev.target.querySelector('button[type=submit]'); bt.disabled = true; bt.textContent = 'Enregistrement…';
+          const full = (n.prenom+' '+n.nomF).trim();
+          const {error} = await sb.auth.updateUser({data:{nom:full, prenom:n.prenom, nom_famille:n.nomF, societe:n.soc, activites:n.acts, metiers:n.mets}});
+          if(error){ v = n; draw(navigator.onLine===false?'Pas de connexion : réessayez avec du réseau.':error.message); return; }
+          try{ await sb.rpc('pg_set_my_name', {p_nom: full}); }catch(e){}
+          profilApply(n); try{ snapSave({email:n.email}); }catch(e){}
+          if(!oblig) close(); res(true); };
+        if(innerWidth>700){ const a = d.querySelector('input[name="'+(!v.prenom?'prenom':!v.nomF?'nom':'societe')+'"]'); if(a) setTimeout(()=>a.focus(), 60); }
+      };
+      draw('');
+    });
+  }
+  async function profilComplet(user){
+    let u = user; try{ const r = await sb.auth.getUser(); if(r && r.data && r.data.user) u = r.data.user; }catch(e){}
+    const v = profilVals(u); profilApply(v);
+    if(!profilOk(v)) await profilForm(u, v, true);
+  }
+  /* depuis l'application (carte de profil) : modifier son profil */
+  window.PILOTAGE_PROFIL_EDIT = async ()=>{
+    if(window.PILOTAGE_OFFLINE || navigator.onLine===false){ alert('Le profil se modifie avec du réseau.'); return false; }
+    let u = null; try{ const r = await sb.auth.getUser(); u = r && r.data && r.data.user; }catch(e){}
+    if(!u) return false;
+    const v = profilVals(u); if(me && me.prenom!==undefined){ v.prenom = v.prenom||me.prenom; v.nomF = v.nomF||me.nomFamille; v.soc = v.soc||me.societe; if(!(v.acts||[]).length) v.acts = me.activites||[]; if(!(v.mets||[]).length) v.mets = me.metiers||[]; }
+    const ok = await profilForm(u, v, false);
+    if(ok){ try{ if(typeof userChipRender==='function') userChipRender(); }catch(e){} try{ window.pgSidebarRefresh && window.pgSidebarRefresh(); }catch(e){} }
+    return ok;
+  };
   /* Projet : chaque utilisateur appartient à un ou plusieurs projets (rôle, fonctionnalités et validité propres à chacun). */
   async function chooseProjet(pre){
     const today = new Date().toISOString().slice(0,10), glob = me.role==='admin';
@@ -400,7 +480,7 @@
   function startOffline(sn){
     me = sn.me; PJ = sn.PJ; window.PILOTAGE_PROJET = PJ; window.PILOTAGE_OFFLINE = true;
     try{ window.PILOTAGE_USER_EMAIL = sn.email; }catch(e){}
-    window.PILOTAGE_USER = {id:me.id, nom:me.nom};
+    window.PILOTAGE_USER = {id:me.id, nom:me.nom, prenom:me.prenom||'', nomFamille:me.nomFamille||'', societe:me.societe||'', email:me.email||window.PILOTAGE_USER_EMAIL||'', activites:me.activites||null, metiers:me.metiers||[], missions:me.missions||{}, clients:me.clients||{}};
     close();
     try{ if(typeof userChipRender==='function') userChipRender(); }catch(e){}
     addMenu();
@@ -424,7 +504,7 @@
     try{ window.PILOTAGE_USER_EMAIL = session.user.email; }catch(e){}
     await openStore();
     close();
-    window.PILOTAGE_USER = {id:me.id, nom:me.nom};
+    window.PILOTAGE_USER = {id:me.id, nom:me.nom, prenom:me.prenom||'', nomFamille:me.nomFamille||'', societe:me.societe||'', email:me.email||window.PILOTAGE_USER_EMAIL||'', activites:me.activites||null, metiers:me.metiers||[], missions:me.missions||{}, clients:me.clients||{}};
     if(PJ.role==='lecteur') window.PILOTAGE_RO = true;
     if(store && PJ.role!=='lecteur' && store.probe){ store.probe().then(ok=>{ if(!ok){ window.PILOTAGE_RO = true; console.warn('Hébergement en lecture seule pour ce compte'); } }); }
     try{ if(typeof userChipRender==='function') userChipRender(); }catch(e){}
@@ -500,19 +580,24 @@
     return true;
   };
 
-  /* Collaboration : si un autre utilisateur a enregistré et que je n'ai rien en attente, je recharge pour récupérer ses modifications. */
+  /* Collaboration : quand la version en ligne change, on demande à l'application de se mettre à jour EN DOUCEUR (sans recharger la page).
+     L'application ignore l'écho de ses propres enregistrements, attend si une saisie est en cours et ne remplace l'écran que si le contenu a réellement changé. */
+  async function appliquerDistant(ts){ try{ if(typeof window.pilotageDistant==='function') return !!(await window.pilotageDistant(ts)); }catch(e){} return false; }
   function startWatch(){
-    if(store){ const chk = async ()=>{ try{ const m = await store.mark(); if(!m) return; if(lastTs===null){ lastTs = m.mark; return; } if(m.mark!==lastTs){ lastTs = m.mark; if(m.by!==store.userId){ let dirty = false; try{ dirty = localStorage.getItem('pilotage_dirty')==='1'; }catch(e){} if(!dirty && document.visibilityState==='visible') location.reload(); } } }catch(e){} }; chk(); setInterval(chk, 20000); return; }
+    /* veille : seulement dans l'onglet visible, jamais plus d'une lecture toutes les 8 s (un onglet en arrière-plan ne lit rien) */
+    let t1 = 0, enCours = false;
     const check = async ()=>{
+      if(document.visibilityState!=='visible' || Date.now()-t1<8000 || enCours) return; t1 = Date.now(); enCours = true;
       try{
-        const {data} = await sb.from('docs').select('data,updated_by').eq('projet_id', PJ.id).eq('path','pilotage/meta').maybeSingle(); if(!data) return;
-        const ts = data.data && data.data.ts;
+        let ts, by;
+        if(store){ const m = await store.mark(); if(!m) return; ts = m.mark; by = m.by; }
+        else { const {data} = await sb.from('docs').select('data,updated_by').eq('projet_id', PJ.id).eq('path','pilotage/meta').maybeSingle(); if(!data) return; ts = data.data && data.data.ts; by = data.updated_by; }
         if(lastTs===null){ lastTs = ts; return; }
-        if(ts && ts!==lastTs){ lastTs = ts; if(data.updated_by!==me.id){ let dirty = false; try{ dirty = localStorage.getItem('pilotage_dirty')==='1'; }catch(e){} if(!dirty && document.visibilityState==='visible') location.reload(); } }
-      }catch(e){}
+        if(ts && ts!==lastTs){ if(await appliquerDistant(ts)) lastTs = ts; }
+      }catch(e){} finally { enCours = false; }
     };
-    check(); setInterval(check, 20000);
-    sb.channel('pg-meta').on('postgres_changes', {event:'*', schema:'public', table:'docs', filter:'path=eq.pilotage/meta'}, check).subscribe();
+    check(); setInterval(check, 30000); document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible') setTimeout(check, 1500); });
+    if(!store) sb.channel('pg-meta').on('postgres_changes', {event:'*', schema:'public', table:'docs', filter:'path=eq.pilotage/meta'}, check).subscribe();
   }
 
 
@@ -532,7 +617,6 @@
   }
   window.PILOTAGE_ROLES = async body=>{ const {data:{session}} = await sb.auth.getSession(); const r = await fetch(cfg.url+'/functions/v1/roles', {method:'POST', headers:{'Content-Type':'application/json', apikey:cfg.anonKey, Authorization:'Bearer '+session.access_token}, body:JSON.stringify(body)}); const j = await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||('Erreur '+r.status)); return j; };
   window.PILOTAGE_SENDMAIL = async body=>{ const {data:{session}} = await sb.auth.getSession(); const r = await fetch(cfg.url+'/functions/v1/mail', {method:'POST', headers:{'Content-Type':'application/json', apikey:cfg.anonKey, Authorization:'Bearer '+session.access_token}, body:JSON.stringify(body)}); const j = await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||('Erreur '+r.status)); return j; };
-  window.PILOTAGE_CHATBOT = async body=>{ const {data:{session}} = await sb.auth.getSession(); const r = await fetch(cfg.url+'/functions/v1/mission-chatbot', {method:'POST', headers:{'Content-Type':'application/json', apikey:cfg.anonKey, Authorization:'Bearer '+session.access_token}, body:JSON.stringify(body)}); const j = await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||('Erreur '+r.status)); return j; };
   const esc = t=>String(t==null?'':t).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const genPw = ()=>{ const c='abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let o=''; const a=new Uint32Array(10); crypto.getRandomValues(a); a.forEach(n=>o+=c[n%c.length]); return o; };
   window.PILOTAGE_SB = ()=> (ready = ready || ensure());
