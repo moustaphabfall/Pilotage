@@ -631,5 +631,5 @@
   const esc = t=>String(t==null?'':t).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const genPw = ()=>{ const c='abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let o=''; const a=new Uint32Array(10); crypto.getRandomValues(a); a.forEach(n=>o+=c[n%c.length]); return o; };
   window.PILOTAGE_SB = ()=> (ready = ready || ensure());
-  window.pilotageLogout = async ()=>{ lsDel(SNAP); try{ await sb.auth.signOut(); }catch(e){} location.reload(); };
+  window.pilotageLogout = async ()=>{ /* S8 : jamais de purge d'une donnée non synchronisée (voir pgDeconnexion dans index.html) */ try{ if(window.pgAvantDeconnexion && (await window.pgAvantDeconnexion())===false) return; }catch(e){ console.error(e); return; } lsDel(SNAP); try{ await sb.auth.signOut(); }catch(e){} location.reload(); };
 })();

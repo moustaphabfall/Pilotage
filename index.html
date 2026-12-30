@@ -28942,6 +28942,90 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
   setTimeout(function(){ mesurer().catch(function(){}); },4000);
 })();
 </script>
+<script id="pgDeconnexion">
+/* Phase 1 · S8 : déconnexion sans perte. Principe : on ne purge JAMAIS une donnée non entièrement synchronisée ; dans le doute, on conserve.
+   - tout synchronisé (0 en attente, 0 erreur, 0 conflit, état lisible) : purge de la copie locale de l'appareil ;
+   - sinon : la copie est mise à l'abri sous une clé PROPRE AU COMPTE (pilotage_attente_<id>), vérifiée par relecture, PUIS seulement la copie partagée est retirée : un autre compte ne la lit pas par l'application ;
+   - à la reconnexion du même compte : bandeau « N modifications non envoyées retrouvées » (envoyer, voir, exporter).
+   Retour arrière : window.PG_S8_OFF=true (ou localStorage pg_s8_off=1) rend l'ancien comportement (aucune purge, aucune mise à l'abri). */
+(function(){
+  const CLES_PARTAGEES=['pilotage_state','pilotage_state_pid','pilotage_state_ko','pilotage_synced','pilotage_dirty'];
+  const cleAttente=uid=>'pilotage_attente_'+uid;
+  const off=()=>{ try{ return !!window.PG_S8_OFF||localStorage.getItem('pg_s8_off')==='1'; }catch(e){ return false; } };
+  const uidNow=()=>(window.PILOTAGE_USER&&window.PILOTAGE_USER.id)||'';
+  function lsGet(k){ try{ return localStorage.getItem(k); }catch(e){ return undefined; } }
+  /* null = tout est synchronisé ; sinon la raison (dans le doute : non synchronisé) */
+  function nonSynchronise(){
+    try{
+      if(lsGet('pilotage_state')===undefined) return 'état local illisible';
+      if(typeof sbDirty==='function'&&sbDirty()) return 'saisie en attente d’envoi';
+      if(lsGet('pilotage_dirty')) return 'saisie en attente d’envoi (trace locale)';
+      if(lsGet('pilotage_state_ko')) return 'copie locale en erreur';
+      if(typeof sbHold!=='undefined'&&sbHold) return 'synchronisation en pause (erreur ou conflit)';
+      const el=document.getElementById('syncStatus'); if(!el||el.dataset.kind!=='ok') return 'état de synchronisation non confirmé';
+      if(window._protInst&&window._protInst.enCours) return 'envoi en cours';
+      if(typeof _bPending!=='undefined'&&_bPending&&_bPending.size) return 'images en attente d’envoi';
+      return null;
+    }catch(e){ return 'état de synchronisation illisible'; }
+  }
+  async function combienDeModifs(){
+    try{ const P=await window.sbProt(); const en=heavyParse(P.parts.join('')); const nous=JSON.parse(pgCanon(state)); const eux=JSON.parse(pgCanon(en)); const ks=new Set(Object.keys(nous).concat(Object.keys(eux)));
+      let n=0; ks.forEach(k=>{ if(pgCanon(nous[k])!==pgCanon(eux[k])) n++; }); return n; }catch(e){ return null; }
+  }
+  function purger(){ CLES_PARTAGEES.forEach(k=>{ try{ localStorage.removeItem(k); }catch(e){} }); }
+  /* renvoie {action:'purge'|'abri'|'rien'|'refus'|'inchange', n, raison} ; ne modifie rien tant que la mise à l'abri n'est pas vérifiée */
+  async function preparer(){
+    if(off()) return {action:'inchange'};
+    const raison=nonSynchronise();
+    if(raison===null){ purger(); return {action:'purge'}; }
+    const uid=uidNow(); const raw=lsGet('pilotage_state');
+    if(!uid||typeof raw!=='string'||!raw) return {action:'refus',raison:'identité ou copie locale illisible : '+raison};
+    const n=await combienDeModifs();
+    try{
+      const paquet=JSON.stringify({pid:(window.PILOTAGE_PROJET&&window.PILOTAGE_PROJET.id)||'',ts:new Date().toISOString(),n:n,raison:raison,state:raw});
+      localStorage.setItem(cleAttente(uid),paquet);
+      if(localStorage.getItem(cleAttente(uid))!==paquet) throw new Error('relecture différente');
+    }catch(e){ try{ localStorage.removeItem(cleAttente(uid)); }catch(_){} return {action:'refus',raison:'mise à l’abri impossible ('+String((e&&e.message)||e).slice(0,60)+')'}; }
+    purger();   /* seulement après la copie vérifiée, et seulement la copie partagée */
+    return {action:'abri',n:n,raison:raison};
+  }
+  /* appelé par pilotageLogout (supabase-adapter.js) : résout true pour continuer la déconnexion */
+  function avantDeconnexion(){
+    return new Promise(async function(res){
+      if(off()) return res(true);
+      const raison=nonSynchronise();
+      if(raison===null){ try{ await preparer(); }catch(e){} return res(true); }
+      const n=await combienDeModifs();
+      const phrase=(n==null?'Des modifications non envoyées':n+' modification'+(n>1?'s non envoyées':' non envoyée'))+' ('+raison+') '+(n>1?'sont conservées':'est conservée')+' sur cet appareil pour votre compte, sans qu’aucun autre compte puisse les lire.';
+      const demander=(typeof window.miniConfirm==='function');
+      const go=async function(){ const r=await preparer(); if(r.action==='refus'){ try{ miniAlert('Déconnexion annulée : '+r.raison+'. Exportez vos données (Exporter, « Exporter toutes les données ») avant de vous déconnecter.'); }catch(e){} return res(false); } res(true); };
+      if(!demander) return go();
+      window.miniConfirm(phrase+' Vous pouvez aussi les exporter.',go,'Se déconnecter','Exporter d’abord');
+      /* « Exporter d'abord » = annuler la déconnexion et lancer l'export */
+      const c=document.getElementById('miniPromptCancelBtn'); if(c){ const h=function(){ c.removeEventListener('click',h); try{ exportData(); }catch(e){} res(false); }; c.addEventListener('click',h); }
+    });
+  }
+  /* bandeau à la reconnexion du même compte */
+  function lireAttente(uid){ try{ const t=lsGet(cleAttente(uid)); return t?JSON.parse(t):null; }catch(e){ return null; } }
+  function bandeau(){
+    const uid=uidNow(); if(!uid||off()) return false; const a=lireAttente(uid); if(!a||document.getElementById('pgAttente')) return false;
+    const n=a.n; const d=document.createElement('div'); d.id='pgAttente'; d.setAttribute('role','alert');
+    d.style.cssText='position:fixed;left:8px;right:8px;bottom:8px;z-index:99990;background:#FFF3C4;color:#111;border:2px solid #F5B000;border-radius:12px;padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font:14px/1.3 system-ui,sans-serif';
+    const btn=(id,txt)=>'<button type="button" id="'+id+'" style="min-height:44px;min-width:44px;padding:0 14px;border:1px solid #111;border-radius:8px;background:#fff;color:#111;cursor:pointer">'+txt+'</button>';
+    d.innerHTML='<span style="flex:1 1 220px"><b>'+(n==null?'Des modifications non envoyées retrouvées':n+' modification'+(n>1?'s non envoyées retrouvées':' non envoyée retrouvée'))+'</b><br><small>Mises à l’abri le '+new Date(a.ts).toLocaleString('fr-FR')+' sur cet appareil.</small></span>'+btn('pgAtEnv','Envoyer')+btn('pgAtVoir','Voir')+btn('pgAtExp','Exporter')+btn('pgAtFer','Fermer');
+    document.body.appendChild(d);
+    d.querySelector('#pgAtFer').onclick=()=>d.remove();
+    d.querySelector('#pgAtVoir').onclick=()=>{ try{ const s=JSON.parse(a.state), c=pgCompteurs(s); miniAlert('Copie retrouvée : '+(c.tasks||0)+' ouvrage(s), '+(c.plans||0)+' plan(s), '+(c.finDocs||0)+' document(s) financiers, '+(c.interlocuteurs||0)+' interlocuteur(s). Elle n’est pas encore envoyée.'); }catch(e){ miniAlert('Copie illisible.'); } };
+    d.querySelector('#pgAtExp').onclick=()=>{ try{ saveFile('pilotage-modifications-non-envoyees-'+todayISO()+'.json',new Blob([a.state],{type:'application/json'})); }catch(e){ miniAlert('Export impossible.'); } };
+    d.querySelector('#pgAtEnv').onclick=async()=>{ const cp=await pgCopieAvant('avant envoi des modifications retrouvées'); if(!cp.ok){ miniAlert('Envoi annulé : la copie de sécurité n’a pas pu être faite ('+cp.err+').'); return; }
+      try{ state=mergeState(JSON.parse(a.state)); persist(); renderAll(); localStorage.removeItem(cleAttente(uid)); d.remove(); miniAlert('Vos modifications retrouvées sont rétablies et partent en ligne.'); }catch(e){ miniAlert('Copie illisible : rien n’a été modifié.'); } };
+    return true;
+  }
+  window.pgDeconnexion={avant:avantDeconnexion,preparer:preparer,bandeau:bandeau,nonSynchronise:nonSynchronise,cleAttente:cleAttente,lireAttente:lireAttente};
+  window.pgAvantDeconnexion=avantDeconnexion;
+  let essais=0; const t=setInterval(function(){ essais++; try{ if(bandeau()||essais>40) clearInterval(t); }catch(e){ clearInterval(t); } },1500);
+})();
+</script>
 <script id="pjRolesOff">
 /* La page Rôles n'existe plus : tout renvoi vers elle ouvre Paramètres projet > Intervenants */
 (function(){ const sp=window.showPage; window.showPage=function(p){ if(p==='interloc'){ try{ window.__paApp='interv'; projParamEdit(); window.__paApp='interv'; projParamEdit(); }catch(e){} return; } return sp.apply(this,arguments); }; })();
