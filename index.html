@@ -11442,7 +11442,7 @@ function matFieldChange(pfx){
 function matRead(pfx){ const m=document.getElementById(pfx+'-matdispo').value, d=document.getElementById(pfx+'-matdate').value; return m==='date'&&!d?{m:'',d:''}:{m,d:m==='date'?d:''}; }
 function matLabel(t){ return t.matDispo==='oui'?'Disponible':(t.matDispo==='date'&&t.matDate?'Disponible le '+t.matDate:'Non renseigné'); }
 /* ===== Bouton 📤 du haut : deux options ===== */
-window.exportChoose=()=>{ openModal(`<button class="close-x" onclick="closeModal()" aria-label="Fermer" title="Fermer">×</button><h3>📤 Exporter</h3>
+window.exportChoose=()=>{ const dr=pgDroitsDonnees(); if(dr==='aucun'){ pgJournalDonnees('refus:export','aucun'); return; } if(dr==='reporting'){ window.exportReporting(); return; } openModal(`<button class="close-x" onclick="closeModal()" aria-label="Fermer" title="Fermer">×</button><h3>📤 Exporter</h3>
   <div class="tf-a" style="flex-direction:column"><button type="button" class="primary" onclick="closeModal(); exportData()">💾 Exporter toutes les données<br><small style="font-weight:400">Sauvegarde des données (fichier à réimporter)</small></button>
   <button type="button" class="primary" onclick="exportReporting()">📑 Faire un reporting<br><small style="font-weight:400">Base des ouvrages, prestations et ouvrages, avec filtres</small></button></div>
   <div class="modal-actions"><button class="ghost" onclick="closeModal()">Annuler</button></div>`); };
@@ -11937,13 +11937,14 @@ async function saveFile(filename, blob){
   }catch(e){ miniAlert("Le téléchargement n'a pas pu être lancé sur cet appareil."); }
 }
 async function saveToFolder(){
+  if(!pgAutorise('export-dossier')) return;
   persistFlush();
   const name='pilotage-sauvegarde-'+todayISO()+'.json';
   if(!window.showDirectoryPicker){ miniAlert("Ce navigateur ne permet pas de choisir un dossier : la sauvegarde va être téléchargée."); exportData(); return; }
   try{
     const dir=await window.showDirectoryPicker({mode:'readwrite'}); const e=pgExportTexte();
     const fh=await dir.getFileHandle(name,{create:true}); const w=await fh.createWritable(); await w.write(e.texte); await w.close();
-    miniAlert(pgMessageExport(e.preuve,'dossier choisi, '+name));
+    pgJournalDonnees('export-dossier',name+' '+e.preuve.somme); miniAlert(pgMessageExport(e.preuve,'dossier choisi, '+name));
   }catch(e){ if(e&&e.name==='AbortError') return; console.error(e); miniAlert("Dossier non accessible depuis cette page : la sauvegarde va être téléchargée à la place."); exportData(); }
 }
 /* ===== Phase 1 · S2 S3 S4 S5 : sauvegarde (export avec preuve), rechargement sécurisé, copie avant remplacement ===== */
@@ -11990,20 +11991,29 @@ async function pgImportAppliquer(v,nomFichier){
   const cp=await pgCopieAvant('avant rechargement de « '+(nomFichier||'sauvegarde')+' »');
   if(!cp.ok){ miniAlert('Rechargement annulé : la copie de sécurité de vos données actuelles n’a pas pu être faite ('+cp.err+'). Rien n’a été modifié.'); return false; }
   try{ const neuf=mergeState(v.data); state=neuf; persist(); closeModal(); renderAll(); }catch(e){ miniAlert('Fichier illisible : rien n’a été modifié.'); return false; }
-  miniAlert('Sauvegarde rechargée. Une copie de vos données d’avant est conservée sur cet appareil (5 dernières copies).'); return true;
+  pgJournalDonnees('rechargement',(nomFichier||'')+' copie '+cp.somme); miniAlert('Sauvegarde rechargée. Une copie de vos données d’avant est conservée sur cet appareil (5 dernières copies).'); return true;
 }
-function pgImportTexte(texte,nomFichier){ const v=pgImportVerifier(texte); if(!v.ok){ miniAlert(v.message); return Promise.resolve(false); }
+function pgImportTexte(texte,nomFichier){ if(!pgAutorise('rechargement')) return Promise.resolve(false); const v=pgImportVerifier(texte); if(!v.ok){ miniAlert(v.message); return Promise.resolve(false); }
   if(!v.avert.length) return pgImportAppliquer(v,nomFichier);
   return new Promise(res=>{ miniConfirm('Ce fichier contient MOINS de données que votre projet actuel ('+v.avert.join(' ; ')+'). Le recharger remplace tout. Une copie de sécurité est faite avant. Continuer ?',()=>{ pgImportAppliquer(v,nomFichier).then(res); },'Remplacer','Annuler'); }); }
 window.pgImportVerifier=pgImportVerifier; window.pgImportTexte=pgImportTexte; window.pgExportTexte=pgExportTexte; window.pgSomme=pgSomme; window.pgCanon=pgCanon;
+/* ===== Phase 1 · S12 : export complet et rechargement réservés à l'administrateur, journalisés. INTERFACE SEULEMENT : INCOMPLET, pas une vraie protection
+   (un appel direct, un ancien onglet ou la console contournent ce contrôle). Le contrôle réel est côté serveur : S14 (écriture/remplacement) et S57 (lecture par profil), phases 4 et 12. ===== */
+window.PG_S12={niveau:'interface',complet:false,note:'Contrôle côté application seulement ; contrôle serveur à venir (S14, S57).'};
+function pgDroitsDonnees(){ const P=window.PILOTAGE_PROJET; if(window.PILOTAGE_RO||(P&&P.role==='lecteur')) return 'aucun'; return (window.paIsAdmin&&window.paIsAdmin())?'admin':'reporting'; }
+function pgJournalDonnees(action,detail){ try{ const K='pilotage_journal_donnees', L=JSON.parse(localStorage.getItem(K)||'[]'); const u=(window.PILOTAGE_USER&&(window.PILOTAGE_USER.id||window.PILOTAGE_USER.nom))||''; L.push({ts:new Date().toISOString(),action:action,user:u,projet:(window.PILOTAGE_PROJET&&window.PILOTAGE_PROJET.id)||'',role:pgDroitsDonnees(),detail:detail||''}); localStorage.setItem(K,JSON.stringify(L.slice(-50))); }catch(e){} }
+function pgAutorise(action){ if(pgDroitsDonnees()==='admin') return true; pgJournalDonnees('refus:'+action,pgDroitsDonnees()); try{ miniAlert('Cette action est réservée à l’administrateur du projet.'); }catch(e){} return false; }
+window.pgDroitsDonnees=pgDroitsDonnees; window.pgJournalDonnees=pgJournalDonnees; window.pgAutorise=pgAutorise;
 function exportData(){
+  if(!pgAutorise('export-complet')) return null;
   const e=pgExportTexte(), nom='pilotage-sauvegarde-'+todayISO()+'.json';
-  saveFile(nom, new Blob([e.texte], {type:'application/json'}));
+  saveFile(nom, new Blob([e.texte], {type:'application/json'})); pgJournalDonnees('export-complet',nom+' '+e.preuve.somme);
   try{ miniAlert(pgMessageExport(e.preuve,nom)); }catch(_){}
   return e.preuve;
 }
 function importData(input){
   const file = input.files[0]; if(!file) return;
+  if(!pgAutorise('rechargement')){ input.value=''; return; }
   const reader = new FileReader();
   reader.onload = () => { pgImportTexte(String(reader.result||''), file.name); };
   reader.onerror = () => { miniAlert('Fichier illisible : rien n’a été modifié.'); };
@@ -20394,9 +20404,11 @@ const PG_FEATS=[
   function setSel(a){ try{ localStorage.setItem('pg_sel',JSON.stringify(a)); }catch(e){} }
   window.pilotageSelProjets=selProjets;
   function closeDataWin(){ const d=document.getElementById('dtWin'); if(d) d.remove(); }
+  window.pgOuvrirFenetreDonnees=function(){ closeDataWin(); openDataWin(); };
   function openDataWin(){ if(document.getElementById('dtWin')){ closeDataWin(); return; }
     const d=document.createElement('div'); d.id='dtWin';
-    d.innerHTML='<div class="dt-t">Données</div><button type="button" data-f="exp">📤 Exporter (données ou reporting)</button><button type="button" data-f="dir">📁 Sauvegarder dans un dossier</button><button type="button" data-f="imp">📥 Charger une sauvegarde</button>'+(window.paIsAdmin&&window.paIsAdmin()?'<button type="button" data-f="ver">🕘 Versions précédentes</button>':'');
+    const dr=window.pgDroitsDonnees?window.pgDroitsDonnees():'admin';
+    d.innerHTML='<div class="dt-t">Données</div>'+(dr==='aucun'?'<div class="dt-inc" style="padding:8px 12px;font-size:13px;color:rgba(255,255,255,.85)">Export et rechargement : non disponibles avec votre rôle.</div>':'<button type="button" data-f="exp">📤 Exporter (données ou reporting)</button>'+(dr==='admin'?'<button type="button" data-f="dir">📁 Sauvegarder dans un dossier</button><button type="button" data-f="imp">📥 Charger une sauvegarde</button>':'')+(dr==='admin'?'<button type="button" data-f="ver">🕘 Versions précédentes</button>':'')+(dr==='admin'?'<div class="dt-inc" style="padding:6px 12px;font-size:12px;color:rgba(255,255,255,.75)">Droits d’export : contrôle d’interface seulement (incomplet, pas une vraie protection ; contrôle serveur à venir).</div>':''));
     document.body.appendChild(d);
     d.querySelectorAll('button').forEach(b=>b.onclick=()=>{ const f=b.dataset.f; closeDataWin(); try{ if(f==='exp') exportChoose(); else if(f==='dir') saveToFolder(); else if(f==='ver') window.protVersionsOuvrir(); else document.getElementById('importInput').click(); }catch(e){ console.error(e); } });
     setTimeout(()=>{ const off=e=>{ if(!d.contains(e.target)&&!e.target.closest('#pvData')){ closeDataWin(); document.removeEventListener('pointerdown',off,true); } }; document.addEventListener('pointerdown',off,true); },0); }
