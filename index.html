@@ -108,7 +108,7 @@ body.apcx-on #rtFloat{transition:opacity .25s}
 /* Drapeaux de fonctionnalités (config.js : PILOTAGE_CONFIG.fonctions = { demarches: true|false }). Une seule fonction lue par tout le code : window.fonctionActive('demarches').
    Le module Démarches est désactivé par défaut : faux = onglet, page, pastilles, bloc du tableau de bord, colonnes, exports, notifications, rappels, jeu de démonstration et liens ?dem= n'existent plus à l'écran ; les données déjà saisies restent intactes. */
 (function(G){ var DEFAUT={demarches:false}; G.fonctionActive=function(nom){ try{ var f=(G.PILOTAGE_CONFIG&&G.PILOTAGE_CONFIG.fonctions)||{}; if(f[nom]===true) return true; if(f[nom]===false) return false; return nom in DEFAUT?DEFAUT[nom]:true; }catch(_){ return nom in DEFAUT?DEFAUT[nom]:true; } }; })(window);
-</script><script>window.OCR_LOCAL="ocr/";</script><script id="csvNeutreJs">/* S19 : une cellule texte qui commence par = + @ - (ou tabulation / retour chariot) est préfixée d'une apostrophe, sinon un tableur l'exécute comme une formule. Un nombre simple (-12,5) reste un nombre. */window.csvNeutre=function(v){ var s=v==null?'':String(v); if(/^[=+@\t\r]/.test(s)||(/^-/.test(s)&&!/^-?\d+([.,]\d+)?$/.test(s))) s="'"+s; return s; };</script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script><script src="vendor/msal-browser.min.js"></script><script src="accueil.js"></script><script src="supabase-adapter.js"></script><script src="sharepoint-adapter.js"></script><script src="lib/planvec.js" defer></script><script src="lib/depot-document.js" defer></script><script src="lib/pro.js" defer></script><style id="noEff">
+</script><script>window.OCR_LOCAL="ocr/";</script><script id="csvNeutreJs">/* S19 : une cellule texte qui commence par = + @ - (ou tabulation / retour chariot) est préfixée d'une apostrophe, sinon un tableur l'exécute comme une formule. Un nombre simple (-12,5) reste un nombre. */window.csvNeutre=function(v){ var s=v==null?'':String(v); if(/^[=+@\t\r]/.test(s)||(/^-/.test(s)&&!/^-?\d+([.,]\d+)?$/.test(s))) s="'"+s; return s; };</script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script><script src="vendor/msal-browser.min.js"></script><script src="accueil.js"></script><script src="supabase-adapter.js"></script><script src="sharepoint-adapter.js"></script><script src="lib/planvec.js" defer></script><script src="lib/depot-document.js" defer></script><script src="lib/telechargement.js" defer></script><script src="lib/sync-etats.js" defer></script><script src="lib/sync-indicateur.js" defer></script><script src="lib/sauvegarde-complete.js" defer></script><script src="lib/pro.js" defer></script><style id="noEff">
 /* effectif retiré de l'interface */
 .ruban[onclick*="toggleEffectifRuban"],#effectifSection,#rtEff,.eff-tg,.eff-sw,.eff-help,.eff-tot,.eff-bar .eff-chip,.eff-placing,.role-badge[title^="Effectif"],#previsionnelRapide,#pointageRapide,.field:has(#ov-eff),.field:has(#e-effectif){display:none!important}
 #rtEffBar input[type=date],#rtEffBar button[onclick*="eff"],#rtEffBar button[onclick*="rtFit"]{display:none!important}
@@ -11444,6 +11444,7 @@ function matLabel(t){ return t.matDispo==='oui'?'Disponible':(t.matDispo==='date
 /* ===== Bouton 📤 du haut : deux options ===== */
 window.exportChoose=()=>{ const dr=pgDroitsDonnees(); if(dr==='aucun'){ pgJournalDonnees('refus:export','aucun'); return; } if(dr==='reporting'){ window.exportReporting(); return; } openModal(`<button class="close-x" onclick="closeModal()" aria-label="Fermer" title="Fermer">×</button><h3>📤 Exporter</h3>
   <div class="tf-a" style="flex-direction:column"><button type="button" class="primary" onclick="closeModal(); exportData()">💾 Exporter toutes les données<br><small style="font-weight:400">Sauvegarde des données (fichier à réimporter)</small></button>
+  <button type="button" class="primary" onclick="closeModal(); exportComplet()">📎 Sauvegarde complète avec pièces jointes<br><small style="font-weight:400">Toutes les clés et tous les fichiers, avec contrôle (un seul fichier)</small></button>
   <button type="button" class="primary" onclick="exportReporting()">📑 Faire un reporting<br><small style="font-weight:400">Base des ouvrages, prestations et ouvrages, avec filtres</small></button></div>
   <div class="modal-actions"><button class="ghost" onclick="closeModal()">Annuler</button></div>`); };
 window.rpType=t=>t.prestation?'prestation':((t.zoneFamilleId||t.pos)?'ouvrage':'tache');
@@ -11921,19 +11922,19 @@ if(window.claude && window.claude.use){
   window.claude.use('downloads').then(d=>{ downloadsCap = d; }).catch(()=>{});
 }
 async function saveFile(filename, blob){
+  /* S18 : une seule voie fiable (lib/telechargement.js) ; repli sur l'ancien chemin si le module manque */
+  if(window.Telechargement){
+    const r = await window.Telechargement.enregistrer(filename, blob, {env:{document, navigator, URL, File:window.File, downloadsCap}});
+    if(r.ok||r.annule){ try{ clipToast(r.message); }catch(_){} } else miniAlert(r.message);
+    return r;
+  }
   if(downloadsCap){
-    try{
-      await downloadsCap.save({filename, data: blob});
-      return;
-    }catch(e){
-      console.error('downloads.save erreur', e);
-      if(e && e.code==='declined') return;
-      // sinon on retente via le téléchargement classique ci-dessous
-    }
+    try{ await downloadsCap.save({filename, data: blob}); return; }
+    catch(e){ console.error('downloads.save erreur', e); if(e && e.code==='declined') return; }
   }
   try{
     const url = URL.createObjectURL(blob);
-    const a = document.createElement('a'); a.href=url; a.download=filename; a.click(); URL.revokeObjectURL(url);
+    const a = document.createElement('a'); a.href=url; a.download=filename; a.click(); setTimeout(()=>URL.revokeObjectURL(url),120000);
   }catch(e){ miniAlert("Le téléchargement n'a pas pu être lancé sur cet appareil."); }
 }
 async function saveToFolder(){
@@ -11993,7 +11994,7 @@ async function pgImportAppliquer(v,nomFichier){
   try{ const neuf=mergeState(v.data); state=neuf; persist(); closeModal(); renderAll(); }catch(e){ miniAlert('Fichier illisible : rien n’a été modifié.'); return false; }
   pgJournalDonnees('rechargement',(nomFichier||'')+' copie '+cp.somme); miniAlert('Sauvegarde rechargée. Une copie de vos données d’avant est conservée sur cet appareil (5 dernières copies).'); return true;
 }
-function pgImportTexte(texte,nomFichier){ if(!pgAutorise('rechargement')) return Promise.resolve(false); const v=pgImportVerifier(texte); if(!v.ok){ miniAlert(v.message); return Promise.resolve(false); }
+function pgImportTexte(texte,nomFichier){ if(!pgAutorise('rechargement')) return Promise.resolve(false); try{ const dc=JSON.parse(texte); if(dc&&dc.format==='pilotage-sauvegarde-complete') return importerComplet(dc); }catch(_){} const v=pgImportVerifier(texte); if(!v.ok){ miniAlert(v.message); return Promise.resolve(false); }
   if(!v.avert.length) return pgImportAppliquer(v,nomFichier);
   return new Promise(res=>{ miniConfirm('Ce fichier contient MOINS de données que votre projet actuel ('+v.avert.join(' ; ')+'). Le recharger remplace tout. Une copie de sécurité est faite avant. Continuer ?',()=>{ pgImportAppliquer(v,nomFichier).then(res); },'Remplacer','Annuler'); }); }
 window.pgImportVerifier=pgImportVerifier; window.pgImportTexte=pgImportTexte; window.pgExportTexte=pgExportTexte; window.pgSomme=pgSomme; window.pgCanon=pgCanon;
@@ -12010,6 +12011,30 @@ function exportData(){
   saveFile(nom, new Blob([e.texte], {type:'application/json'})); pgJournalDonnees('export-complet',nom+' '+e.preuve.somme);
   try{ miniAlert(pgMessageExport(e.preuve,nom)); }catch(_){}
   return e.preuve;
+}
+/* S17 · sauvegarde complète avec pièces jointes (lib/sauvegarde-complete.js) */
+async function exportComplet(){
+  if(!pgAutorise('export-complet')) return;
+  if(!window.SauvegardeComplete){ miniAlert("Module de sauvegarde complète indisponible : rechargez la page."); return; }
+  persistFlush();
+  try{
+    const lect = window.PILOTAGE_BLOBS ? (id=>window.PILOTAGE_BLOBS.fetch(id)) : (async()=>({ok:false}));
+    const a = await window.SauvegardeComplete.construire(state, lect, {progression:(i,n,nom)=>{ if(n&&i<n){ try{ clipToast('Pièces jointes '+(i+1)+' / '+n+(nom?' · '+nom:'')); }catch(_){} } }});
+    const r = await saveFile('pilotage-sauvegarde-complete-'+todayISO()+'.json', new Blob([JSON.stringify(a)], {type:'application/json'}));
+    if(r && r.ok===false && !r.annule) return;
+    miniAlert(window.SauvegardeComplete.message(a));
+  }catch(e){ console.error(e); miniAlert("La sauvegarde complète a échoué : "+String((e&&e.message)||e).slice(0,120)+". Rien n'a été modifié."); }
+}
+async function importerComplet(data){
+  const SC = window.SauvegardeComplete; const v = await SC.verifier(data);
+  if(!v.ok){ miniAlert('Fichier refusé, rien n\u2019a été modifié : '+v.erreurs.slice(0,2).join(' ')); return; }
+  if(data.pieces.length && !window.PILOTAGE_BLOBS){ miniAlert("Les pièces jointes ne peuvent pas être restaurées hors ligne ou sans projet ouvert : rien n'a été modifié."); return; }
+  const r = await SC.restaurer(data, b=>window.PILOTAGE_BLOBS.upload(b));
+  if(!r.ok){ miniAlert('Restauration interrompue, état non remplacé : '+(r.echecs&&r.echecs.length?r.echecs.length+' fichier(s) non déposé(s).':(r.erreurs||[]).join(' '))); return; }
+  const cp=await pgCopieAvant('avant rechargement de la sauvegarde complète');
+  if(!cp.ok){ miniAlert('Rechargement annulé : la copie de sécurité de vos données actuelles n’a pas pu être faite ('+cp.err+'). Rien n’a été modifié.'); return false; }
+  state = mergeState(r.etat); persist(); closeModal(); renderAll(); pgJournalDonnees('rechargement','sauvegarde complète copie '+cp.somme);
+  miniAlert('Restauration terminée : '+Object.keys(r.etat).length+' clés, '+r.deposees+' fichier(s)'+(r.manquantes.length?' ; '+r.manquantes.length+' pièce(s) absente(s) de la sauvegarde (signalées).':'.'));
 }
 function importData(input){
   const file = input.files[0]; if(!file) return;

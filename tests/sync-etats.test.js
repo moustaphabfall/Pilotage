@@ -1,0 +1,22 @@
+/* S45 : contrat d'événements et moteur factice. Lancer : node tests/sync-etats.test.js (aucun réseau) */
+const S=require('../lib/sync-etats.js'); let n=0,bad=0; const ok=(c,m)=>{n++; if(!c){bad++;console.error('ECHEC : '+m);} else console.log('ok : '+m);};
+ok(S.ETATS.length===19,'19 états déclarés');
+ok(new Set(S.ETATS.map(e=>e.cle)).size===19,'19 clés distinctes');
+ok(new Set(S.ETATS.map(e=>e.texte)).size===19,'19 textes distincts');
+ok(S.ETATS.every(e=>['ok','pending','ko','off'].includes(e.niveau)),'niveaux limités à ok/pending/ko/off');
+const J=x=>JSON.stringify(x);
+S.ETATS.forEach(e=>{ const sc=S.scenarioPour(e.cle); const a=S.rejouer(sc), b=S.rejouer(sc);
+  ok(a.etatFinal.etat===e.cle,'état « '+e.cle+' » atteint par son scénario');
+  ok(J(a)===J(b),'« '+e.cle+' » : deux rejeux identiques'); });
+const s0=S.initial(), s1=S.reduire(s0,{type:'charge-ok'}); ok(s0.etat==='init'&&s1.etat==='a-jour','réduction pure (ancien état intact)');
+ok(S.reduire(s1,{type:'inconnu'})===s1&&S.reduire(s1,null)===s1,'événement inconnu ou nul ignoré sans exception');
+ok(S.rejouer([{type:'pause'},{type:'envoi-ok'}]).etatFinal.etat==='pause','pause verrouillée jusqu\'à « reprise »');
+ok(S.rejouer([{type:'pause'},{type:'reprise'}]).etatFinal.etat==='reconnexion','reprise lève la pause');
+ok(S.rejouer([{type:'desactiver'},{type:'charge-ok'},{type:'activer'}]).etatFinal.etat==='init','désactivé : seul « activer » sort');
+const att=S.rejouer([{type:'charge-ok'},{type:'modif-locale'},{type:'modif-locale'},{type:'envoi-ok',reste:1}]).etatFinal;
+ok(att.etat==='attente'&&att.compteurAttente===1,'envoi réussi avec reste : toujours « en attente » (jamais « à jour » à tort)');
+ok(S.rejouer([{type:'modif-locale'},{type:'modif-locale'},{type:'envoi-ok'}]).etatFinal.compteurAttente===0,'compteur remis à 0 après envoi complet');
+const long=Array.from({length:120},()=>({type:'modif-locale'})); ok(S.rejouer(long).etatFinal.journal.length===50,'journal borné à 50 (Q7, valeur proposée)');
+ok(S.rejouer(long,20).etatFinal.journal.length===20,'journal borné à 20 si Q7 le décide');
+ok(S.TYPES.every(t=>S.reduire(S.initial(),{type:t})),'chaque type du contrat est géré');
+console.log(n-bad+'/'+n+' ok'); process.exit(bad?1:0);
