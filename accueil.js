@@ -56,6 +56,22 @@ html[data-theme="sombre"] #pgAuth .bh .bh-logo .bh-clair{display:none}html[data-
 @media (max-height:480px){#pgAuth .bh .hero{padding-top:14px!important}#pgAuth .bh header>div{padding-top:8px!important;padding-bottom:8px!important}#pgAuth .bh h1{font-size:34px!important}}
 
 #pgAuth .bh a{color:var(--ink)}
+#pgAuth .bh .bh-essai{position:fixed;inset:0;z-index:50;background:rgba(14,14,14,.72);overflow-y:auto;padding:16px;display:flex}
+#pgAuth .bh .bh-essai .es-boite{margin:auto;width:100%;max-width:460px;background:#FFFFFF;color:#0E0E0E;border-top:8px solid #FFC400;border-radius:18px;padding:16px 20px 24px}
+#pgAuth .bh .bh-essai .es-tete{display:flex;justify-content:space-between;align-items:center;gap:12px}#pgAuth .bh .bh-essai .es-etape{margin:0;font-size:14px;font-weight:600}
+#pgAuth .bh .bh-essai h2{margin:8px 0 20px;font-size:28px!important;line-height:1.15!important;font-weight:700!important;color:#0E0E0E}
+#pgAuth .bh .bh-essai form{margin:0;padding:0!important;background:none;border:0;box-shadow:none;border-radius:0;width:auto;max-width:none;display:block}
+#pgAuth .bh .bh-essai .es-1,#pgAuth .bh .bh-essai .es-2{display:flex;flex-direction:column;gap:12px}#pgAuth .bh .bh-essai p{margin:0}
+#pgAuth .bh .bh-essai label{display:flex;flex-direction:column;gap:6px;margin:0;font-size:15px;font-weight:600;color:#0E0E0E}
+#pgAuth .bh .bh-essai input{width:100%;padding:12px 14px;border:1.5px solid #0E0E0E;border-radius:10px;background:#fff;color:#0E0E0E;font:400 16px Inter,system-ui,sans-serif}
+#pgAuth .bh .bh-essai button{width:auto;min-height:44px;margin:0;padding:10px 16px;border-radius:10px;border:1.5px solid #0E0E0E;background:#fff;color:#0E0E0E;box-shadow:none;font:600 16px Inter,system-ui,sans-serif;cursor:pointer}
+#pgAuth .bh .bh-essai .es-choix{min-height:60px;text-align:left}#pgAuth .bh .bh-essai .es-choix:hover{background:#FFC400}
+#pgAuth .bh .bh-essai .es-ok{background:#FFC400;border-color:#FFC400;min-height:56px}#pgAuth .bh .bh-essai .es-retour,#pgAuth .bh .bh-essai .es-fermer{border:0;background:none;text-decoration:underline}
+#pgAuth .bh .bh-essai .es-note{font-size:14px;line-height:1.5}
+html[data-theme="sombre"] #pgAuth .bh .bh-essai .es-boite{background:#0E0E0E;color:#fff;border:1px solid #444;border-top:8px solid #FFC400}
+html[data-theme="sombre"] #pgAuth .bh .bh-essai h2,html[data-theme="sombre"] #pgAuth .bh .bh-essai label,html[data-theme="sombre"] #pgAuth .bh .bh-essai .es-retour,html[data-theme="sombre"] #pgAuth .bh .bh-essai .es-fermer,html[data-theme="sombre"] #pgAuth .bh .bh-essai .es-choix{color:#fff;background:none}
+html[data-theme="sombre"] #pgAuth .bh .bh-essai .es-choix{border-color:#FFC400}html[data-theme="sombre"] #pgAuth .bh .bh-essai .es-choix:hover{background:#FFC400;color:#0E0E0E}
+@media (prefers-color-scheme: dark){html:not([data-theme="blanc"]) #pgAuth .bh .bh-essai .es-boite{background:#0E0E0E;color:#fff;border:1px solid #444;border-top:8px solid #FFC400}html:not([data-theme="blanc"]) #pgAuth .bh .bh-essai h2,html:not([data-theme="blanc"]) #pgAuth .bh .bh-essai label,html:not([data-theme="blanc"]) #pgAuth .bh .bh-essai .es-retour,html:not([data-theme="blanc"]) #pgAuth .bh .bh-essai .es-fermer,html:not([data-theme="blanc"]) #pgAuth .bh .bh-essai .es-choix{color:#fff;background:none}html:not([data-theme="blanc"]) #pgAuth .bh .bh-essai .es-choix{border-color:#FFC400}html:not([data-theme="blanc"]) #pgAuth .bh .bh-essai .es-choix:hover{background:#FFC400;color:#0E0E0E}}
 @keyframes up{from{opacity:0;transform:translateY(28px)}to{opacity:1;transform:none}}
 @keyframes phone{from{opacity:0;transform:translateY(80px) rotate(10deg)}to{opacity:1;transform:rotate(-4deg)}}
 @keyframes shot{from{opacity:0;transform:translateY(70px) scale(.95)}to{opacity:1;transform:none}}
@@ -85,7 +101,7 @@ html[data-theme="sombre"] #pgAuth .bh .bh-logo .bh-clair{display:none}html[data-
 <div style="max-width: 1200px; margin: 0 auto; padding: 18px 32px; display: flex; align-items: center; justify-content: space-between; gap: 16px">
 <span class="bh-logo">@LOGOS@</span>
 <div style="display: flex; align-items: center; gap: 12px">
-<a href="#demo" data-bh="ancre:demo" style="text-decoration: none; white-space: nowrap; background: var(--band); color: #FDEBB8; padding: 12px 18px; border-radius: 999px; font-size: 15px; font-weight: 600">Essai gratuit</a>
+<a href="#essai" data-bh="essai" style="text-decoration: none; white-space: nowrap; background: var(--band); color: #FDEBB8; padding: 12px 18px; border-radius: 999px; font-size: 15px; font-weight: 600">Essai gratuit</a>
 <button type="button" data-bh="menu" class="bh-burger" aria-label="Ouvrir le menu" aria-expanded="false" style="width: 48px; height: 48px; border-radius: 999px; border: 1.5px solid var(--ink); background: var(--bg); display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0">
 <span class="bh-icoX" hidden><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4l12 12M16 4L4 16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
 <span class="bh-icoM"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
@@ -108,7 +124,7 @@ html[data-theme="sombre"] #pgAuth .bh .bh-logo .bh-clair{display:none}html[data-
 <p class="hin d3" style="margin: 18px 0 0; max-width: 560px; font-size: 19px; line-height: 1.55; color: var(--soft)">Plans, avancement, devis et planning réunis au même endroit. Chaque avancement saisi sur le terrain est visible par tous, sans ressaisie.</p>
 </div>
 <div class="hin d3" style="grid-area: cta; min-width: 0; margin-top: 36px; display: flex; flex-wrap: wrap; gap: 14px">
-<a href="#demo" data-bh="ancre:demo" style="text-decoration: none; background: #E29502; color: #1C140B; padding: 17px 30px; border-radius: 999px; font-size: 17px; font-weight: 600">Essayer gratuitement pendant un mois</a>
+<a href="#essai" data-bh="essai" style="text-decoration: none; background: #E29502; color: #1C140B; padding: 17px 30px; border-radius: 999px; font-size: 17px; font-weight: 600">Essayer gratuitement pendant un mois</a>
 <a href="#demo" data-bh="ancre:demo" style="text-decoration: none; border: 1.5px solid var(--ink); padding: 16px 30px; border-radius: 999px; font-size: 17px; font-weight: 600">Demander une démonstration</a>
 </div>
 <div style="grid-area: ph; min-width: 0; display: flex; justify-content: center; padding: 40px 0">
@@ -257,9 +273,9 @@ html[data-theme="sombre"] #pgAuth .bh .bh-logo .bh-clair{display:none}html[data-
 <section id="demo" style="max-width: 1200px; margin: 0 auto; padding: 104px 32px">
 <div style="display: flex; flex-wrap: wrap; gap: 56px; align-items: flex-start">
 <div style="flex: 1 1 380px; min-width: 0">
-<p class="rv" style="margin: 0 0 16px; font-size: 14px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--gold)">Passez à l'essai</p>
-<h2 class="rv" style="margin: 0; font-size: clamp(30px, 3.8vw, 50px) !important; line-height: 1.08 !important; font-weight: 700 !important; letter-spacing: -0.02em !important">Testez Been11 sur un vrai chantier, pendant un mois.</h2>
-<p class="rv" style="margin: 22px 0 0; font-size: 19px; line-height: 1.6; color: var(--soft)">Laissez vos coordonnées : nous vous présentons la plateforme sur votre métier, puis nous ouvrons votre essai gratuit.</p>
+<p class="rv" style="margin: 0 0 16px; font-size: 14px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--gold)">Démonstration</p>
+<h2 class="rv" style="margin: 0; font-size: clamp(30px, 3.8vw, 50px) !important; line-height: 1.08 !important; font-weight: 700 !important; letter-spacing: -0.02em !important">Voyez Been11 sur votre métier.</h2>
+<p class="rv" style="margin: 22px 0 0; font-size: 19px; line-height: 1.6; color: var(--soft)">Laissez vos coordonnées : nous vous recontactons pour vous présenter la plateforme.</p>
 </div>
 <form data-bh-demo class="rv" style="flex: 1 1 460px; min-width: 0; background: var(--tint); border-radius: 24px; padding: 36px; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 18px">
 <label for="bh-nom" style="display: flex; flex-direction: column; gap: 8px; font-size: 15px; font-weight: 600">Nom et prénom<input id="bh-nom" name="nom" autocomplete="name" maxlength="60" required type="text" style="width: 100%; box-sizing: border-box; padding: 15px 16px; border: 1.5px solid var(--line2); border-radius: 12px; font-size: 16px; font-family: inherit; color: var(--ink); background: var(--bg)"></label>
@@ -281,6 +297,28 @@ html[data-theme="sombre"] #pgAuth .bh .bh-logo .bh-clair{display:none}html[data-
 </div>
 </div>
 </footer>
+<div class="bh-essai" role="dialog" aria-modal="true" aria-labelledby="bh-essai-t" hidden>
+<div class="es-boite">
+<div class="es-tete"><p class="es-etape" aria-live="polite">Étape 1 sur 2</p><button type="button" class="es-fermer" data-bh="essai-fermer">Fermer</button></div>
+<h2 id="bh-essai-t">1 mois d’essai gratuit</h2>
+<form data-bh-essai>
+<input type="hidden" name="type" value="">
+<div class="es-1"><p>Quel est votre métier ?</p>
+<button type="button" class="es-choix" data-bh="essai-metier" data-v="entreprise_generale">Entreprise générale, conduite de travaux</button>
+<button type="button" class="es-choix" data-bh="essai-metier" data-v="bureau_etudes">Bureau d’études structure</button>
+<button type="button" class="es-choix" data-bh="essai-metier" data-v="nettoyage">Société de nettoyage</button></div>
+<div class="es-2" hidden>
+<label>Nom et prénom<input name="nom" autocomplete="name" maxlength="60" required></label>
+<label>Entreprise<input name="entreprise" autocomplete="organization" maxlength="60"></label>
+<label>E-mail professionnel<input name="email" type="email" autocomplete="email" maxlength="160" required></label>
+<label>Téléphone<input name="telephone" type="tel" autocomplete="tel" maxlength="40"></label>
+<p class="bh-msg" role="status"></p>
+<button type="submit" class="es-ok">Demander mon essai gratuit</button>
+<button type="button" class="es-retour" data-bh="essai-retour">‹ Changer de métier</button>
+<p class="es-note">Nous validons chaque demande, puis nous vous envoyons le lien d’accès par e-mail.</p></div>
+</form>
+</div>
+</div>
 
 </div>
 `;
@@ -295,6 +333,19 @@ html[data-theme="sombre"] #pgAuth .bh .bh-logo .bh-clair{display:none}html[data-
     m.hidden=!ouvert; bh.querySelector('.bh-icoM').hidden=ouvert; bh.querySelector('.bh-icoX').hidden=!ouvert;
     b.setAttribute('aria-expanded', ouvert?'true':'false'); b.setAttribute('aria-label', ouvert?'Fermer le menu':'Ouvrir le menu');
   }
+  function etape(bh,n){
+    const w=bh.querySelector('.bh-essai');
+    w.querySelector('.es-1').hidden=n!==1; w.querySelector('.es-2').hidden=n!==2; w.querySelector('.es-etape').textContent='Étape '+n+' sur 2';
+    w.querySelector(n===1?'.es-choix':'[name=nom]').focus();
+  }
+  let retour=null;
+  function essai(bh,ouvert){
+    const w=bh.querySelector('.bh-essai'); if(!w) return;
+    if(ouvert) retour=document.activeElement;
+    w.hidden=!ouvert;
+    if(ouvert) etape(bh,1); else if(retour && retour.focus) retour.focus();
+  }
+  function touche(ev){ if(ev.key!=='Escape') return; const w=document.querySelector('.bh .bh-essai'); if(w && !w.hidden) essai(w.closest('.bh'),false); }
   function clic(ev){
     const b = ev.target && ev.target.closest && ev.target.closest('.bh [data-bh]'); if(!b) return;
     const a = b.getAttribute('data-bh'), bh = b.closest('.bh');
@@ -304,10 +355,14 @@ html[data-theme="sombre"] #pgAuth .bh .bh-logo .bh-clair{display:none}html[data-
       const m=b.getAttribute('data-metier'), s=bh.querySelector('select[name=type]'); if(m&&s) s.value=m;
       const c=bh.querySelector('#'+a.slice(6)); if(c) c.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
     }
+    else if(a==='essai'){ ev.preventDefault(); menu(bh,false); essai(bh,true); }
+    else if(a==='essai-fermer'){ essai(bh,false); }
+    else if(a==='essai-metier'){ bh.querySelector('[data-bh-essai] [name=type]').value=b.getAttribute('data-v'); etape(bh,2); }
+    else if(a==='essai-retour'){ etape(bh,1); }
     else if(a==='deplier' || a==='replier'){ bh.querySelectorAll('details').forEach(d=>{ d.open = (a==='deplier'); }); }
   }
 
   let st = null;
-  function installeStyle(){ if(st) return; st = document.createElement('style'); st.id = 'beenAccueilCss'; st.textContent = css; document.head.appendChild(st); document.addEventListener('click', clic); }
+  function installeStyle(){ if(st) return; st = document.createElement('style'); st.id = 'beenAccueilCss'; st.textContent = css; document.head.appendChild(st); document.addEventListener('click', clic); document.addEventListener('keydown', touche); }
   window.BeenAccueil = { html:html, css:css, voir:voir, permis:permis, passe:passe, oublie:oublie, langue:lang, style:installeStyle };
 })();
