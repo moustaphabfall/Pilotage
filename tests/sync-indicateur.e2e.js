@@ -1,0 +1,50 @@
+/* S46 + S47 : 19 états × 7 tailles d'écran ; 4 scénarios de fenêtres. Application réelle, hors ligne, interrupteur activé.
+   Mesure : pastille >= 44 px, aucun débordement horizontal, aucun décalage de la page (hauteur et position d'un repère inchangées), 0 erreur.
+   Lancer : node tests/sync-indicateur.e2e.js */
+const {chromium}=require('playwright'); const path=require('path'); const URL_='file://'+path.join(__dirname,'..','index.html');
+let n=0,bad=0; const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
+const TAILLES=[[360,780],[390,844],[768,1024],[820,1100],[1180,820],[1440,900],[844,390]];
+(async()=>{
+ const b=await chromium.launch({args:['--no-sandbox']}); const cles=await (async()=>{ const S=require('../lib/sync-etats.js'); return S.ETATS.map(e=>e.cle); })();
+ for(const [w,h] of TAILLES){
+  const c=await b.newContext({viewport:{width:w,height:h}}); const p=await c.newPage(); const errs=[]; p.on('pageerror',e=>errs.push(e.message));
+  await p.route('**/*',r=>/^(file|data|blob):/.test(r.request().url())?r.continue():r.abort());
+  await p.addInitScript(()=>{ try{ localStorage.setItem('pg_sync_nouveau','1'); }catch(_){} });
+  await p.goto(URL_); await p.waitForTimeout(2200); await p.evaluate(()=>SyncIndicateur.regler({pont:false}));
+  const base=await p.evaluate(()=>({sh:document.documentElement.scrollHeight,sw:document.documentElement.scrollWidth,cw:document.documentElement.clientWidth}));
+  let pb=0;
+  for(const k of cles){
+   const r=await p.evaluate(k=>{ SyncIndicateur.montrer(k); const el=document.getElementById('pgSync'), r=el.getBoundingClientRect(), bd=document.getElementById('pgSyncBand'), bb=bd.classList.contains('on')?bd.getBoundingClientRect():null;
+     const btn=bb?[...bd.querySelectorAll('button')].map(x=>{ const q=x.getBoundingClientRect(); return [q.width,q.height]; }):[];
+     const rec=(a,q)=>a&&q&&a.left<q.right&&a.right>q.left&&a.top<q.bottom&&a.bottom>q.top; const autres=['urFloat','pgFab'].map(i=>document.getElementById(i)).filter(e=>e&&getComputedStyle(e).display!=='none').map(e=>e.getBoundingClientRect()); const chev=autres.some(q=>rec(r,q)||rec(bb,q));
+     return {chev,et:el.dataset.etat,w:r.width,h:r.height,vis:getComputedStyle(el).display!=='none',inW:r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight,sh:document.documentElement.scrollHeight,sw:document.documentElement.scrollWidth,cw:document.documentElement.clientWidth,btn,vieux:getComputedStyle(document.getElementById('syncStatus')).display,bandOk:bb?(bb.left>=0&&bb.right<=innerWidth):true}; },k);
+   const pr=!r.chev&&r.et===k&&r.vis&&r.h>=44&&r.w>=44&&r.inW&&r.sh===base.sh&&r.sw<=r.cw&&r.btn.every(x=>x[0]>=44&&x[1]>=44)&&r.vieux==='none'&&r.bandOk;
+   if(!pr){ pb++; console.error('  détail '+w+'x'+h+' '+k+' '+JSON.stringify(r)); }
+  }
+  ok(pb===0,w+'x'+h+' : 19 états conformes (cible >= 44 px, dans l’écran, sans chevauchement du bouton Annuler, aucun décalage, ancienne pastille masquée)'+(pb?' — '+pb+' en défaut':'')); ok(errs.length===0,w+'x'+h+' : 0 erreur de page '+errs.slice(0,1)); await c.close();
+ }
+ /* 4 scénarios de fenêtres */
+ const c=await b.newContext({viewport:{width:390,height:844}}); const p=await c.newPage(); const errs=[]; p.on('pageerror',e=>errs.push(e.message));
+ await p.route('**/*',r=>/^(file|data|blob):/.test(r.request().url())?r.continue():r.abort()); await p.addInitScript(()=>{ localStorage.setItem('pg_sync_nouveau','1'); });
+ await p.goto(URL_); await p.waitForTimeout(2200); await p.evaluate(()=>SyncIndicateur.regler({pont:false}));
+ const fen=()=>p.evaluate(()=>{ const f=document.querySelector('.pgSyncFen'); if(!f) return null; const bt=[...f.querySelectorAll('button')]; return {type:f.dataset.type,fermer:bt.some(x=>x.textContent==='Fermer'),minBt:Math.min(...bt.map(x=>Math.min(x.getBoundingClientRect().width,x.getBoundingClientRect().height))),ouverts:f.querySelectorAll('details[open]').length,det:f.querySelectorAll('details').length,txt:f.textContent}; });
+ /* 1 conflit */
+ await p.evaluate(()=>{ SyncIndicateur.montrer('conflit'); }); await p.click('#pgSync'); let f=await fen();
+ ok(f&&f.type==='conflit'&&f.fermer&&f.ouverts===0&&f.det>=2&&f.minBt>=44&&/Durée de l’ouvrage/.test(f.txt),'conflit : fenêtre, Fermer, tout replié, boutons >= 44 px');
+ await p.click('.pgSyncFen [data-a=plus]'); f=await fen(); ok(f.ouverts===f.det,'conflit : « Tout déplier » ouvre tout'); await p.click('.pgSyncFen [data-a=moins]'); f=await fen(); ok(f.ouverts===0,'conflit : « Tout replier »');
+ await p.click('.pgSyncFen [data-a=miens]'); ok(await p.evaluate(()=>SyncIndicateur.etat().etat==='a-jour'&&!document.querySelector('.pgSyncFen')),'conflit : « Garder la mienne » résout et ferme');
+ /* 2 pause */
+ await p.evaluate(()=>{ SyncIndicateur.montrer('pause'); }); await p.click('#pgSync'); f=await fen(); ok(f&&f.type==='pause'&&f.fermer,'pause : fenêtre et Fermer');
+ await p.click('.pgSyncFen [data-a=reprise]'); ok(await p.evaluate(()=>SyncIndicateur.etat().etat==='reconnexion'),'pause : « Reprendre » relance');
+ /* 3 restauration */
+ await p.evaluate(()=>{ SyncIndicateur.regler({fournisseur:{copies:()=>[{date:'30/12 09:00',resume:'51 clés'},{date:'29/12 18:00',resume:'50 clés'}]}}); SyncIndicateur.montrer('restauration'); SyncIndicateur.evenement({type:'restauration-fin'}); SyncIndicateur.ouvrir('restauration'); });
+ f=await fen(); ok(f&&f.type==='restauration'&&f.det===1&&f.ouverts===0&&f.fermer,'restauration : copies listées, repliées par défaut, Fermer');
+ await p.click('.pgSyncFen [data-a=plus]'); await p.click('.pgSyncFen [data-a=rest][data-i="1"]'); ok(await p.evaluate(()=>SyncIndicateur.etat().etat==='restauration'),'restauration : choix d’une copie lance la restauration');
+ /* 4 journal + Fermer + arabe */
+ await p.evaluate(()=>{ SyncIndicateur.ouvrir('journal'); }); f=await fen(); ok(f&&f.type==='journal'&&f.ouverts===0&&/Derniers événements/.test(f.txt),'journal : replié par défaut');
+ await p.click('.pgSyncFen [data-a=fermer]'); ok(await p.evaluate(()=>!document.querySelector('.pgSyncFen')),'journal : « Fermer » ferme');
+ await p.evaluate(()=>{ window.dimLang=()=> 'ar'; SyncIndicateur.ouvrir('journal'); }); f=await fen(); ok(/Bientôt disponible/.test(f.txt),'arabe : « Bientôt disponible »'); await p.click('.pgSyncFen [data-a=fermer]');
+ /* interrupteur éteint : ancienne pastille seule */
+ await p.evaluate(()=>{ window.dimLang=null; SyncIndicateur.interrupteur(false); }); ok(await p.evaluate(()=>getComputedStyle(document.getElementById('pgSync')).display==='none'&&getComputedStyle(document.getElementById('syncStatus')).display!=='none'),'interrupteur éteint : nouvelle pastille masquée, ancienne visible (retour arrière)');
+ ok(errs.length===0,'scénarios : 0 erreur de page '+errs.slice(0,1)); await c.close();
+ await b.close(); console.log((n-bad)+'/'+n+' ok'); process.exit(bad?1:0); })();
