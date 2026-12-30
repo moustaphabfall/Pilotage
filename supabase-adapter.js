@@ -600,20 +600,22 @@
   window.pilotageRt2 = rt2;
   function startWatch(){
     /* veille : seulement dans l'onglet visible, jamais plus d'une lecture toutes les 8 s (un onglet en arriere-plan ne lit rien) */
-    let t1 = 0, enCours = false, encore = false, canalOk = false, canalVu = false;
-    const check = async (force)=>{
+    let t1 = 0, enCours = false, encore = false, encoreTs = null, canalOk = false, canalVu = false;
+    const check = async (force, tsRt)=>{
       if(document.visibilityState!=='visible') return;
       /* v634 : un evenement arrive dans les 8 s est perdu (le minuteur le rattrape 30 s plus tard). Avec l'interrupteur : l'evenement est garde et rejoue des que possible. */
-      if(enCours){ if(force===true&&rt2()) encore = true; return; }
+      if(enCours){ if(force===true&&rt2()){ encore = true; if(tsRt) encoreTs = tsRt; } return; }
       if(force!==true || !rt2()){ if(Date.now()-t1<8000) return; }
       t1 = Date.now(); enCours = true;
       try{
         let ts, by;
-        if(store){ const m = await store.mark(); if(!m) return; ts = m.mark; by = m.by; }
+        /* avec l'interrupteur, la version vient de l'evenement : un aller-retour de moins (pas de lecture de controle) */
+        if(tsRt && rt2()){ ts = tsRt; }
+        else if(store){ const m = await store.mark(); if(!m) return; ts = m.mark; by = m.by; }
         else { const {data} = await sb.from('docs').select('data,updated_by').eq('projet_id', PJ.id).eq('path','pilotage/meta').maybeSingle(); if(!data) return; ts = data.data && data.data.ts; by = data.updated_by; }
         if(lastTs===null){ lastTs = ts; return; }
         if(ts && ts!==lastTs){ if(await appliquerDistant(ts)) lastTs = ts; }
-      }catch(e){} finally { enCours = false; if(encore){ encore = false; setTimeout(()=>check(true), 0); } }
+      }catch(e){} finally { enCours = false; if(encore){ const t = encoreTs; encore = false; encoreTs = null; setTimeout(()=>check(true, t), 0); } }
     };
     /* evenement Realtime : la charge utile porte deja la version. Notre propre ecriture (meme version que celle connue) : aucune lecture (0 echo). */
     const surRt = (p)=>{
@@ -621,7 +623,7 @@
       let ts = null; try{ ts = p && p.new && p.new.data && p.new.data.ts; }catch(e){}
       if(ts && ts===lastTs) return;
       try{ const connue = window._protInst && window._protInst.meta && window._protInst.meta.ts; if(ts && connue && ts===connue){ lastTs = ts; return; } }catch(e){}
-      check(true);
+      check(true, ts);
     };
     /* filet (S23) : etat du canal ; au retour du canal ou de l'onglet, une relecture de rattrapage (au plus une) */
     const surEtat = (st)=>{
