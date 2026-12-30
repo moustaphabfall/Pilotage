@@ -32,6 +32,7 @@ const EXT=new Set(['cdn.jsdelivr.net','fonts.googleapis.com','fonts.gstatic.com'
  const b=await chromium.launch({args:['--no-sandbox']});
  async function ctx(w,h,{scheme='dark',theme='',session=false,stub=true,lang=''}={}){
   const c=await b.newContext({viewport:{width:w,height:h},colorScheme:scheme,serviceWorkers:'block'}); const ext=[];
+  await c.addInitScript(()=>{ if(navigator.storage){ navigator.storage.persisted=async()=>true; } });   /* hors sujet ici : pas d'alerte « stockage durable » par-dessus l'accueil */
   await c.addInitScript(([t,s,l])=>{ try{ localStorage.setItem('pilotage_theme',t); if(l){ localStorage.setItem('dim_lang',l); window.DIM_AR_ENABLED=true; } }catch(e){} if(t) document.addEventListener('DOMContentLoaded',()=>document.documentElement.setAttribute('data-theme',t)); window.__SESSION=s?{access_token:'x',user:{id:'u1',email:'a@b.c',user_metadata:{}}}:null; },[theme,session,lang]);
   await c.route('**/*',r=>{ const u=r.request().url(); if(/^(file|data|blob):/.test(u)) return r.continue(); const h=new URL(u).hostname; ext.push(h);
    if(/jsdelivr/.test(h)) return stub?r.fulfill({status:200,contentType:'application/javascript',body:STUB}):r.abort();
@@ -68,6 +69,14 @@ const EXT=new Set(['cdn.jsdelivr.net','fonts.googleapis.com','fonts.gstatic.com'
     await p.fill('#bh-nom','Awa Diop'); await p.fill('#bh-entreprise','Atelier test'); await p.fill('#bh-tel','0600000000'); await p.fill('#bh-email','awa@exemple.fr'); await p.click('#pgAuth form button[type=submit]'); await p.waitForTimeout(600);
     ok(!!env&&env.action==='demande'&&env.email==='awa@exemple.fr'&&env.telephone==='0600000000'&&env.nom==='Awa Diop · Atelier test'&&env.type==='nettoyage',tg+' : demande envoyée '+JSON.stringify(env));
     ok(await p.evaluate(()=>/a été envoyée/.test(document.querySelector('#pgAuth .bh-msg').textContent)&&document.getElementById('bh-email').value===''),tg+' : confirmation affichée, formulaire vidé');
+    ok(!!env&&env.origine==='demo',tg+' : origine démo');
+    /* essai gratuit : fenêtre à part, deux étapes */
+    await p.click('#pgAuth header [data-bh=essai]'); ok(await p.evaluate(()=>!document.querySelector('#pgAuth .bh-essai').hidden&&!document.querySelector('#pgAuth .es-1').hidden&&document.querySelector('#pgAuth .es-2').hidden),tg+' : la fenêtre d\'essai s\'ouvre à l\'étape 1');
+    await p.click('#pgAuth .es-choix[data-v=bureau_etudes]');
+    ok(await p.evaluate(()=>[...document.querySelectorAll('#pgAuth .bh-essai button, #pgAuth .bh-essai input:not([type=hidden])')].filter(e=>e.offsetParent).every(e=>e.getBoundingClientRect().height>=44)),tg+' : essai, zones de 44 px');
+    env=null; await p.fill('.bh-essai [name=nom]','Awa Diop'); await p.fill('.bh-essai [name=email]','awa@exemple.fr'); await p.click('.bh-essai .es-ok'); await p.waitForTimeout(600);
+    ok(!!env&&env.action==='demande'&&env.origine==='essai'&&env.type==='bureau_etudes'&&env.nom==='Awa Diop',tg+' : demande d\'essai envoyée '+JSON.stringify(env));
+    await p.click('.bh-essai .es-fermer'); ok(await p.evaluate(()=>document.querySelector('#pgAuth .bh-essai').hidden),tg+' : Fermer');
     /* Se connecter -> écran de connexion, puis retour */
     await p.click('#pgAuth .bh-burger'); await p.click('#pgAuth .bh-menu [data-bh=go]'); await p.waitForSelector('#pgEm',{timeout:5000}).catch(()=>{});
     ok(await p.evaluate(()=>!!document.getElementById('pgEm')&&!!document.getElementById('pgReq')&&!!document.getElementById('pgHome')),tg+' : « Se connecter » mène à la connexion');

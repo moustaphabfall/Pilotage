@@ -92,17 +92,17 @@
         if(mode==='home'){
           const d = screen(window.BeenAccueil.html()); d.classList.add('home'); d.scrollTop = 0;
           d.querySelectorAll('[data-bh=go]').forEach(b=>b.onclick = async ()=>{ window.BeenAccueil.passe(); await Promise.race([sp, new Promise(r=>setTimeout(r,1500))]); mode = 'in'; draw(); });
-          const fm = d.querySelector('form[data-bh-demo]'); if(fm) fm.onsubmit = async ev=>{   /* demande de démonstration : même parcours que « Demander un accès » */
+          [['demo','form[data-bh-demo]'],['essai','form[data-bh-essai]']].forEach(([origine,sel])=>{ const fm = d.querySelector(sel); if(fm) fm.onsubmit = async ev=>{   /* démonstration ou essai gratuit : même parcours que « Demander un accès », « origine » les distingue */
             ev.preventDefault(); const f = new FormData(fm), bt = fm.querySelector('button[type=submit]'), m = fm.querySelector('.bh-msg'), v = k=>String(f.get(k)||'').trim();
             bt.disabled = true; m.className = 'bh-msg'; m.textContent = T('Envoi…');
             try{
               const nom = [v('nom'), v('entreprise')].filter(Boolean).join(' · ');
-              const r = await fetch(cfg.url+'/functions/v1/acces', {method:'POST', headers:{'Content-Type':'application/json', apikey:cfg.anonKey, Authorization:'Bearer '+cfg.anonKey}, body:JSON.stringify({action:'demande', email:v('email'), telephone:v('telephone'), nom, type:v('type'), redirectTo:location.origin+location.pathname})});
+              const r = await fetch(cfg.url+'/functions/v1/acces', {method:'POST', headers:{'Content-Type':'application/json', apikey:cfg.anonKey, Authorization:'Bearer '+cfg.anonKey}, body:JSON.stringify({action:'demande', email:v('email'), telephone:v('telephone'), nom, type:v('type'), origine, redirectTo:location.origin+location.pathname})});
               const j = await r.json().catch(()=>({})); if(!r.ok || j.error) throw new Error(j.error||'Envoi impossible');
               m.textContent = j.existe ? 'Un compte existe déjà avec cette adresse : connectez-vous.' : 'Votre demande a été envoyée. Merci, nous vous recontactons.'; if(!j.existe) fm.reset();
             }catch(e){ m.className = 'bh-msg ko'; m.textContent = e.message||'Envoi impossible'; }
             bt.disabled = false;
-          };
+          }; });
           return;
         }
         { const pa = document.getElementById('pgAuth'); if(pa) pa.classList.remove('home'); }
