@@ -44,7 +44,12 @@ const TAILLES=[[360,780],[390,844],[768,1024],[820,1100],[1180,820],[1440,900],[
  await p.evaluate(()=>{ SyncIndicateur.ouvrir('journal'); }); f=await fen(); ok(f&&f.type==='journal'&&f.ouverts===0&&/Derniers événements/.test(f.txt),'journal : replié par défaut');
  await p.click('.pgSyncFen [data-a=fermer]'); ok(await p.evaluate(()=>!document.querySelector('.pgSyncFen')),'journal : « Fermer » ferme');
  await p.evaluate(()=>{ window.dimLang=()=> 'ar'; SyncIndicateur.ouvrir('journal'); }); f=await fen(); ok(/Bientôt disponible/.test(f.txt),'arabe : « Bientôt disponible »'); await p.click('.pgSyncFen [data-a=fermer]');
+ /* bandeau : « Réessayer » et délai d'une minute en attente */
+ await p.evaluate(()=>{ SyncIndicateur.regler({delaiAttenteMs:400,fournisseur:{reessayer:()=>{window.__re=1;}}}); SyncIndicateur.montrer('init'); SyncIndicateur.evenement({type:'charge-ok'}); SyncIndicateur.evenement({type:'modif-locale'}); });
+ ok(await p.evaluate(()=>!document.getElementById('pgSyncBand').classList.contains('on')),'attente récente : pas de bandeau');
+ await p.waitForTimeout(700); ok(await p.evaluate(()=>document.getElementById('pgSyncBand').classList.contains('on')&&!!document.querySelector('#pgSyncBand [data-a=re]')),'attente longue : bandeau avec « Réessayer »');
+ await p.click('#pgSyncBand [data-a=re]'); ok(await p.evaluate(()=>window.__re===1&&SyncIndicateur.etat().etat==='reconnexion'),'« Réessayer » relance la synchronisation');
  /* interrupteur éteint : ancienne pastille seule */
- await p.evaluate(()=>{ window.dimLang=null; SyncIndicateur.interrupteur(false); }); ok(await p.evaluate(()=>getComputedStyle(document.getElementById('pgSync')).display==='none'&&getComputedStyle(document.getElementById('syncStatus')).display!=='none'),'interrupteur éteint : nouvelle pastille masquée, ancienne visible (retour arrière)');
+ await p.evaluate(()=>{ window.dimLang=null; SyncIndicateur.interrupteur(false); }); ok(await p.evaluate(()=>getComputedStyle(document.getElementById('pgSync')).display==='none'&&!document.body.classList.contains('pgSyncNouveau')),'interrupteur éteint : nouvelle pastille masquée, ma règle de masquage retirée : l ancienne pastille reprend sa règle d origine (retour arrière)');
  ok(errs.length===0,'scénarios : 0 erreur de page '+errs.slice(0,1)); await c.close();
  await b.close(); console.log((n-bad)+'/'+n+' ok'); process.exit(bad?1:0); })();
