@@ -594,21 +594,43 @@
   /* Collaboration : quand la version en ligne change, on demande à l'application de se mettre à jour EN DOUCEUR (sans recharger la page).
      L'application ignore l'écho de ses propres enregistrements, attend si une saisie est en cours et ne remplace l'écran que si le contenu a réellement changé. */
   async function appliquerDistant(ts){ try{ if(typeof window.pilotageDistant==='function') return !!(await window.pilotageDistant(ts)); }catch(e){} return false; }
+  /* Interrupteur du signal Realtime (phase 3) : DESACTIVE par defaut. Actif seulement si window.PILOTAGE_RT2===true ou localStorage pilotage_rt2==='1'.
+     Desactive = comportement v634 a l'identique (veille toutes les 30 s, 8 s minimum entre deux lectures). Reactivable sans recharger la page. */
+  const rt2 = ()=>{ try{ return window.PILOTAGE_RT2===true || localStorage.getItem('pilotage_rt2')==='1'; }catch(e){ return false; } };
+  window.pilotageRt2 = rt2;
   function startWatch(){
-    /* veille : seulement dans l'onglet visible, jamais plus d'une lecture toutes les 8 s (un onglet en arrière-plan ne lit rien) */
-    let t1 = 0, enCours = false;
-    const check = async ()=>{
-      if(document.visibilityState!=='visible' || Date.now()-t1<8000 || enCours) return; t1 = Date.now(); enCours = true;
+    /* veille : seulement dans l'onglet visible, jamais plus d'une lecture toutes les 8 s (un onglet en arriere-plan ne lit rien) */
+    let t1 = 0, enCours = false, encore = false, canalOk = false, canalVu = false;
+    const check = async (force)=>{
+      if(document.visibilityState!=='visible') return;
+      /* v634 : un evenement arrive dans les 8 s est perdu (le minuteur le rattrape 30 s plus tard). Avec l'interrupteur : l'evenement est garde et rejoue des que possible. */
+      if(enCours){ if(force===true&&rt2()) encore = true; return; }
+      if(force!==true || !rt2()){ if(Date.now()-t1<8000) return; }
+      t1 = Date.now(); enCours = true;
       try{
         let ts, by;
         if(store){ const m = await store.mark(); if(!m) return; ts = m.mark; by = m.by; }
         else { const {data} = await sb.from('docs').select('data,updated_by').eq('projet_id', PJ.id).eq('path','pilotage/meta').maybeSingle(); if(!data) return; ts = data.data && data.data.ts; by = data.updated_by; }
         if(lastTs===null){ lastTs = ts; return; }
         if(ts && ts!==lastTs){ if(await appliquerDistant(ts)) lastTs = ts; }
-      }catch(e){} finally { enCours = false; }
+      }catch(e){} finally { enCours = false; if(encore){ encore = false; setTimeout(()=>check(true), 0); } }
     };
-    check(); setInterval(check, 30000); document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible') setTimeout(check, 1500); });
-    if(!store) sb.channel('pg-meta').on('postgres_changes', {event:'*', schema:'public', table:'docs', filter:'path=eq.pilotage/meta'}, check).subscribe();
+    /* evenement Realtime : la charge utile porte deja la version. Notre propre ecriture (meme version que celle connue) : aucune lecture (0 echo). */
+    const surRt = (p)=>{
+      if(!rt2()){ check(); return; }
+      let ts = null; try{ ts = p && p.new && p.new.data && p.new.data.ts; }catch(e){}
+      if(ts && ts===lastTs) return;
+      try{ const connue = window._protInst && window._protInst.meta && window._protInst.meta.ts; if(ts && connue && ts===connue){ lastTs = ts; return; } }catch(e){}
+      check(true);
+    };
+    /* filet (S23) : etat du canal ; au retour du canal ou de l'onglet, une relecture de rattrapage (au plus une) */
+    const surEtat = (st)=>{
+      if(st==='SUBSCRIBED'){ const retour = canalVu && !canalOk; canalOk = true; canalVu = true; if(retour && rt2()) check(true); }
+      else if(st==='CLOSED'||st==='CHANNEL_ERROR'||st==='TIMED_OUT'){ canalOk = false; }
+    };
+    check(); setInterval(()=>check(), 30000); document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible') setTimeout(()=>check(rt2()), 1500); });
+    window.addEventListener('online', ()=>{ if(rt2()) setTimeout(()=>check(true), 800); });
+    if(!store) sb.channel('pg-meta').on('postgres_changes', {event:'*', schema:'public', table:'docs', filter:'path=eq.pilotage/meta'}, surRt).subscribe(surEtat);
   }
 
 

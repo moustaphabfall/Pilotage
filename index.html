@@ -8111,7 +8111,9 @@ function scheduleSupabaseSync(){
   setSyncStatus('pending','Enregistrement…');
   clearTimeout(sbSyncTimer);
   /* au plus un envoi toutes les 3 s : les modifications rapprochées partent ensemble */
-  sbSyncTimer = setTimeout(pushToSupabase, Math.max(900, (window._sbFinEnvoi||0)+3000-Date.now()));
+  /* interrupteur phase 3 (pilotage_rt2, desactive par defaut) : S25 delai d'envoi 900 -> 350 ms, espacement 3 s -> 1,5 s [hypothese a valider par T1] */
+  const _r2=(typeof window.pilotageRt2==='function'&&window.pilotageRt2());
+  sbSyncTimer = setTimeout(pushToSupabase, Math.max(_r2?350:900, (window._sbFinEnvoi||0)+(_r2?1500:3000)-Date.now()));
 }
 async function pushToSupabase(){
   if(!SB_ENABLED || sbHold) return;
@@ -8332,8 +8334,10 @@ window.pilotageDistant=async function(ts){
     if(sbDirty()||sbBusy||sbEditionEnCours()) return _re();
     const next=mergeState(remote.data);
     if(lightJSON(next)===lightJSON(state)){ protBaseSet(remote.updated_at); rep=true; return true; }   /* même contenu : rien à afficher */
-    const now=Date.now(); _sd.t=_sd.t.filter(x=>now-x<SYNC_RAFALE_MS); _sd.t.push(now);
-    if(_sd.t.length>SYNC_RAFALE_MAX){ sbSyncPause(); return false; }      /* disjoncteur */
+    /* S26 (interrupteur pilotage_rt2) : v634 = plus de 6 changements distants en 60 s ; avec deux ecrivains legitimes (toutes les 10 s) on s'en approche. Nouveau : plus de 10 en 30 s (une boucle d'echos en fait au moins 1 toutes les 3 s) [hypothese a valider par T7]. */
+    const _r2=(typeof window.pilotageRt2==='function'&&window.pilotageRt2()), _fen=_r2?30000:SYNC_RAFALE_MS, _max=_r2?10:SYNC_RAFALE_MAX;
+    const now=Date.now(); _sd.t=_sd.t.filter(x=>now-x<_fen); _sd.t.push(now);
+    if(_sd.t.length>_max){ sbSyncPause(); return false; }      /* disjoncteur */
     state=next; try{ userRebase(); }catch(e){}
     try{ lsEtatSet(lightJSON(state)); localStorage.setItem('pilotage_synced','1'); }catch(e){}
     protBaseSet(remote.updated_at);
