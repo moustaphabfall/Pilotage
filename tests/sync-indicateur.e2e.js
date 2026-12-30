@@ -3,6 +3,8 @@
    Lancer : node tests/sync-indicateur.e2e.js */
 const {chromium}=require('playwright'); const path=require('path'); const URL_='file://'+path.join(__dirname,'..','index.html');
 let n=0,bad=0; const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
+/* phase 1 (S7) affiche une alerte d'erreur visible quand le serveur est absent : on la ferme avant de cliquer */
+const CL=async(p,s)=>{ await p.evaluate(()=>{ const o=document.getElementById('miniPromptOverlay'); if(o){ try{ o.hidePopover(); }catch(_){} o.remove(); } }); return p.click(s); };
 const TAILLES=[[360,780],[390,844],[768,1024],[820,1100],[1180,820],[1440,900],[844,390]];
 (async()=>{
  const b=await chromium.launch({args:['--no-sandbox']}); const cles=await (async()=>{ const S=require('../lib/sync-etats.js'); return S.ETATS.map(e=>e.cle); })();
@@ -29,29 +31,29 @@ const TAILLES=[[360,780],[390,844],[768,1024],[820,1100],[1180,820],[1440,900],[
  await p.goto(URL_); await p.waitForTimeout(2200); await p.evaluate(()=>SyncIndicateur.regler({pont:false}));
  const fen=()=>p.evaluate(()=>{ const f=document.querySelector('.pgSyncFen'); if(!f) return null; const bt=[...f.querySelectorAll('button')]; return {type:f.dataset.type,fermer:bt.some(x=>x.textContent==='Fermer'),minBt:Math.min(...bt.map(x=>Math.min(x.getBoundingClientRect().width,x.getBoundingClientRect().height))),ouverts:f.querySelectorAll('details[open]').length,det:f.querySelectorAll('details').length,txt:f.textContent}; });
  /* 1 conflit */
- await p.evaluate(()=>{ SyncIndicateur.montrer('conflit'); }); await p.click('#pgSync'); let f=await fen();
+ await p.evaluate(()=>{ SyncIndicateur.montrer('conflit'); }); await CL(p,'#pgSync'); let f=await fen();
  ok(f&&f.type==='conflit'&&f.fermer&&f.ouverts===0&&f.det>=2&&f.minBt>=44&&/Durée de l’ouvrage/.test(f.txt),'conflit : fenêtre, Fermer, tout replié, boutons >= 44 px');
- await p.click('.pgSyncFen [data-a=plus]'); f=await fen(); ok(f.ouverts===f.det,'conflit : « Tout déplier » ouvre tout'); await p.click('.pgSyncFen [data-a=moins]'); f=await fen(); ok(f.ouverts===0,'conflit : « Tout replier »');
- await p.click('.pgSyncFen [data-a=miens]'); ok(await p.evaluate(()=>SyncIndicateur.etat().etat==='a-jour'&&!document.querySelector('.pgSyncFen')),'conflit : « Garder la mienne » résout et ferme');
+ await CL(p,'.pgSyncFen [data-a=plus]'); f=await fen(); ok(f.ouverts===f.det,'conflit : « Tout déplier » ouvre tout'); await CL(p,'.pgSyncFen [data-a=moins]'); f=await fen(); ok(f.ouverts===0,'conflit : « Tout replier »');
+ await CL(p,'.pgSyncFen [data-a=miens]'); ok(await p.evaluate(()=>SyncIndicateur.etat().etat==='a-jour'&&!document.querySelector('.pgSyncFen')),'conflit : « Garder la mienne » résout et ferme');
  /* 2 pause */
- await p.evaluate(()=>{ SyncIndicateur.montrer('pause'); }); await p.click('#pgSync'); f=await fen(); ok(f&&f.type==='pause'&&f.fermer,'pause : fenêtre et Fermer');
- await p.click('.pgSyncFen [data-a=reprise]'); ok(await p.evaluate(()=>SyncIndicateur.etat().etat==='reconnexion'),'pause : « Reprendre » relance');
+ await p.evaluate(()=>{ SyncIndicateur.montrer('pause'); }); await CL(p,'#pgSync'); f=await fen(); ok(f&&f.type==='pause'&&f.fermer,'pause : fenêtre et Fermer');
+ await CL(p,'.pgSyncFen [data-a=reprise]'); ok(await p.evaluate(()=>SyncIndicateur.etat().etat==='reconnexion'),'pause : « Reprendre » relance');
  /* 3 restauration */
  await p.evaluate(()=>{ SyncIndicateur.regler({fournisseur:{copies:()=>[{date:'30/12 09:00',resume:'51 clés'},{date:'29/12 18:00',resume:'50 clés'}]}}); SyncIndicateur.montrer('restauration'); SyncIndicateur.evenement({type:'restauration-fin'}); SyncIndicateur.ouvrir('restauration'); });
  f=await fen(); ok(f&&f.type==='restauration'&&f.det===1&&f.ouverts===0&&f.fermer,'restauration : copies listées, repliées par défaut, Fermer');
- await p.click('.pgSyncFen [data-a=plus]'); await p.click('.pgSyncFen [data-a=rest][data-i="1"]'); ok(await p.evaluate(()=>SyncIndicateur.etat().etat==='restauration'),'restauration : choix d’une copie lance la restauration');
+ await CL(p,'.pgSyncFen [data-a=plus]'); await CL(p,'.pgSyncFen [data-a=rest][data-i="1"]'); ok(await p.evaluate(()=>SyncIndicateur.etat().etat==='restauration'),'restauration : choix d’une copie lance la restauration');
  /* 4 journal + Fermer + arabe */
  await p.evaluate(()=>{ SyncIndicateur.ouvrir('journal'); }); f=await fen(); ok(f&&f.type==='journal'&&f.ouverts===0&&/Derniers événements/.test(f.txt),'journal : replié par défaut');
- await p.click('.pgSyncFen [data-a=fermer]'); ok(await p.evaluate(()=>!document.querySelector('.pgSyncFen')),'journal : « Fermer » ferme');
- await p.evaluate(()=>{ window.dimLang=()=> 'ar'; SyncIndicateur.ouvrir('journal'); }); f=await fen(); ok(/Bientôt disponible/.test(f.txt),'arabe : « Bientôt disponible »'); await p.click('.pgSyncFen [data-a=fermer]');
+ await CL(p,'.pgSyncFen [data-a=fermer]'); ok(await p.evaluate(()=>!document.querySelector('.pgSyncFen')),'journal : « Fermer » ferme');
+ await p.evaluate(()=>{ window.dimLang=()=> 'ar'; SyncIndicateur.ouvrir('journal'); }); f=await fen(); ok(/Bientôt disponible/.test(f.txt),'arabe : « Bientôt disponible »'); await CL(p,'.pgSyncFen [data-a=fermer]');
  /* bandeau : « Réessayer » et délai d'une minute en attente */
  await p.evaluate(()=>{ SyncIndicateur.regler({delaiAttenteMs:400,fournisseur:{reessayer:()=>{window.__re=1;}}}); SyncIndicateur.montrer('init'); SyncIndicateur.evenement({type:'charge-ok'}); SyncIndicateur.evenement({type:'modif-locale'}); });
  ok(await p.evaluate(()=>!document.getElementById('pgSyncBand').classList.contains('on')),'attente récente : pas de bandeau');
  await p.waitForTimeout(700); ok(await p.evaluate(()=>document.getElementById('pgSyncBand').classList.contains('on')&&!!document.querySelector('#pgSyncBand [data-a=re]')),'attente longue : bandeau avec « Réessayer »');
- await p.click('#pgSyncBand [data-a=re]'); ok(await p.evaluate(()=>window.__re===1&&SyncIndicateur.etat().etat==='reconnexion'),'« Réessayer » relance la synchronisation');
+ await CL(p,'#pgSyncBand [data-a=re]'); ok(await p.evaluate(()=>window.__re===1&&SyncIndicateur.etat().etat==='reconnexion'),'« Réessayer » relance la synchronisation');
  /* export du journal */
  await p.evaluate(()=>{ window.dimLang=null; SyncIndicateur.montrer('erreur-envoi'); SyncIndicateur.ouvrir('journal'); });
- { const [dl]=await Promise.all([p.waitForEvent('download',{timeout:8000}),p.click('.pgSyncFen [data-a=exp]')]); ok(dl.suggestedFilename()==='journal-synchronisation.txt','journal : fichier exporté'); const f='/tmp/claude-0/s/830766262352/scratchpad/journal.txt'; await dl.saveAs(f); const tx=require('fs').readFileSync(f,'utf8'); ok(/envoi-echec → erreur-envoi/.test(tx)&&/Journal de synchronisation/.test(tx),'journal : contenu lisible'); await p.click('.pgSyncFen [data-a=fermer]'); }
+ { const [dl]=await Promise.all([p.waitForEvent('download',{timeout:8000}),CL(p,'.pgSyncFen [data-a=exp]')]); ok(dl.suggestedFilename()==='journal-synchronisation.txt','journal : fichier exporté'); const f='/tmp/claude-0/s/830766262352/scratchpad/journal.txt'; await dl.saveAs(f); const tx=require('fs').readFileSync(f,'utf8'); ok(/envoi-echec → erreur-envoi/.test(tx)&&/Journal de synchronisation/.test(tx),'journal : contenu lisible'); await CL(p,'.pgSyncFen [data-a=fermer]'); }
  /* interrupteur éteint : ancienne pastille seule */
  await p.evaluate(()=>{ window.dimLang=null; SyncIndicateur.interrupteur(false); }); ok(await p.evaluate(()=>getComputedStyle(document.getElementById('pgSync')).display==='none'&&!document.body.classList.contains('pgSyncNouveau')),'interrupteur éteint : nouvelle pastille masquée, ma règle de masquage retirée : l ancienne pastille reprend sa règle d origine (retour arrière)');
  ok(errs.length===0,'scénarios : 0 erreur de page '+errs.slice(0,1)); await c.close();
