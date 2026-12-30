@@ -11432,7 +11432,7 @@ function matRead(pfx){ const m=document.getElementById(pfx+'-matdispo').value, d
 function matLabel(t){ return t.matDispo==='oui'?'Disponible':(t.matDispo==='date'&&t.matDate?'Disponible le '+t.matDate:'Non renseigné'); }
 /* ===== Bouton 📤 du haut : deux options ===== */
 window.exportChoose=()=>{ openModal(`<button class="close-x" onclick="closeModal()" aria-label="Fermer" title="Fermer">×</button><h3>📤 Exporter</h3>
-  <div class="tf-a" style="flex-direction:column"><button type="button" class="primary" onclick="closeModal(); exportData()">💾 Exporter toutes les données<br><small style="font-weight:400">Sauvegarde complète (fichier à réimporter)</small></button>
+  <div class="tf-a" style="flex-direction:column"><button type="button" class="primary" onclick="closeModal(); exportData()">💾 Exporter toutes les données<br><small style="font-weight:400">Sauvegarde des données (fichier à réimporter)</small></button>
   <button type="button" class="primary" onclick="exportReporting()">📑 Faire un reporting<br><small style="font-weight:400">Base des ouvrages, prestations et ouvrages, avec filtres</small></button></div>
   <div class="modal-actions"><button class="ghost" onclick="closeModal()">Annuler</button></div>`); };
 window.rpType=t=>t.prestation?'prestation':((t.zoneFamilleId||t.pos)?'ouvrage':'tache');
@@ -11930,22 +11930,72 @@ async function saveToFolder(){
   const name='pilotage-sauvegarde-'+todayISO()+'.json';
   if(!window.showDirectoryPicker){ miniAlert("Ce navigateur ne permet pas de choisir un dossier : la sauvegarde va être téléchargée."); exportData(); return; }
   try{
-    const dir=await window.showDirectoryPicker({mode:'readwrite'});
-    const fh=await dir.getFileHandle(name,{create:true}); const w=await fh.createWritable(); await w.write(JSON.stringify(state)); await w.close();
-    miniAlert('Sauvegarde complète (avec les images) enregistrée dans le dossier choisi : '+name);
+    const dir=await window.showDirectoryPicker({mode:'readwrite'}); const e=pgExportTexte();
+    const fh=await dir.getFileHandle(name,{create:true}); const w=await fh.createWritable(); await w.write(e.texte); await w.close();
+    miniAlert(pgMessageExport(e.preuve,'dossier choisi, '+name));
   }catch(e){ if(e&&e.name==='AbortError') return; console.error(e); miniAlert("Dossier non accessible depuis cette page : la sauvegarde va être téléchargée à la place."); exportData(); }
 }
-function exportData(){ persistFlush();
-  const blob = new Blob([JSON.stringify(state,null,2)], {type:'application/json'});
-  saveFile('pilotage-sauvegarde-'+todayISO()+'.json', blob);
+/* ===== Phase 1 · S2 S3 S4 S5 : sauvegarde (export avec preuve), rechargement sécurisé, copie avant remplacement ===== */
+const PG_SAUV_CLES_ATTENDUES=['tasks','niveaux','interlocuteurs','zonesChantier','zoneFamilles','entreprises','finDocs','refacs','metiers','plans'];
+function pgCanon(v){ if(v===null||typeof v!=='object') return JSON.stringify(v); if(Array.isArray(v)) return '['+v.map(pgCanon).join(',')+']'; return '{'+Object.keys(v).sort().filter(k=>v[k]!==undefined).map(k=>JSON.stringify(k)+':'+pgCanon(v[k])).join(',')+'}'; }
+function pgSomme(str){ let h1=0xdeadbeef,h2=0x41c6ce57; for(let i=0;i<str.length;i++){ const c=str.charCodeAt(i); h1=Math.imul(h1^c,2654435761); h2=Math.imul(h2^c,1597334677); } h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909); h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909); return (4294967296*(2097151&h2)+(h1>>>0)).toString(16).padStart(14,'0'); }
+function pgCompteurs(o){ const c={}; Object.keys(o).forEach(k=>{ const v=o[k]; if(Array.isArray(v)) c[k]=v.length; else if(v&&typeof v==='object') c[k]=Object.keys(v).length; }); return c; }
+function pgImagesDans(o){ let inclus=0,renvois=0; const w=x=>{ if(!x||typeof x!=='object') return; for(const k in x){ const v=x[k]; if(typeof v==='string'){ if(v.startsWith('data:image')) inclus++; else if(v.startsWith('idb:')) renvois++; } else w(v); } }; w(o); return {inclus:inclus,renvois:renvois}; }
+/* S3 : enveloppe de preuve ajoutée au fichier d'export (clé _export, retirée au rechargement) */
+function pgPreuveExport(){ const s=pgCanon(state), im=pgImagesDans(state), c=pgCompteurs(state);
+  return {preuve:{format:1,version:window.PILOTAGE_VER||'v634',date:new Date().toISOString(),projet:(window.PILOTAGE_PROJET&&window.PILOTAGE_PROJET.id)||'',nbCles:Object.keys(state).length,compteurs:c,images:im,somme:pgSomme(s)},canon:s}; }
+function pgMessageExport(pr,nom){ const c=pr.compteurs||{}, im=pr.images||{inclus:0,renvois:0};
+  return 'Sauvegarde des données enregistrée'+(nom?' : '+nom:'')+'.\nVersion '+pr.version+' · '+pr.nbCles+' rubriques · '+(c.tasks||0)+' ouvrage(s) · '+im.inclus+' image(s) dans le fichier · somme de contrôle '+pr.somme+' · '+new Date(pr.date).toLocaleString('fr-FR')+'.\nLes photos et plans enregistrés dans l’application sont inclus. Les pièces jointes stockées en ligne ne sont pas copiées : seul leur renvoi est conservé'+(im.renvois?' ('+im.renvois+' image(s) restent des renvois à retélécharger)':'')+'.'; }
+function pgExportTexte(){ persistFlush(); const p=pgPreuveExport(); const obj=Object.assign({},state,{_export:p.preuve}); return {texte:JSON.stringify(obj,null,2),preuve:p.preuve}; }
+/* S5 : copie locale (IndexedDB « pilotage_copies », 5 dernières) avant tout remplacement ou suppression ; si la copie échoue, l'opération est refusée */
+function pgCopiesDb(){ return new Promise((res,rej)=>{ try{ const r=indexedDB.open('pilotage_copies',1); r.onupgradeneeded=()=>r.result.createObjectStore('c',{keyPath:'id'}); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }catch(e){ rej(e); } }); }
+function pgCopieAvant(raison){ return (async()=>{ try{ persistFlush(); const str=JSON.stringify(state), id='c'+Date.now().toString(36)+Math.random().toString(36).slice(2,5), somme=pgSomme(str);
+  const db=await pgCopiesDb(); await new Promise((res,rej)=>{ const tx=db.transaction('c','readwrite'); tx.objectStore('c').put({id:id,ts:Date.now(),raison:raison||'',taille:str.length,somme:somme,str:str}); tx.oncomplete=res; tx.onerror=()=>rej(tx.error); tx.onabort=()=>rej(tx.error||new Error('copie interrompue')); });
+  const relu=await new Promise((res,rej)=>{ const q=db.transaction('c').objectStore('c').get(id); q.onsuccess=()=>res(q.result); q.onerror=()=>rej(q.error); });
+  if(!relu||relu.somme!==somme||relu.str.length!==str.length) throw new Error('copie non relue');
+  const tout=await new Promise((res,rej)=>{ const q=db.transaction('c').objectStore('c').getAllKeys(); q.onsuccess=()=>res(q.result); q.onerror=()=>rej(q.error); }); const vieux=tout.sort().slice(0,Math.max(0,tout.length-5));
+  if(vieux.length) await new Promise(res=>{ const tx=db.transaction('c','readwrite'); vieux.forEach(k=>tx.objectStore('c').delete(k)); tx.oncomplete=res; tx.onerror=res; });
+  return {ok:true,id:id,somme:somme}; }catch(e){ return {ok:false,err:String((e&&e.message)||e)}; } })(); }
+async function pgCopieLire(id){ const db=await pgCopiesDb(); return new Promise((res,rej)=>{ const q=db.transaction('c').objectStore('c').get(id); q.onsuccess=()=>res(q.result); q.onerror=()=>rej(q.error); }); }
+async function pgCopiesListe(){ const db=await pgCopiesDb(); return new Promise((res,rej)=>{ const q=db.transaction('c').objectStore('c').getAll(); q.onsuccess=()=>res((q.result||[]).map(c=>({id:c.id,ts:c.ts,raison:c.raison,taille:c.taille,somme:c.somme})).sort((a,b)=>b.ts-a.ts)); q.onerror=()=>rej(q.error); }); }
+window.pgCopieAvant=pgCopieAvant; window.pgCopieLire=pgCopieLire; window.pgCopiesListe=pgCopiesListe;
+/* S2 : contrôle du fichier AVANT tout remplacement. Retourne {ok,message} ou {ok:true,data,avant,apres,avert}. */
+function pgImportVerifier(texte){
+  if(typeof texte!=='string'||!texte.trim()) return {ok:false,message:'Le fichier est vide : rien n’a été modifié.'};
+  let data; try{ data=JSON.parse(texte); }catch(e){ return {ok:false,message:'Fichier illisible (ce n’est pas une sauvegarde complète, ou il est coupé) : rien n’a été modifié.'}; }
+  if(!data||typeof data!=='object'||Array.isArray(data)) return {ok:false,message:'Ce fichier n’est pas une sauvegarde de l’application : rien n’a été modifié.'};
+  const pr=data._export; if(pr!==undefined) delete data._export;
+  const connues=Object.keys(DEFAULT_STATE), presentes=connues.filter(k=>k in data), clesOk=PG_SAUV_CLES_ATTENDUES.filter(k=>k in data);
+  if(clesOk.length<3||presentes.length<8) return {ok:false,message:'Ce fichier ne ressemble pas à une sauvegarde de l’application (rubriques attendues absentes) : rien n’a été modifié.'};
+  const faux=connues.filter(k=>k in data&&Array.isArray(DEFAULT_STATE[k])&&!Array.isArray(data[k]));
+  if(faux.length) return {ok:false,message:'Structure invalide (« '+faux[0]+' » devrait être une liste) : rien n’a été modifié.'};
+  if(pr){ if(pr.somme&&pr.somme!==pgSomme(pgCanon(data))) return {ok:false,message:'Le fichier a été modifié ou est incomplet (la somme de contrôle ne correspond pas) : rien n’a été modifié.'};
+    const cur=(window.PILOTAGE_PROJET&&window.PILOTAGE_PROJET.id)||''; if(pr.projet&&cur&&pr.projet!==cur) return {ok:false,message:'Cette sauvegarde appartient à un autre projet : rien n’a été modifié.'}; }
+  const avant=pgCompteurs(state), apres=pgCompteurs(data), avert=[];
+  ['tasks','plans','finDocs','interlocuteurs','niveaux'].forEach(k=>{ const a=avant[k]||0,b=apres[k]||0; if(a>0&&b<a) avert.push(k+' : '+a+' → '+b); });
+  return {ok:true,data:data,avant:avant,apres:apres,avert:avert,preuve:!!pr};
+}
+async function pgImportAppliquer(v,nomFichier){
+  const cp=await pgCopieAvant('avant rechargement de « '+(nomFichier||'sauvegarde')+' »');
+  if(!cp.ok){ miniAlert('Rechargement annulé : la copie de sécurité de vos données actuelles n’a pas pu être faite ('+cp.err+'). Rien n’a été modifié.'); return false; }
+  try{ const neuf=mergeState(v.data); state=neuf; persist(); closeModal(); renderAll(); }catch(e){ miniAlert('Fichier illisible : rien n’a été modifié.'); return false; }
+  miniAlert('Sauvegarde rechargée. Une copie de vos données d’avant est conservée sur cet appareil (5 dernières copies).'); return true;
+}
+function pgImportTexte(texte,nomFichier){ const v=pgImportVerifier(texte); if(!v.ok){ miniAlert(v.message); return Promise.resolve(false); }
+  if(!v.avert.length) return pgImportAppliquer(v,nomFichier);
+  return new Promise(res=>{ miniConfirm('Ce fichier contient MOINS de données que votre projet actuel ('+v.avert.join(' ; ')+'). Le recharger remplace tout. Une copie de sécurité est faite avant. Continuer ?',()=>{ pgImportAppliquer(v,nomFichier).then(res); },'Remplacer','Annuler'); }); }
+window.pgImportVerifier=pgImportVerifier; window.pgImportTexte=pgImportTexte; window.pgExportTexte=pgExportTexte; window.pgSomme=pgSomme; window.pgCanon=pgCanon;
+function exportData(){
+  const e=pgExportTexte(), nom='pilotage-sauvegarde-'+todayISO()+'.json';
+  saveFile(nom, new Blob([e.texte], {type:'application/json'}));
+  try{ miniAlert(pgMessageExport(e.preuve,nom)); }catch(_){}
+  return e.preuve;
 }
 function importData(input){
   const file = input.files[0]; if(!file) return;
   const reader = new FileReader();
-  reader.onload = () => {
-    try{ const data = JSON.parse(reader.result); state = mergeState(data); persist(); closeModal(); renderAll(); }
-    catch(e){ miniAlert('Fichier illisible.'); }
-  };
+  reader.onload = () => { pgImportTexte(String(reader.result||''), file.name); };
+  reader.onerror = () => { miniAlert('Fichier illisible : rien n’a été modifié.'); };
   reader.readAsText(file); input.value='';
 }
 
