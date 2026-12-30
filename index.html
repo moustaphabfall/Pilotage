@@ -28909,6 +28909,39 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
   };
 })();
 </script>
+<script id="pgStockage">
+/* Phase 1 · S9 : stockage persistant demandé, quota mesuré (estimate), retour consigné, alerte si le stockage est plein ou refusé. N'altère aucune fonction existante : observe seulement l'indicateur de synchronisation. */
+(function(){
+  const K='pilotage_stockage_info', etat={persistant:null,persistRetour:null,usage:null,quota:null,ts:null,alerte:null,nbAlertes:0}; const derniere={};
+  async function mesurer(){
+    const S=navigator.storage;
+    if(!S){ etat.persistRetour='indisponible'; }
+    else{
+      try{ if(S.persisted) etat.persistant=await S.persisted(); }catch(e){}
+      if(etat.persistant!==true && S.persist){ try{ const r=await S.persist(); etat.persistant=!!r; etat.persistRetour=r?'accorde':'refuse'; }catch(e){ etat.persistRetour='erreur : '+String((e&&e.message)||e).slice(0,80); } }
+      else etat.persistRetour=etat.persistant===true?'deja-accorde':'indisponible';
+      try{ if(S.estimate){ const e=await S.estimate(); etat.usage=e.usage; etat.quota=e.quota; } }catch(e){}
+    }
+    etat.ts=new Date().toISOString(); try{ localStorage.setItem(K,JSON.stringify(etat)); }catch(e){}
+    if(etat.quota&&etat.usage/etat.quota>0.9) alerter('presque-plein');
+    else if(etat.persistRetour==='refuse') alerter('persistance-refusee');
+    return etat;
+  }
+  function alerter(genre){
+    etat.alerte=genre; etat.nbAlertes++; try{ localStorage.setItem(K,JSON.stringify(etat)); }catch(e){}
+    if(Date.now()-(derniere[genre]||0)<600000) return; derniere[genre]=Date.now();
+    const msg=genre==='plein'?'Le stockage de cet appareil est plein ou refusé : vos dernières saisies ne sont pas gardées sur l’appareil. Faites une sauvegarde (Exporter, puis « Exporter toutes les données ») avant de continuer.'
+      :genre==='presque-plein'?'Le stockage de cet appareil est presque plein (plus de 90 %). Faites une sauvegarde et libérez de la place.'
+      :'Votre navigateur n’a pas accordé le stockage durable : il pourrait effacer les données de l’appareil. Faites des sauvegardes régulières.';
+    try{ if(typeof miniAlert==='function') miniAlert(msg); }catch(e){}
+  }
+  window.pgStockage={etat:etat,mesurer:mesurer,alerter:alerter,CLE:K};
+  /* enveloppe l'indicateur existant (sans le modifier) : une écriture locale refusée déclenche l'alerte même si l'indicateur est aussitôt remplacé par « Enregistrement… » */
+  function surveiller(){ const o=window.setSyncStatus; if(typeof o!=='function'||o.__pgStock) return; const w=function(kind,text){ const r=o.apply(this,arguments); try{ if(kind==='ko'&&/Stockage local plein/i.test(String(text))) alerter('plein'); }catch(e){} return r; }; w.__pgStock=true; window.setSyncStatus=w; }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',surveiller); else surveiller();
+  setTimeout(function(){ mesurer().catch(function(){}); },4000);
+})();
+</script>
 <script id="pjRolesOff">
 /* La page Rôles n'existe plus : tout renvoi vers elle ouvre Paramètres projet > Intervenants */
 (function(){ const sp=window.showPage; window.showPage=function(p){ if(p==='interloc'){ try{ window.__paApp='interv'; projParamEdit(); window.__paApp='interv'; projParamEdit(); }catch(e){} return; } return sp.apply(this,arguments); }; })();
