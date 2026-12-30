@@ -24,7 +24,7 @@ const TAILLES=[[360,780],[390,844],[768,1024],[820,1100],[1180,820],[1440,900],[
   ok(pb===0,w+'x'+h+' : 19 états conformes (cible >= 44 px, dans l’écran, sans chevauchement du bouton Annuler, aucun décalage, ancienne pastille masquée)'+(pb?' — '+pb+' en défaut':'')); ok(errs.length===0,w+'x'+h+' : 0 erreur de page '+errs.slice(0,1)); await c.close();
  }
  /* 4 scénarios de fenêtres */
- const c=await b.newContext({viewport:{width:390,height:844}}); const p=await c.newPage(); const errs=[]; p.on('pageerror',e=>errs.push(e.message));
+ const c=await b.newContext({acceptDownloads:true,viewport:{width:390,height:844}}); const p=await c.newPage(); const errs=[]; p.on('pageerror',e=>errs.push(e.message));
  await p.route('**/*',r=>/^(file|data|blob):/.test(r.request().url())?r.continue():r.abort()); await p.addInitScript(()=>{ localStorage.setItem('pg_sync_nouveau','1'); });
  await p.goto(URL_); await p.waitForTimeout(2200); await p.evaluate(()=>SyncIndicateur.regler({pont:false}));
  const fen=()=>p.evaluate(()=>{ const f=document.querySelector('.pgSyncFen'); if(!f) return null; const bt=[...f.querySelectorAll('button')]; return {type:f.dataset.type,fermer:bt.some(x=>x.textContent==='Fermer'),minBt:Math.min(...bt.map(x=>Math.min(x.getBoundingClientRect().width,x.getBoundingClientRect().height))),ouverts:f.querySelectorAll('details[open]').length,det:f.querySelectorAll('details').length,txt:f.textContent}; });
@@ -49,6 +49,9 @@ const TAILLES=[[360,780],[390,844],[768,1024],[820,1100],[1180,820],[1440,900],[
  ok(await p.evaluate(()=>!document.getElementById('pgSyncBand').classList.contains('on')),'attente récente : pas de bandeau');
  await p.waitForTimeout(700); ok(await p.evaluate(()=>document.getElementById('pgSyncBand').classList.contains('on')&&!!document.querySelector('#pgSyncBand [data-a=re]')),'attente longue : bandeau avec « Réessayer »');
  await p.click('#pgSyncBand [data-a=re]'); ok(await p.evaluate(()=>window.__re===1&&SyncIndicateur.etat().etat==='reconnexion'),'« Réessayer » relance la synchronisation');
+ /* export du journal */
+ await p.evaluate(()=>{ window.dimLang=null; SyncIndicateur.montrer('erreur-envoi'); SyncIndicateur.ouvrir('journal'); });
+ { const [dl]=await Promise.all([p.waitForEvent('download',{timeout:8000}),p.click('.pgSyncFen [data-a=exp]')]); ok(dl.suggestedFilename()==='journal-synchronisation.txt','journal : fichier exporté'); const f='/tmp/claude-0/s/830766262352/scratchpad/journal.txt'; await dl.saveAs(f); const tx=require('fs').readFileSync(f,'utf8'); ok(/envoi-echec → erreur-envoi/.test(tx)&&/Journal de synchronisation/.test(tx),'journal : contenu lisible'); await p.click('.pgSyncFen [data-a=fermer]'); }
  /* interrupteur éteint : ancienne pastille seule */
  await p.evaluate(()=>{ window.dimLang=null; SyncIndicateur.interrupteur(false); }); ok(await p.evaluate(()=>getComputedStyle(document.getElementById('pgSync')).display==='none'&&!document.body.classList.contains('pgSyncNouveau')),'interrupteur éteint : nouvelle pastille masquée, ma règle de masquage retirée : l ancienne pastille reprend sa règle d origine (retour arrière)');
  ok(errs.length===0,'scénarios : 0 erreur de page '+errs.slice(0,1)); await c.close();
