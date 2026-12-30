@@ -2286,7 +2286,8 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
  };
  G.protRestaurer=function(id,quand){
   miniConfirm('Restaurer la version du '+quand+' ? L’état actuel est archivé avant, vous pourrez y revenir.',async function(){
-   try{ var P=await G.sbProt(), r=await P.restaurer(id);
+   try{ if(!(await G.protCopieSure('avant-restauration'))) return;
+    var P=await G.sbProt(), r=await (G.sbExclusif?G.sbExclusif('sync',function(){ return P.restaurer(id); }):P.restaurer(id));   /* S6 : sous le même verrou que les envois, pour qu'aucun autre onglet n'écrive pendant la restauration */
     try{ var st=mergeState(heavyParse(r.str)); state=st; lsEtatSet(lightJSON(st)); localStorage.setItem('pilotage_synced','1'); try{ sbDirty(false); localStorage.removeItem('pilotage_dirty'); }catch(_){} if(G.protBaseSet) G.protBaseSet(r.meta.ts); }catch(_){}
     if(typeof sbHold!=='undefined') sbHold=false;
     closeModal(); miniAlert('Version restaurée. L’application se recharge.'); setTimeout(function(){ (G.protReload||function(){ location.reload(); })(); },900);
@@ -2336,6 +2337,12 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
  G.protArchiverAvant=async function(motif){
   try{ persistFlush(); if(typeof sbDirty==='function'&&sbDirty()&&!G.PILOTAGE_RO) await Promise.race([pushToSupabase(),new Promise(function(r){ setTimeout(r,8000); })]); var P=await G.sbProt(); if(!P.charge) return false; await P.archiverMaintenant(motif); return true; }catch(e){ return false; }
  };
+ /* S6 : copie locale vérifiée AVANT toute suppression ou restauration ; si elle échoue, l'opération est refusée (rien n'est modifié) */
+ G.protCopieSure=async function(motif){
+  var c; try{ c=await (G.pgCopieAvant?G.pgCopieAvant(motif):Promise.resolve({ok:false,err:'indisponible'})); }catch(e){ c={ok:false,err:String((e&&e.message)||e)}; }
+  if(!c.ok){ try{ miniAlert('Opération annulée : la copie de sécurité n’a pas pu être faite ('+c.err+'). Rien n’a été modifié.'); }catch(_){} return false; }
+  await G.protArchiverAvant(motif); return true;
+ };
  G.protMissionSupprimer=function(id){
   if(!admin()) return; css();
   var m=(state.missions||[]).find(function(x){ return x.id===id; }); if(!m) return;
@@ -2347,7 +2354,7 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
    +'<div class="prot-bt"><button type="button" class="ghost" onclick="closeModal()">Annuler</button><button type="button" class="primary" id="pmoGo" style="background:var(--rust,#B4432D);border-color:var(--rust,#B4432D);color:#fff">Supprimer</button></div>');
   document.getElementById('pmoGo').onclick=async function(){
    var sel=document.querySelector('input[name=pmo]:checked'), tout=sel&&sel.value==='supprimer'; this.disabled=true;
-   await G.protArchiverAvant('avant-suppression');
+   if(!(await G.protCopieSure('avant-suppression'))){ this.disabled=false; return; }
    var e={id:uid('CB'),supprimeLe:new Date().toISOString(),par:(G.PILOTAGE_USER&&G.PILOTAGE_USER.nom)||'',mission:JSON.parse(JSON.stringify(m)),taches:[],documents:[],ouvragesSupprimes:!!tout};
    state.missions=(state.missions||[]).filter(function(x){ return x.id!==id; });
    if(tout&&tl&&tl.length){ var ids={}; tl.forEach(function(t){ ids[t.id]=1; }); e.taches=state.tasks.filter(function(t){ return ids[t.id]; }); state.tasks=state.tasks.filter(function(t){ return !ids[t.id]; });
@@ -2358,6 +2365,10 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
   };
  };
  G.protMissionRestaurer=function(id){
+  if(G.__restMissionEnCours){ return; } G.__restMissionEnCours=true;
+  (G.sbExclusif?G.sbExclusif('restauration',function(){ return G.protMissionRestaurerNu(id); }):Promise.resolve(G.protMissionRestaurerNu(id))).catch(function(e){ console.error(e); }).then(function(){ G.__restMissionEnCours=false; });
+ };
+ G.protMissionRestaurerNu=function(id){
   var L=etatMissions(), e=L.find(function(x){ return x.id===id; }); if(!e) return;
   if(!(state.missions=state.missions||[]).some(function(m){ return m.id===e.mission.id; })) state.missions.push(e.mission);
   var ids={}; (state.tasks||[]).forEach(function(t){ ids[t.id]=1; }); (e.taches||[]).forEach(function(t){ if(!ids[t.id]) state.tasks.push(t); });
@@ -2368,7 +2379,7 @@ window.addEventListener('DOMContentLoaded',function(){ var b=document.getElement
  G.protMissionEffacer=function(id){
   var e=etatMissions().find(function(x){ return x.id===id; }); if(!e) return;
   miniConfirm('Supprimer définitivement la mission « '+(e.mission.client||'(Sans nom)')+' » ? Cette action ne peut pas être annulée.',async function(){
-   await G.protArchiverAvant('avant-suppression');
+   if(!(await G.protCopieSure('avant-suppression'))) return;
    state.corbeilleMissions=etatMissions().filter(function(x){ return x.id!==id; }); try{ persist(); }catch(_){} try{ beMissionsRender(); }catch(_){}
   },'Supprimer','Annuler');
  };
