@@ -6,11 +6,16 @@ const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
 (async()=>{
  const b=await chromium.launch({args:['--no-sandbox']}); const p=await b.newPage(); await p.route(/^https?:/,r=>r.abort()); const errs=[]; p.on('pageerror',e=>errs.push(e.message));
  await p.goto(URL_); await p.waitForTimeout(2000);
+ /* 0. page d'accueil (non connecté) : aucune alerte ; connecté : l'alerte arrive */
+ let r0=await p.evaluate(async()=>{ window.__al=[]; window.miniAlert=m=>window.__al.push(String(m)); window.PILOTAGE_PROJET=undefined; window.PILOTAGE_USER=undefined; const S=navigator.storage; S.persisted=async()=>false; S.persist=async()=>false; S.estimate=async()=>({usage:10,quota:100}); await pgStockage.mesurer(); await new Promise(r=>setTimeout(r,2200)); return window.__al.length; });
+ ok(r0===0,'S9 : page d’accueil (non connecté) : aucune alerte ('+r0+')');
+ r0=await p.evaluate(async()=>{ window.PILOTAGE_PROJET={id:'P1',nom:'x'}; window.PILOTAGE_USER={id:'u1',nom:'U'}; await new Promise(r=>setTimeout(r,2500)); return window.__al.slice(); });
+ ok(r0.length===1&&/stockage durable/.test(r0[0]),'S9 : connecté : l’alerte s’affiche alors ('+r0.length+')');
  /* 1. persist() refusé + estimate presque plein : retour consigné */
- let r=await p.evaluate(async()=>{ window.__al=[]; window.miniAlert=m=>window.__al.push(String(m)); const S=navigator.storage; S.persisted=async()=>false; S.persist=async()=>false; S.estimate=async()=>({usage:50,quota:100});
+ let r=await p.evaluate(async()=>{ window.PILOTAGE_PROJET={id:'P1',nom:'x'}; window.PILOTAGE_USER={id:'u1',nom:'U'}; window.__al=[]; window.miniAlert=m=>window.__al.push(String(m)); const S=navigator.storage; S.persisted=async()=>false; S.persist=async()=>false; S.estimate=async()=>({usage:95,quota:100});
   const e=await pgStockage.mesurer(); return {e:e,ls:JSON.parse(localStorage.getItem(pgStockage.CLE)),al:window.__al.slice()}; });
- ok(r.ls&&r.ls.persistRetour==='refuse'&&r.ls.persistant===false&&r.ls.usage===50&&r.ls.quota===100,'persist() refusé consigné avec estimate : '+JSON.stringify(r.ls));
- ok(r.al.length===1&&/stockage durable/.test(r.al[0]),'alerte « stockage durable refusé » : '+r.al.join('|'));
+ ok(r.ls&&r.ls.persistRetour==='refuse'&&r.ls.persistant===false&&r.ls.usage===95&&r.ls.quota===100,'persist() refusé consigné avec estimate : '+JSON.stringify(r.ls));
+ ok(r.al.length===1&&/presque plein/.test(r.al[0]),'alerte « presque plein » (genre différent, pas bloquée par l’espacement) : '+r.al.join('|'));
  /* 2. persist() accordé */
  r=await p.evaluate(async()=>{ const S=navigator.storage; S.persisted=async()=>false; S.persist=async()=>true; S.estimate=async()=>({usage:10,quota:100}); await pgStockage.mesurer(); return JSON.parse(localStorage.getItem(pgStockage.CLE)); }); ok(r.persistRetour==='accorde'&&r.persistant===true,'persist() accordé consigné : '+r.persistRetour);
  /* 3. stockage plein simulé : l'écriture locale échoue → indicateur ko + alerte */
