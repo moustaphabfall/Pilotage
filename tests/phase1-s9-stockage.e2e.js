@@ -20,10 +20,12 @@ const UA={ios:'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKi
   ok(g.dansEcran&&g.pasDeDefilement,T+'carte entièrement dans l’écran, sans défilement horizontal'); ok(g.boutons.length===2&&g.boutons.every(x=>x[1]>=44&&x[2]>=44)&&g.boutons[0][0]==='Compris'&&g.boutons[1][0]==='Fermer',T+'boutons « Compris » et « Fermer » ≥ 44 px '+JSON.stringify(g.boutons)); ok(g.phrases<=3,T+'trois phrases au plus ('+g.phrases+')');
   /* la carte ne bloque pas la page : un champ au milieu reste atteignable */
   ok(await p.evaluate(()=>{ const i=document.createElement('input'); i.style.cssText='position:fixed;left:20px;top:200px;width:200px;height:44px;z-index:99000'; document.body.appendChild(i); return document.elementFromPoint(60,222)===i; }),T+'la carte ne recouvre pas la page (champ atteignable)');
-  /* Compris : fermée, et plus d'alerte « stockage durable » pendant 30 jours ; Fermer : fermée seulement */
-  await p.click('#pgStockOk'); ok(await txt()===null&&await p.evaluate(()=>!!localStorage.getItem('pilotage_stock_compris')),T+'« Compris » ferme et mémorise');
-  await p.evaluate(()=>{ pgStockage.alerter('persistance-refusee'); }); await p.waitForTimeout(300); ok(await txt()===null,T+'après « Compris », pas de nouvelle alerte durable');
-  await p.evaluate(()=>{ localStorage.removeItem('pilotage_stock_compris'); pgStockage.alerter('presque-plein'); }); await p.waitForTimeout(200); t=await txt(); ok(t&&/presque pleine/.test(t),T+'mémoire presque pleine : texte simple'); await p.click('#pgStockFer'); ok(await txt()===null,T+'« Fermer » ferme');
+  /* Compris : ferme la carte ; elle REVIENT à chaque reconnexion (réouverture de l'application) tant que le stockage durable est refusé */
+  await p.click('#pgStockOk'); ok(await txt()===null,T+'« Compris » ferme la carte');
+  await p.evaluate(()=>{ pgStockage.alerter('persistance-refusee'); }); await p.waitForTimeout(300); ok(await txt()===null,T+'même session : pas de répétition dans les 10 minutes');
+  await p.reload(); await p.waitForTimeout(2200); await p.evaluate(async()=>{ window.PILOTAGE_PROJET={id:'P1',nom:'x'}; window.PILOTAGE_USER={id:'u1',nom:'U'}; const S=navigator.storage; S.persisted=async()=>false; S.persist=async()=>false; S.estimate=async()=>({usage:10,quota:100}); await pgStockage.mesurer(); }); await p.waitForTimeout(2600);
+  ok(!!(await txt()),T+'après reconnexion (nouvelle ouverture) : l’alerte revient');
+  await p.evaluate(()=>{ pgStockage.alerter('presque-plein'); }); await p.waitForTimeout(200); t=await txt(); ok(t&&/presque pleine/.test(t),T+'mémoire presque pleine : texte simple'); await p.click('#pgStockFer'); ok(await txt()===null,T+'« Fermer » ferme');
   /* stockage plein simulé : écriture locale refusée */
   await p.evaluate(()=>{ const o=Storage.prototype.setItem; Storage.prototype.setItem=function(k,v){ if(k==='pilotage_state') throw new DOMException('quota','QuotaExceededError'); return o.call(this,k,v); }; state.tasks=[{id:'T1',quoi:'x',niveau:'RDC'}]; persist(); window.__o=o; }); await p.waitForTimeout(800); await p.evaluate(()=>{ Storage.prototype.setItem=window.__o; });
   t=await txt(); ok(t&&/mémoire de cet appareil est pleine/.test(t),T+'stockage plein simulé : alerte '+(t||'').slice(0,60));
