@@ -1,27 +1,38 @@
-/* Phase 1 · S9 : persist(), estimate(), alerte stockage refusé. Critère : alerte sur stockage plein simulé ; retour de persist() consigné.
-   Lancer : node tests/phase1-s9-stockage.e2e.js */
+/* Phase 1 · S9 : persist(), estimate(), alerte de stockage (texte court, adapté à l'appareil, boutons « Compris » et « Fermer »),
+   jamais avant la connexion. Vérifié à 360 et 390 px. Lancer : node tests/phase1-s9-stockage.e2e.js */
 const {chromium}=require('playwright'); const path=require('path');
 const URL_='file://'+path.join(__dirname,'..','index.html'); let n=0,bad=0;
 const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
+const UA={ios:'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',android:'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36',autre:'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'};
 (async()=>{
- const b=await chromium.launch({args:['--no-sandbox']}); const p=await b.newPage(); await p.route(/^https?:/,r=>r.abort()); const errs=[]; p.on('pageerror',e=>errs.push(e.message));
- await p.goto(URL_); await p.waitForTimeout(2000);
- /* 0. page d'accueil (non connecté) : aucune alerte ; connecté : l'alerte arrive */
- let r0=await p.evaluate(async()=>{ window.__al=[]; window.miniAlert=m=>window.__al.push(String(m)); window.PILOTAGE_PROJET=undefined; window.PILOTAGE_USER=undefined; const S=navigator.storage; S.persisted=async()=>false; S.persist=async()=>false; S.estimate=async()=>({usage:10,quota:100}); await pgStockage.mesurer(); await new Promise(r=>setTimeout(r,2200)); return window.__al.length; });
- ok(r0===0,'S9 : page d’accueil (non connecté) : aucune alerte ('+r0+')');
- r0=await p.evaluate(async()=>{ window.PILOTAGE_PROJET={id:'P1',nom:'x'}; window.PILOTAGE_USER={id:'u1',nom:'U'}; await new Promise(r=>setTimeout(r,2500)); return window.__al.slice(); });
- ok(r0.length===1&&/stockage durable/.test(r0[0]),'S9 : connecté : l’alerte s’affiche alors ('+r0.length+')');
- /* 1. persist() refusé + estimate presque plein : retour consigné */
- let r=await p.evaluate(async()=>{ window.PILOTAGE_PROJET={id:'P1',nom:'x'}; window.PILOTAGE_USER={id:'u1',nom:'U'}; window.__al=[]; window.miniAlert=m=>window.__al.push(String(m)); const S=navigator.storage; S.persisted=async()=>false; S.persist=async()=>false; S.estimate=async()=>({usage:95,quota:100});
-  const e=await pgStockage.mesurer(); return {e:e,ls:JSON.parse(localStorage.getItem(pgStockage.CLE)),al:window.__al.slice()}; });
- ok(r.ls&&r.ls.persistRetour==='refuse'&&r.ls.persistant===false&&r.ls.usage===95&&r.ls.quota===100,'persist() refusé consigné avec estimate : '+JSON.stringify(r.ls));
- ok(r.al.length===1&&/presque plein/.test(r.al[0]),'alerte « presque plein » (genre différent, pas bloquée par l’espacement) : '+r.al.join('|'));
- /* 2. persist() accordé */
- r=await p.evaluate(async()=>{ const S=navigator.storage; S.persisted=async()=>false; S.persist=async()=>true; S.estimate=async()=>({usage:10,quota:100}); await pgStockage.mesurer(); return JSON.parse(localStorage.getItem(pgStockage.CLE)); }); ok(r.persistRetour==='accorde'&&r.persistant===true,'persist() accordé consigné : '+r.persistRetour);
- /* 3. stockage plein simulé : l'écriture locale échoue → indicateur ko + alerte */
- r=await p.evaluate(async()=>{ window.__al.length=0; pgStockage.etat.nbAlertes=0; const o=Storage.prototype.setItem; Storage.prototype.setItem=function(k,v){ if(k==='pilotage_state') throw new DOMException('quota','QuotaExceededError'); return o.call(this,k,v); };
-  state.tasks=[{id:'T1',quoi:'x',niveau:'RDC'}]; persist(); await new Promise(r=>setTimeout(r,700)); Storage.prototype.setItem=o;
-  const st=document.getElementById('syncStatus'); return {kind:st.dataset.kind,txt:st.textContent,al:window.__al.slice(),n:pgStockage.etat.nbAlertes}; });
- ok(r.n>=1&&r.al.some(m=>/plein ou refusé/.test(m)),'stockage plein simulé : alerte affichée ('+r.al.join('|').slice(0,80)+')');
- ok(errs.length===0,'aucune erreur de page '+errs.slice(0,2)); await b.close(); console.log(n+' vérifications, '+bad+' échec(s)'); process.exit(bad?1:0);
+ const b=await chromium.launch({args:['--no-sandbox']});
+ for(const [w,h] of [[390,844],[360,740]]){
+  const c=await b.newContext({viewport:{width:w,height:h},userAgent:UA.android}); const p=await c.newPage(); await p.route(/^https?:/,r=>r.abort()); const errs=[]; p.on('pageerror',e=>errs.push(e.message)); const T=w+' px : ';
+  await p.goto(URL_); await p.waitForTimeout(2000);
+  const txt=()=>p.evaluate(()=>{ const d=document.getElementById('pgStockAlerte'); return d?d.querySelector('#pgStockTxt').textContent:null; });
+  /* 0. accueil (non connecté) : aucune alerte, aucune fenêtre ; connecté : l'alerte arrive */
+  await p.evaluate(async()=>{ window.PILOTAGE_PROJET=undefined; window.PILOTAGE_USER=undefined; const S=navigator.storage; S.persisted=async()=>false; S.persist=async()=>false; S.estimate=async()=>({usage:10,quota:100}); await pgStockage.mesurer(); await new Promise(r=>setTimeout(r,2200)); });
+  ok(await txt()===null&&await p.evaluate(()=>getComputedStyle(document.getElementById('miniPromptOverlay')).display==='none'),T+'accueil (non connecté) : aucune alerte, aucune fenêtre');
+  await p.evaluate(()=>{ window.PILOTAGE_PROJET={id:'P1',nom:'x'}; window.PILOTAGE_USER={id:'u1',nom:'U'}; }); await p.waitForTimeout(2600);
+  let t=await txt(); ok(t&&/s’il manque de place/.test(t)&&/Installer l’application/.test(t)&&/Been11/.test(t),T+'connecté : texte Android court et sans mot technique : '+(t||'').slice(0,90));
+  ok(!/persist|quota|stockage durable|navigateur n’a pas/i.test(t||''),T+'aucun mot technique');
+  const g=await p.evaluate(()=>{ const d=document.getElementById('pgStockAlerte'), r=d.getBoundingClientRect(), bs=[...d.querySelectorAll('button')]; return {dansEcran:r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight,pasDeDefilement:document.documentElement.scrollWidth<=innerWidth,boutons:bs.map(x=>[x.textContent,Math.round(x.getBoundingClientRect().height),Math.round(x.getBoundingClientRect().width)]),phrases:(d.querySelector('#pgStockTxt').textContent.match(/[.!?](\s|$)/g)||[]).length}; });
+  ok(g.dansEcran&&g.pasDeDefilement,T+'carte entièrement dans l’écran, sans défilement horizontal'); ok(g.boutons.length===2&&g.boutons.every(x=>x[1]>=44&&x[2]>=44)&&g.boutons[0][0]==='Compris'&&g.boutons[1][0]==='Fermer',T+'boutons « Compris » et « Fermer » ≥ 44 px '+JSON.stringify(g.boutons)); ok(g.phrases<=3,T+'trois phrases au plus ('+g.phrases+')');
+  /* la carte ne bloque pas la page : un champ au milieu reste atteignable */
+  ok(await p.evaluate(()=>{ const i=document.createElement('input'); i.style.cssText='position:fixed;left:20px;top:200px;width:200px;height:44px;z-index:99000'; document.body.appendChild(i); return document.elementFromPoint(60,222)===i; }),T+'la carte ne recouvre pas la page (champ atteignable)');
+  /* Compris : fermée, et plus d'alerte « stockage durable » pendant 30 jours ; Fermer : fermée seulement */
+  await p.click('#pgStockOk'); ok(await txt()===null&&await p.evaluate(()=>!!localStorage.getItem('pilotage_stock_compris')),T+'« Compris » ferme et mémorise');
+  await p.evaluate(()=>{ pgStockage.alerter('persistance-refusee'); }); await p.waitForTimeout(300); ok(await txt()===null,T+'après « Compris », pas de nouvelle alerte durable');
+  await p.evaluate(()=>{ localStorage.removeItem('pilotage_stock_compris'); pgStockage.alerter('presque-plein'); }); await p.waitForTimeout(200); t=await txt(); ok(t&&/presque pleine/.test(t),T+'mémoire presque pleine : texte simple'); await p.click('#pgStockFer'); ok(await txt()===null,T+'« Fermer » ferme');
+  /* stockage plein simulé : écriture locale refusée */
+  await p.evaluate(()=>{ const o=Storage.prototype.setItem; Storage.prototype.setItem=function(k,v){ if(k==='pilotage_state') throw new DOMException('quota','QuotaExceededError'); return o.call(this,k,v); }; state.tasks=[{id:'T1',quoi:'x',niveau:'RDC'}]; persist(); window.__o=o; }); await p.waitForTimeout(800); await p.evaluate(()=>{ Storage.prototype.setItem=window.__o; });
+  t=await txt(); ok(t&&/mémoire de cet appareil est pleine/.test(t),T+'stockage plein simulé : alerte '+(t||'').slice(0,60));
+  /* retour de persist() consigné */
+  const ls=await p.evaluate(()=>JSON.parse(localStorage.getItem(pgStockage.CLE)||'null')); ok(ls&&ls.persistRetour==='refuse'&&ls.persistant===false&&ls.quota===100,T+'retour de persist() consigné avec estimate');
+  ok(errs.length===0,T+'aucune erreur de page '+errs.slice(0,2)); await c.close(); }
+ /* texte selon l'appareil */
+ for(const [k,re] of [['ios',/Partager.*Sur l’écran d’accueil/],['android',/Installer l’application/],['autre',/icône d’installation/]]){
+  const c=await b.newContext({viewport:{width:390,height:844},userAgent:UA[k]}); const p=await c.newPage(); await p.route(/^https?:/,r=>r.abort()); await p.goto(URL_); await p.waitForTimeout(1800);
+  const t=await p.evaluate(()=>pgStockage.texte('persistance-refusee')); ok(re.test(t),'appareil '+k+' : '+t.slice(0,80)); await c.close(); }
+ await b.close(); console.log(n+' vérifications, '+bad+' échec(s)'); process.exit(bad?1:0);
 })();

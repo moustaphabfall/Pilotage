@@ -28971,12 +28971,31 @@ body.pjd-moving{cursor:grabbing!important;user-select:none;-webkit-user-select:n
     /* l'alerte ne s'affiche que dans l'espace connecté (jamais sur la page d'accueil ni l'écran de connexion) : sinon elle attend, puis s'affiche dès la connexion */
     if(!connecte()){ if(!attente[genre]){ attente[genre]=setInterval(function(){ try{ if(connecte()){ clearInterval(attente[genre]); attente[genre]=null; alerter(genre,true); } }catch(e){} },1500); setTimeout(function(){ if(attente[genre]){ clearInterval(attente[genre]); attente[genre]=null; } },1800000); } return; }
     if(Date.now()-(derniere[genre]||0)<600000) return; derniere[genre]=Date.now();
-    const msg=genre==='plein'?'Le stockage de cet appareil est plein ou refusé : vos dernières saisies ne sont pas gardées sur l’appareil. Faites une sauvegarde (Exporter, puis « Exporter toutes les données ») avant de continuer.'
-      :genre==='presque-plein'?'Le stockage de cet appareil est presque plein (plus de 90 %). Faites une sauvegarde et libérez de la place.'
-      :'Votre navigateur n’a pas accordé le stockage durable : il pourrait effacer les données de l’appareil. Faites des sauvegardes régulières.';
-    try{ if(typeof miniAlert==='function') miniAlert(msg); }catch(e){}
+    if(genre==='persistance-refusee'){ try{ const t=parseInt(localStorage.getItem('pilotage_stock_compris')||'0',10); if(t&&Date.now()-t<30*864e5) return; }catch(e){} }   /* « Compris » : plus d'alerte pendant 30 jours */
+    afficher(genre);
   }
-  window.pgStockage={etat:etat,mesurer:mesurer,alerter:alerter,CLE:K};
+  /* S9 : texte court, sans mot technique, adapté à l'appareil ; carte en bas d'écran (jamais un voile plein écran : elle ne peut pas bloquer les champs) ; boutons « Compris » et « Fermer » de 44 px */
+  function appareil(){ const ua=navigator.userAgent||''; if(/iPhone|iPad|iPod/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1)) return 'ios'; if(/Android/.test(ua)) return 'android'; return 'autre'; }
+  function texteAlerte(genre){
+    if(genre==='plein') return 'La mémoire de cet appareil est pleine : vos dernières saisies ne sont pas gardées. Faites une sauvegarde (Exporter, puis « Exporter toutes les données ») et libérez de la place.';
+    if(genre==='presque-plein') return 'La mémoire de cet appareil est presque pleine. Faites une sauvegarde (Exporter, puis « Exporter toutes les données ») et libérez de la place.';
+    const a=appareil();
+    if(a==='ios') return 'Votre téléphone peut effacer vos saisies non envoyées s’il manque de place. Pour l’éviter : ajoutez Been11 à l’écran d’accueil (bouton Partager, puis « Sur l’écran d’accueil ») et ouvrez l’application depuis cette icône.';
+    if(a==='android') return 'Votre téléphone peut effacer vos saisies non envoyées s’il manque de place. Pour l’éviter : installez Been11 (menu ⋮ du navigateur, puis « Installer l’application » ou « Ajouter à l’écran d’accueil ») et ouvrez l’application depuis cette icône.';
+    return 'Votre navigateur peut effacer vos saisies non envoyées s’il manque de place. Pour l’éviter : installez Been11 (icône d’installation dans la barre d’adresse) et faites des sauvegardes régulières.';
+  }
+  function afficher(genre){
+    try{ const ex=document.getElementById('pgStockAlerte'); if(ex) ex.remove();
+      const d=document.createElement('div'); d.id='pgStockAlerte'; d.setAttribute('role','alert');
+      d.style.cssText='position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom,0px));z-index:99990;background:#FFF3C4;color:#111;border:2px solid #F5B000;border-radius:14px;padding:12px;font:15px/1.4 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.3);max-width:560px;margin-inline:auto';
+      const btn='min-height:44px;min-width:44px;padding:0 16px;border-radius:10px;font:inherit;font-weight:700;cursor:pointer;';
+      d.innerHTML='<div id="pgStockTxt" style="margin-bottom:10px"></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" id="pgStockOk" style="'+btn+'background:#F5B000;color:#000;border:1px solid #111">Compris</button><button type="button" id="pgStockFer" style="'+btn+'background:#fff;color:#111;border:1px solid #111">Fermer</button></div>';
+      document.body.appendChild(d); d.querySelector('#pgStockTxt').textContent=texteAlerte(genre);
+      d.querySelector('#pgStockFer').onclick=function(){ d.remove(); };
+      d.querySelector('#pgStockOk').onclick=function(){ try{ if(genre==='persistance-refusee') localStorage.setItem('pilotage_stock_compris',String(Date.now())); }catch(e){} d.remove(); };
+    }catch(e){}
+  }
+  window.pgStockage={etat:etat,mesurer:mesurer,alerter:alerter,texte:texteAlerte,CLE:K};
   /* enveloppe l'indicateur existant (sans le modifier) : une écriture locale refusée déclenche l'alerte même si l'indicateur est aussitôt remplacé par « Enregistrement… » */
   function surveiller(){ const o=window.setSyncStatus; if(typeof o!=='function'||o.__pgStock) return; const w=function(kind,text){ const r=o.apply(this,arguments); try{ if(kind==='ko'&&/Stockage local plein/i.test(String(text))) alerter('plein'); }catch(e){} return r; }; w.__pgStock=true; window.setSyncStatus=w; }
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',surveiller); else surveiller();
