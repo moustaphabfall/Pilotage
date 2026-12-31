@@ -30,6 +30,16 @@ const TAILLES=[[360,780],[390,844],[768,1024],[820,1100],[1180,820],[1440,900],[
  await p.route('**/*',r=>/^(file|data|blob):/.test(r.request().url())?r.continue():r.abort()); await p.addInitScript(()=>{ localStorage.setItem('pg_sync_nouveau','1'); });
  await p.goto(URL_); await p.waitForTimeout(2200); await p.evaluate(()=>SyncIndicateur.regler({pont:false}));
  const fen=()=>p.evaluate(()=>{ const f=document.querySelector('.pgSyncFen'); if(!f) return null; const bt=[...f.querySelectorAll('button')]; return {type:f.dataset.type,fermer:bt.some(x=>x.textContent==='Fermer'),minBt:Math.min(...bt.map(x=>Math.min(x.getBoundingClientRect().width,x.getBoundingClientRect().height))),ouverts:f.querySelectorAll('details[open]').length,det:f.querySelectorAll('details').length,txt:f.textContent}; });
+ /* crochets de relance NON branchés (cas de la version publiée) : aucun bouton qui ne fait rien, état réel + texte simple + Fermer */
+ { const r=await p.evaluate(()=>{ const o={}; SyncIndicateur.montrer('hors-ligne'); o.bandeauRe=!!document.querySelector('#pgSyncBand [data-a=re]'); o.bandeauDet=!!document.querySelector('#pgSyncBand [data-a=det]');
+     for(const [k,w] of [['conflit','conflit'],['pause','pause'],['restauration','restauration']]){ SyncIndicateur.regler({fournisseur:{copies:()=>[{date:'30/12',resume:'51 clés'}]}}); SyncIndicateur.montrer(k); SyncIndicateur.ouvrir(w); const f=document.querySelector('.pgSyncFen'); o[k]={bt:[...f.querySelectorAll('[data-a=miens],[data-a=leurs],[data-a=reprise],[data-a=rest]')].length,txt:/La synchronisation se fait automatiquement/.test(f.textContent),fermer:!!f.querySelector('[data-a=fermer]')}; SyncIndicateur.fermer(); }
+     return o; });
+   ok(!r.bandeauRe&&r.bandeauDet,'non branché : bandeau sans « Réessayer » (état réel + Détails)');
+   ok(r.conflit.bt===0&&r.conflit.txt&&r.conflit.fermer,'non branché : conflit sans bouton de relance, texte simple, Fermer');
+   ok(r.pause.bt===0&&r.pause.txt&&r.pause.fermer,'non branché : pause sans « Reprendre », texte simple, Fermer');
+   ok(r.restauration.bt===0&&r.restauration.txt&&r.restauration.fermer,'non branché : restauration sans « Restaurer », texte simple, Fermer');
+   ok(await p.evaluate(()=>{ SyncIndicateur.montrer('hors-ligne'); return SyncIndicateur.etat().etat==='hors-ligne'; }),'non branché : l’état reste l’état réel (jamais « Reconnexion » inventée)'); }
+ await p.evaluate(()=>{ SyncIndicateur.regler({fournisseur:{choisirConflit:()=>{},reprendre:()=>{},reessayer:()=>{window.__re=1;},restaurer:()=>{},copies:()=>[]}}); });
  /* 1 conflit */
  await p.evaluate(()=>{ SyncIndicateur.montrer('conflit'); }); await CL(p,'#pgSync'); let f=await fen();
  ok(f&&f.type==='conflit'&&f.fermer&&f.ouverts===0&&f.det>=2&&f.minBt>=44&&/Durée de l’ouvrage/.test(f.txt),'conflit : fenêtre, Fermer, tout replié, boutons >= 44 px');
