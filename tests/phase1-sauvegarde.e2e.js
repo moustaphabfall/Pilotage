@@ -18,7 +18,7 @@ const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
  /* ---- S3/S4 : export avec preuve ---- */
  const ex=await p.evaluate(()=>{ let blob=null; window.saveFile=(n,bl)=>{ blob=bl; }; const pr=exportData(); return blob.text().then(t=>({t:t,pr:pr,msg:window.__alertes[window.__alertes.length-1]})); });
  const J=JSON.parse(ex.t); const pr=J._export; base.s=pr.somme; /* référence = état au moment de l’export (la persistance signe les ouvrages) */
- ok(pr&&pr.version==='v637'&&pr.format===1,'S3 : version dans la preuve'); ok(pr.nbCles===nbCles,'S3 : nombre de clés'); ok(pr.compteurs.tasks===50,'S3 : compteur ouvrages = 50'); ok(!!pr.date&&!isNaN(Date.parse(pr.date)),'S3 : date'); ok(/^[0-9a-f]{14}$/.test(pr.somme),'S3 : somme');
+ ok(pr&&pr.version==='v638'&&pr.format===1,'S3 : version dans la preuve'); ok(pr.nbCles===nbCles,'S3 : nombre de clés'); ok(pr.compteurs.tasks===50,'S3 : compteur ouvrages = 50'); ok(!!pr.date&&!isNaN(Date.parse(pr.date)),'S3 : date'); ok(/^[0-9a-f]{14}$/.test(pr.somme),'S3 : somme');
  ok(pr.somme===(await p.evaluate(()=>pgSomme(pgCanon(state)))),'S3 : somme = somme de l’état');
  ok(/Sauvegarde des données enregistrée/.test(ex.msg)&&ex.msg.includes('somme de contrôle '+pr.somme)&&ex.msg.includes('50 ouvrage(s)')&&/Les pièces jointes stockées en ligne ne sont pas copiées/.test(ex.msg),'S3/S4 : message de réussite avec compteurs et somme');
  ok(!/avec les images/.test(ex.msg),'S4 : plus de « avec les images »'); console.log('--- message exact (S4) ---\n'+ex.msg+'\n---');
