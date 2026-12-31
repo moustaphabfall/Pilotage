@@ -4,6 +4,8 @@ const {chromium}=require('playwright'); const F=require('./_faux-serveur.js'); l
 const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
 (async()=>{ const b=await chromium.launch({args:['--no-sandbox']}); const s=await F.serveur(); const cl=await F.ouvrirClient(b,F.creerBase({}),s.url,'A'); const p=cl.page;
  await p.waitForSelector('#evDock',{timeout:30000});
+ /* hors sujet ici : l'alerte « stockage durable » (fenêtre modale, affichée après connexion si le navigateur refuse) est fermée avant les mesures de clic */
+ await p.waitForTimeout(8000); const alerte=await p.evaluate(()=>{ const o=document.getElementById('miniPromptOverlay'); if(!o||getComputedStyle(o).display==='none') return ''; const t=document.getElementById('miniPromptMsg').textContent; miniPromptSubmit(); return t; }); console.log('fenêtre fermée avant mesures : '+(alerte||'aucune'));
  for(const [w,h] of [[360,740],[390,844],[600,900],[820,1100],[1024,768],[1180,820],[844,390]]){
   await p.setViewportSize({width:w,height:h}); await p.waitForTimeout(700); const tg=w+'x'+h;
   const v=await p.evaluate(()=>{ const bar=parseFloat(getComputedStyle(document.body).paddingBottom); const els=[...document.querySelectorAll('#pgFabBtn,#urFloat button,#evDock button')].map(e=>e.getBoundingClientRect());
