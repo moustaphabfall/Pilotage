@@ -32545,6 +32545,8 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
    return out; }
   try{ window.pcEnvTest=function(o,fG,fQ){ return pcEnv(o,fG,fQ); }; }catch(_){ }
   try{ window.pcComputeTest=function(dp){ return pcCompute({dimPC:dp}); }; }catch(_){ }
+  try{ window.elsBlockTest=function(dp,phase){ return elsBlockHtml(dp,'pc','T',phase); }; }catch(_){ }
+  try{ window.pcResHtmlTest=function(dp){ const t={id:'T',dimPC:dp}, r=pcCompute(t); return pcResultatsHtml(r,dp,t); }; }catch(_){ } /* point d'entrée des tests et captures */
   function pcEnv(o,fG,fQ){
    if(!o.x){ const dmin=o.min-o.g, dmax=o.max-o.g; if(o.gp!=null&&fG>1.0000001){ const gv=pcGv(o,fG); return [gv[0]+fQ*dmin,gv[1]+fQ*dmax]; } return [fG*o.g+fQ*dmin,fG*o.g+fQ*dmax]; }
    let mn=Infinity,mx=-Infinity; pcEnvCombos(o,fG,fQ).forEach(c=>{ if(c.mn<mn) mn=c.mn; if(c.mx>mx) mx=c.mx; }); return [mn,mx]; }
@@ -33332,7 +33334,7 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
        +'<label>Sens de défilement <select data-pc="sens"><option value="g2d"'+(dp.sens==='g2d'?' selected':'')+'>De gauche à droite</option><option value="d2g"'+(dp.sens==='d2g'?' selected':'')+'>De droite à gauche</option><option value="deux"'+(dp.sens!=='g2d'&&dp.sens!=='d2g'?' selected':'')+'>Dans les deux sens</option></select></label>'
       ) : '')
      +'</div>'
-     +elsBlockHtml(dp,'pc',t.id);
+     +elsBlockHtml(dp,'pc',t.id,'amont');
    }
    if(step===5){
     const warn=[]; if(dp.travees.some(tr=>!(+tr.portee_m>0))) warn.push('Une portée est nulle ou manquante.');
@@ -33482,7 +33484,7 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
     +'<button type="button" class="ghost pcChgDel" data-pc-act="delAxle" data-pc-idx="'+i+'">✕ Retirer</button>'
     +'</div>';
   }
-  function pcChartSvg(curves,title,unit,W,H,xmaxIn,yDom){
+  function pcChartSvg(curves,title,unit,W,H,xmaxIn,yDom,marks){
    const all=curves.flatMap(c=>c.pts.map(p=>p.y));
    const mn=yDom?yDom.mn:Math.min(0,...all), mx=yDom?yDom.mx:Math.max(0,...all); const span=(mx-mn)||1;
    const xmax=xmaxIn||Math.max(...curves.flatMap(c=>c.pts.map(p=>p.x)))||1;
@@ -33497,7 +33499,29 @@ body.be-eleve-mode .tab[data-page="dashboard"],body.be-eleve-mode .tab[data-page
    const xAxis=xTicks.map(v=>'<line x1="'+X(v).toFixed(1)+'" y1="'+(H-24)+'" x2="'+X(v).toFixed(1)+'" y2="'+(H-20)+'" stroke="var(--ink-soft,#777)" stroke-width="1"/><text x="'+X(v).toFixed(1)+'" y="'+(H-8)+'" text-anchor="middle" font-size="8.5" fill="var(--ink-soft,#777)">'+v.toFixed(1)+'</text>').join('');
    return '<svg viewBox="0 0 '+W+' '+H+'" width="100%" height="'+H+'" class="pcChart">'
     +yAxis+'<line x1="40" y1="'+zeroY.toFixed(1)+'" x2="'+(W-8)+'" y2="'+zeroY.toFixed(1)+'" stroke="var(--line)" stroke-width="1.2"/>'
-    +xAxis+paths+'<text x="40" y="12" font-size="11" fill="var(--ink-soft,#777)">'+esc(title)+' ('+unit+')</text></svg>';
+    +xAxis+pcChartMarks(marks,X,H)+paths+'<text x="40" y="12" font-size="11" fill="var(--ink-soft,#777)">'+esc(title)+' ('+unit+')</text></svg>';
+  }
+  /* Remarque 8 : repères de travées communs à tous les diagrammes sous la poutre (appuis = traits verticaux, travées = T1, T2…), même échelle en x, donc alignés les uns sous les autres. */
+  function pcChartMarks(marks,X,H){
+   if(!marks||!marks.length) return '';
+   const n=marks.length-1; let g='';
+   marks.forEach((x,k)=>{ g+='<line x1="'+X(x).toFixed(1)+'" y1="16" x2="'+X(x).toFixed(1)+'" y2="'+(H-24)+'" stroke="var(--ink-soft,#777)" stroke-width=".7" stroke-dasharray="2,3" opacity=".7"/>'; });
+   for(let k=0;k<n;k++){ g+='<text x="'+((X(marks[k])+X(marks[k+1]))/2).toFixed(1)+'" y="12" text-anchor="middle" font-size="9" fill="var(--ink-soft,#777)">T'+(k+1)+'</text>'; }
+   return g;
+  }
+  /* Remarque 8 : aciers longitudinaux posés (plan de ferraillage) le long de la poutre, sur le même axe x que M, V et la déformée ; As inférieure vers le haut, As supérieure vers le bas ; trait pointillé = As requise de la travée. */
+  function pcAcierChartSvg(res,dp,W,H,xmax,marks){
+   const P=res&&res.plan; if(!P||!P.travees||!P.travees.length) return '';
+   let reps; try{ reps=fplReps(P); }catch(_){ return ''; }
+   const As1=b=>b.nb*Math.PI*b.diam*b.diam/4/100;
+   const bp=new Set([0,xmax]); reps.forEach(b=>{ [b.x0,b.x1].forEach(x=>{ if(x>0&&x<xmax) bp.add(x); }); }); const xs=[...bp].sort((a,b)=>a-b);
+   const inf=[],sup=[];
+   for(let i=0;i<xs.length-1;i++){ const xm=(xs[i]+xs[i+1])/2; let a=0,c=0; reps.forEach(b=>{ if(xm>=b.x0&&xm<=b.x1){ if(b.zone==='inf') a+=As1(b); else if(b.zone==='sup') c+=As1(b); } }); [[xs[i],a,c],[xs[i+1],a,c]].forEach(q=>{ inf.push({x:q[0],y:q[1]}); sup.push({x:q[0],y:-q[2]}); }); }
+   const curves=[{pts:inf,color:'#4C8FD6'},{pts:sup,color:'#D9574A'}];
+   P.travees.forEach(t=>{ if(t.AsReq>0) curves.push({pts:[{x:Math.max(0,t.x0),y:t.AsReq/100},{x:Math.min(xmax,t.x1),y:t.AsReq/100}],color:'var(--ink-soft,#999)',dash:'4,3',w:1.2}); });
+   return pcChartSvg(curves,'Aciers posés (bleu : inférieurs, rouge : supérieurs)','cm²',W,H,xmax,null,marks);
+  }
+  function pcChartSvgEnd(){ return '';
   }
   function pcFerraillageHtml(res){
    const fr=res.ferraillage; if(!fr) return '';
@@ -36780,15 +36804,21 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
    const pane=act?'<section class="elsMDPane" id="'+pid+'" aria-label="'+esc(act)+'"><h5 class="elsMDHd">'+esc((menu.find(m=>m[0]===act)||[0,0,act])[2])+'</h5>'+(function(){ const ps=specs.filter(sp=>sp.grp===act), pn=ps.filter(sp=>!sp.sub).concat(ps.filter(sp=>sp.sub)); let last=''; return pn.map(sp=>{ let h=''; if(sp.sub&&sp.sub!==last){ h='<h6 class="elsMDSub">'+esc(sp.sub)+'</h6>'; } last=sp.sub||''; return h+'<div class="elsFld">'+fieldFn(sp,dp,err)+'</div>'; }).join(''); })()+'</section>':'';
    return '<div class="elsMD'+(act?' on':'')+'" data-els-id="'+id+'" data-els-kind="'+kind+'"><nav class="elsMDNav" aria-label="Sections des paramètres avancés">'+btns+'</nav>'+pane+'</div>';
   }
+  document.addEventListener('toggle',ev=>{ const d=ev.target; if(!d||!d.matches||!d.matches('details.pcEls[data-els-phase="service"]')) return; const t=taskById(d.dataset.elsId), dp=t&&t.dimPC; if(dp&&dp._elsOpenSrv!==d.open){ dp._elsOpenSrv=d.open; try{persist();}catch(_){ } } },true);
   document.addEventListener('click',ev=>{ const b=ev.target.closest&&ev.target.closest('[data-els-md]'); if(!b) return; const w=b.closest('.elsMD'); if(!w) return; const id=w.dataset.elsId, kind=w.dataset.elsKind, t=taskById(id); if(!t) return;
    const dp=kind==='pc'?t.dimPC:(kind==='vl'?t.dimVL:(kind==='rp'?t.dimRP:(kind==='dl'?t.dimDL:(kind==='mz'?t.dimMZ:(kind==='cd'?t.dimCD:(kind==='as'?t.dimAS:(kind==='ac'?t.dimAC:null))))))); if(!dp) return; const g=b.dataset.elsMd; dp._elsActive=(dp._elsActive===g)?null:g; try{persist();}catch(_){ }
    if(kind==='vl') vlRender(id); else if(kind==='rp') rpRender(id); else if(kind==='mz') mzRender(id); else if(kind==='as') asRender(id); else if(kind==='ac') acRender(id); else if(kind==='cd') smeRender(id); else if(kind==='dl') dleRender(id); else beamRender(id); try{ const nb=document.querySelector('.elsMD[data-els-id="'+id+'"] [data-els-md="'+CSS.escape(g)+'"]'); if(nb) nb.focus(); }catch(_){ } });
   document.addEventListener('keydown',ev=>{ const b=ev.target.closest&&ev.target.closest('[data-els-md]'); if(!b||!/^Arrow(Up|Down|Left|Right)$/.test(ev.key)) return; const all=[...b.closest('.elsMDNav').querySelectorAll('[data-els-md]')], i=all.indexOf(b), d=/Down|Right/.test(ev.key)?1:-1; ev.preventDefault(); const n=all[(i+d+all.length)%all.length]; if(n) n.focus(); });
   const DL_MD=[['Flexion','els-flexion','Flexion'],['Effort tranchant','els-tranchant','Effort tranchant'],['Appuis de rive et recouvrements','els-rive','Appuis de rive et recouvrements'],['Dalle deux sens','els-deux','Dalle deux sens'],['Poinçonnement','els-poincon','Poinçonnement'],['ELS','els-fleche','ELS et fissuration'],['Coefficients normatifs','els-norm','Coefficients normatifs']];
-  function elsBlockHtml(dp,kind,id){
+  /* Poutre (kind 'pc') : remarque 8 — phase 'amont' = paramètres de saisie (sans l'ELS), phase 'service' = vérifications en service (ELS et fissuration), affichées APRÈS le ferraillage. Sans phase : ancien bloc unique. */
+  function elsBlockHtml(dp,kind,id,phase){
    const err=(window._elsErr||{})[id];
-   const specs=ELS_SPEC.filter(sp=>(!sp.only||sp.only===kind)&&(!sp.needT||dp.sectionT===true)&&(!sp.cond||sp.cond(dp)));
-   if(kind==='pc') return '<details class="pcEls" data-els-id="'+id+'" data-els-kind="'+kind+'"'+(dp._elsOpen?' open':'')+'><summary>Paramètres avancés ELS</summary><div class="pcElsBody">'
+   const specs=ELS_SPEC.filter(sp=>(!sp.only||sp.only===kind)&&(!sp.needT||dp.sectionT===true)&&(!sp.cond||sp.cond(dp))).filter(sp=>kind!=='pc'||!phase||((phase==='service')===(sp.grp==='ELS')));
+   if(kind==='pc'&&phase==='service'){ const srvOpen=dp._elsOpenSrv===true;
+    return '<details class="pcEls" data-els-id="'+id+'" data-els-kind="pc" data-els-phase="service"'+(srvOpen?' open':'')+'><summary>Vérifications en service (ELS) — après ferraillage</summary><div class="pcElsBody">'
+     +'<p class="pcNote">Ces réglages (fissuration, flèche, fluage) s\'appliquent aux armatures réellement posées au plan de ferraillage. Valeurs par défaut affichées ; elles sont reprises dans la note de calcul.</p>'
+     +elsMenuHtml(dp,kind,id,specs,err,ELS_MD.filter(m=>m[0]==='ELS'),elsFieldHtml)+'</div></details>'; }
+   if(kind==='pc') return '<details class="pcEls" data-els-id="'+id+'" data-els-kind="'+kind+'"'+(dp._elsOpen?' open':'')+'><summary>'+(phase==='amont'?'Paramètres avancés':'Paramètres avancés ELS')+'</summary><div class="pcElsBody">'
     +'<p class="pcNote">Valeurs par défaut affichées dans les champs ; elles servent aux calculs et sont reprises dans la note de calcul. Un champ vide ou « par défaut » laisse le calcul inchangé. Choisir une section pour afficher ses paramètres.</p>'
     +elsMenuHtml(dp,kind,id,specs,err,ELS_MD,elsFieldHtml)
     +'<button type="button" class="ghost" data-els-reset="1">Rétablir les valeurs par défaut</button></div></details>';
@@ -50464,7 +50494,7 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
     const allY=[...cEls.g,...cEls.mn,...cEls.mx,...cElu.g,...cElu.mn,...cElu.mx,...cFq.mn,...cFq.mx,...cQp.mn,...cQp.mx].map(p=>p.y);
     const yDom={mn:Math.min(0,...allY), mx:Math.max(0,...allY)};
     const curves=isCR?[{pts:cur.mn,color:'#4C8FD6'},{pts:cur.mx,color:'#D9574A'}]:[{pts:cur.mn,color:'#4C8FD6'},{pts:cur.mx,color:'#D9574A'},{pts:cur.g,color:'var(--ink-soft,#999)',dash:'4,3',w:1.2}];
-    const svg=pcChartSvg(curves,title,unit,520,125,total,yDom);
+    const svg=pcChartSvg(curves,title,unit,520,125,total,yDom,pcGlobalPositions(res.spans));
     const {maxP,minP}=extrema(cur.mn.concat(cur.mx));
     let xtrm;
     if(key==='M') xtrm='M travée (max) = '+maxP.y.toFixed(1)+' '+unit+' à x = '+maxP.x.toFixed(2)+' m · M appui (min) = '+minP.y.toFixed(1)+' '+unit+' à x = '+minP.x.toFixed(2)+' m';
@@ -50478,11 +50508,12 @@ const PT_FEU_FI=[1,0.985,0.969,0.954,0.939,0.924,0.908,0.893,0.878,0.863,0.847,0
     +(isCR?'<p class="pcNote">Enveloppe sur '+res._nCases+' position(s) du convoi balayées entre x = '+res._zone.z0.toFixed(2)+' m et x = '+res._zone.z1.toFixed(2)+' m (pas '+res._pas.toFixed(2)+' m).</p>':'')
     +((!isCR&&res._hasX&&res._comb)?'<p class="pcNote" data-pc-comb="1" role="note">Combinaison déterminante à l\'ELU : moment — '+esc(pcCombLbl(res._comb.M.id,res))+' ; effort tranchant — '+esc(pcCombLbl(res._comb.V.id,res))+'. <b>À confirmer :</b> '+esc(PC_TYPE_NOTE)+'</p>':'')
     +(isCR?'<div class="pcPsiWrap">'+pcFicheBarre()+pcResultatsBloc(res,dp)+'</div>':pcResCombHtml(res,dp))
-    +chartFor('M',1,'Moments','kN·m')+chartFor('V',1,'Tranchant','kN')+chartFor('Defl',1000,'Déformée élastique non fissurée','mm')
+    +chartFor('M',1,'Moments','kN·m')+chartFor('V',1,'Tranchant','kN')+chartFor('Defl',1000,'Déformée élastique non fissurée','mm')+(isCR?'':(function(){ try{ return pcAcierChartSvg(res,dp,520,135,total,pcGlobalPositions(res.spans)); }catch(e){ console.error(e); return ''; } })())
     +'<p class="pcNote">Réactions ('+(isCR?'enveloppe':'CP→enveloppe')+') : '+Rline+'</p>'
     +(res.warnings&&res.warnings.length?'<ul class="pcWarn">'+res.warnings.map(w=>'<li>⚠ '+esc(w)+'</li>').join('')+'</ul>':'')
     +'<p class="pcNote">Longueur totale '+total.toFixed(2)+' m. Enveloppe'+(isCR?'':' (ELS ∪ ELU)')+' : M = '+env.M.abs.y.toFixed(1)+' kN·m à x = '+env.M.abs.x.toFixed(2)+' m · V = '+env.V.abs.y.toFixed(1)+' kN à x = '+env.V.abs.x.toFixed(2)+' m · flèche = '+env.Defl.abs.y.toFixed(1)+' mm à x = '+env.Defl.abs.x.toFixed(2)+' m.</p>'
     +pcFerraillageHtml(res)
+    +((!isCR&&t&&dp)?elsBlockHtml(dp,'pc',t.id,'service'):'')
     +'<div class="pcDimBox"><b>Résultat de calcul (JSON)</b>'
     +'<p class="pcNote">Un seul paramètre sur l\'ouvrage, réutilisable par un autre module : géométrie, matériau, appuis, chargement, réactions et enveloppe des efforts.</p>'
     +(rcSaved?'<p class="pcNote" style="opacity:.8">✓ Enregistré sur l\'ouvrage le '+esc(rcSaved.date)+'.</p>':'')
