@@ -16,6 +16,8 @@ const PORT=9600+Math.floor(Math.random()*300), OUT=process.env.OUT||'/tmp', ROOT
   await q.screenshot({path:OUT+'/r6-elevation-390.png',timeout:60000,clip:{x:0,y:0,width:390,height:330}});
   await q.evaluate(()=>{ const z=document.querySelector('#z'), s=z.querySelector('svg'); const h=s.getBoundingClientRect().height; z.style.height='300px'; z.style.position='relative'; s.style.transformOrigin='0 0'; s.style.transform='scale(3) translate(-2px,-'+(h*0.28)+'px)'; });
   await q.screenshot({path:OUT+'/r6-zoom-390.png',timeout:60000,clip:{x:0,y:0,width:390,height:330}});
+  await q.evaluate(()=>{ const z=document.querySelector('#z'), s=z.querySelector('svg'); s.style.transform='none'; const tx=[...s.querySelectorAll('text')].find(e=>/1er cadre/.test(e.textContent)); const zr=z.getBoundingClientRect(), tr=tx.getBoundingClientRect(); const cx=tr.left-zr.left+tr.width/2, cy=tr.top-zr.top+tr.height/2; s.style.transformOrigin='0 0'; s.style.transform='scale(2.6) translate('+(-(cx-80))+'px,'+(-(cy-40))+'px)'; s.style.transform='translate(195px,170px) scale(2.6) translate('+(-cx)+'px,'+(-cy)+'px)'; });
+  await q.screenshot({path:OUT+'/r6-cote-390.png',timeout:60000,clip:{x:0,y:0,width:390,height:330}});
  }
  await b.close(); srv.kill();
 })();

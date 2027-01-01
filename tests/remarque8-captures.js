@@ -7,12 +7,11 @@ const PORT=9600+Math.floor(Math.random()*300), OUT=process.env.OUT||'/tmp', ROOT
  await p.addInitScript(()=>{ window.PILOTAGE_PROJET={id:'TEST',nom:'TEST',type:'bureau_etudes',mrole:'admin',global:true,projets:[{id:'TEST',nom:'TEST'}]}; });
  await p.route(/supabase|jsdelivr|googleapis|gstatic/,r=>r.fulfill({status:200,contentType:'text/css',body:''})); await p.goto('http://127.0.0.1:'+PORT+'/index.html'); await p.waitForTimeout(1600);
   for(const [nom,o] of [['apres',{}]]){
-  const html=await p.evaluate(()=>{ const d=window.DIM_DATA.dimPC({}); d.travees=[{portee_m:5},{portee_m:4.5},{portee_m:4}]; d.appuis=[0,1,2,3].map(()=>({raideur_kN_m:null,blocage_rotation:false,a_cm:40})); d.poidsPropre=true; d.h_cm=50; d.b_cm=25; d.limiteH2=true; d.charges=[{type:'G',forme:'repartie',repere:'global',valeur_gauche:25},{type:'Q',forme:'repartie',repere:'global',valeur_gauche:15}]; return window.pcResHtmlTest(d); });
+  const html=await p.evaluate(()=>{ const d=window.DIM_DATA.dimPC({}); d.travees=[{portee_m:5},{portee_m:4.5},{portee_m:4}]; d.appuis=[0,1,2,3].map(()=>({raideur_kN_m:null,blocage_rotation:false,a_cm:40})); d.poidsPropre=true; d.h_cm=50; d.b_cm=25; d.limiteH2=true; d.charges=[{type:'G',forme:'repartie',repere:'global',valeur_gauche:25},{type:'Q',forme:'repartie',repere:'global',valeur_gauche:15}]; d._elsActive='ELS'; d._elsOpenSrv=true; return window.pcResHtmlTest(d); });
   const css=await p.evaluate(()=>[...document.querySelectorAll('style')].map(s=>s.textContent).join('\n'));
   const q=await ctx.newPage(); await q.setContent('<html><head><meta name="viewport" content="width=390"><style>'+css+'</style><style>body{background:#fff!important;margin:0;display:block!important}</style></head><body><div style="background:#111;color:#f2a900;font:700 11px sans-serif;padding:4px 8px;text-align:center">ESSAI · DONNÉES FACTICES · remarque 8 · 2027-01-01</div><div style="padding:4px">'+html+'</div></body></html>',{waitUntil:'domcontentloaded'});
   await q.waitForTimeout(500); await q.screenshot({path:OUT+'/r8-diagrammes-390.png',timeout:60000,fullPage:true,clip:{x:0,y:0,width:390,height:1250}});
-  await q.evaluate(()=>{ const d=document.querySelector('details.pcEls[data-els-phase="service"]'); d.open=true; d.scrollIntoView(); });
-  const bb=await (await q.$('details.pcEls[data-els-phase="service"]')).boundingBox(); await q.screenshot({path:OUT+'/r8-service-390.png',timeout:60000,fullPage:true,clip:{x:0,y:bb.y-260,width:390,height:420}});
+  const el=await q.$('details.pcEls[data-els-phase="service"]'); await el.screenshot({path:OUT+'/r8-service-raw.png',timeout:60000});
  }
  await b.close(); srv.kill();
 })();
