@@ -58,7 +58,7 @@ const SHOTS=process.env.SHOTS||'';
   const lg0=await verdict();
   const bi=await btnInfo(); ok(!!bi,L+'bouton de contrôle présent');
   if(bi){ ok(bi.h>=44&&bi.wd>=44,L+'cible tactile ≥ 44 px ('+Math.round(bi.h)+'×'+Math.round(bi.wd)+')'); ok(bi.right<=bi.vw+1,L+'bouton dans l\'écran'); ok(bi.barH>=44,L+'place réservée (≥ 44 px)');
-   ok(lg0.v.bad>0?(isRed(bi.bg)&&/pcCtrlKo/.test(bi.cls)):(isGreen(bi.bg)&&/pcCtrlOk/.test(bi.cls)),L+'couleur du bouton selon le verdict ('+bi.bg+', '+lg0.v.bad+' contrôle(s))'); }
+   ok(lg0.v.ko>0?(isRed(bi.bg)&&/pcCtrlKo/.test(bi.cls)):(lg0.v.nf>0?(!isRed(bi.bg)&&!isGreen(bi.bg)&&/pcCtrlNf/.test(bi.cls)):(isGreen(bi.bg)&&/pcCtrlOk/.test(bi.cls))),L+'couleur du bouton selon le verdict ('+bi.bg+', '+lg0.v.bad+' contrôle(s))'); }
   await noSx('page avec bouton');
   if(w===1180&&!process.env.NOPLAN){
    /* ---------- A : plan A4 chantier ---------- */
@@ -99,13 +99,13 @@ const SHOTS=process.env.SHOTS||'';
   const lg1=await verdict(); const ko1=lg1.l.filter(x=>x.etat==='ko');
   ok(lg1.l.some(x=>x.cat==='fleche'),L+'liste : contrôle de flèche présent'); ok(lg1.l.some(x=>x.cat==='enrobage'),L+'liste : contrôle d\'enrobage présent'); ok(lg1.l.some(x=>x.cat==='acier'),L+'liste : contrôle d\'acier présent');
   ok(lg1.l.every(x=>x.lib&&x.val!=null&&x.lim!=null),L+'chaque contrôle a un libellé, une valeur et une limite');
-  const b1=await btnInfo(); ok(b1&&(lg1.v.bad>0)===isRed(b1.bg),L+'bouton rouge ssi un contrôle échoue (bad='+lg1.v.bad+', '+(b1&&b1.bg)+')');
+  const b1=await btnInfo(); ok(b1&&(lg1.v.ko>0)===isRed(b1.bg),L+'bouton rouge ssi un contrôle est rouge (ko='+lg1.v.bad+', '+(b1&&b1.bg)+')');
   /* ouverture de la fenêtre */
   await p.locator('#pcResTest [data-pc-ctrl="open"]').click(); await p.waitForTimeout(300);
   const wi=await p.evaluate(()=>{ const bx=document.querySelector('#pcCtrlOv .pcCtrlBox'); if(!bx) return null; const r=bx.getBoundingClientRect(); const bt=[...bx.querySelectorAll('button')].map(x=>{ const q=x.getBoundingClientRect(); return {t:x.textContent.trim(),h:q.height,w:q.width}; });
    return {r:{l:r.left,r:r.right,t:r.top,b:r.bottom},bt,det:[...bx.querySelectorAll('details')].map(d=>d.open),rows:bx.querySelectorAll('.pcCtrlRow').length,red:bx.querySelectorAll('.pcCtrlRow.ko').length,green:bx.querySelectorAll('.pcCtrlRow.ok').length,sw:bx.scrollWidth,cw:bx.clientWidth,eye:/👁|🖼/.test(bx.textContent)}; });
   ok(!!wi,L+'fenêtre des contrôles ouverte'); if(process.env.DBG) console.log(JSON.stringify(wi)); if(wi){
-   ok(wi.det.length===2&&wi.det.every(o=>!o),L+'listes repliées par défaut'); ok(wi.rows===lg1.l.length,L+'une ligne par contrôle ('+wi.rows+'/'+lg1.l.length+')'); ok(wi.red===lg1.l.filter(x=>x.etat!=='ok').length&&wi.green===lg1.v.ok,L+'listes rouge / vert cohérentes');
+   ok(wi.det.length===(lg1.v.nf>0?3:2)&&wi.det.every(o=>!o),L+'listes repliées par défaut (rouge, non vérifié s\'il y en a, vert)'); ok(wi.rows===lg1.l.length,L+'une ligne par contrôle ('+wi.rows+'/'+lg1.l.length+')'); ok(wi.red===lg1.l.filter(x=>x.etat==='ko').length&&wi.green===lg1.v.ok,L+'listes rouge / vert cohérentes');
    ok(wi.bt.every(q=>q.h>=44&&q.w>=44),L+'boutons de la fenêtre ≥ 44 px'); for(const t of ['+ aciers','Recalculer','+ enrobage','↓ Ø barres','Annuler la dernière action','Fermer','Tout déplier','Tout replier']) ok(wi.bt.some(q=>q.t===t),L+'bouton « '+t+' »');
    ok(wi.r.l>=-1&&wi.r.r<=w+1&&wi.sw<=wi.cw+1,L+'fenêtre sans débordement'); ok(!wi.eye,L+'pas d\'icône œil'); }
   await p.evaluate(()=>document.querySelector('#pcCtrlOv [data-pc-ctrl="all1"]').click()); await p.waitForTimeout(100);
@@ -118,6 +118,8 @@ const SHOTS=process.env.SHOTS||'';
    if(SHOTS&&th&&w===390){ fs.mkdirSync(SHOTS,{recursive:true}); await p.screenshot({path:path.join(SHOTS,'remarque7-390-'+th+'.png')}); }
    const T='['+(th||'défaut')+'] '+L;
    ok(isR(rgb(cc.gk)),T+'titre « À corriger » rouge ('+cc.gk+')'); ok(isG(rgb(cc.gv)),T+'titre « Vérifié » vert ('+cc.gv+')');
+   { const cnt=await p.evaluate(()=>{ const q=s=>document.querySelector(s), n=s=>document.querySelectorAll(s).length, v=(q('.pcCtrlVerdict')||{}).textContent||'', bt=(q('[data-pc-ctrl="open"]')||{}).textContent||''; const num=(re,x)=>{ const m=re.exec(x); return m?+m[1]:0; }; return {vKo:num(/(\d+)\s*rouge/,v),vNf:num(/(\d+)\s*non vérifié/,v),vOk:num(/(\d+)\s*vert/,v),lKo:n('li.pcCtrlRow.ko'),lNf:n('li.pcCtrlRow.nf'),lOk:n('li.pcCtrlRow.ok'),bKo:num(/à corriger · (\d+)/,bt),bNf:num(/(\d+)\s*non vérifié|non vérifié · (\d+)/,bt)}; });
+    ok(cnt.vKo===cnt.lKo&&cnt.vNf===cnt.lNf&&cnt.vOk===cnt.lOk,T+'comptes identiques : en-tête '+cnt.vKo+'/'+cnt.vNf+'/'+cnt.vOk+' = listes '+cnt.lKo+'/'+cnt.lNf+'/'+cnt.lOk); ok(cnt.bKo===cnt.lKo||cnt.lKo===0,T+'pastille : nombre rouge = liste rouge ('+cnt.bKo+' / '+cnt.lKo+')'); }
    ok(rgb(cc.rk)[0]>rgb(cc.rk)[1]&&rgb(cc.rk)[3]>0,T+'fond du contrôle rouge teinté ('+cc.rk+')'); ok(rgb(cc.rv)[1]>rgb(cc.rv)[0]&&rgb(cc.rv)[3]>0,T+'fond du contrôle vert teinté ('+cc.rv+')');
    ok(isR(rgb(cc.dk))&&isG(rgb(cc.dv)),T+'pastilles pleines rouge / verte'); ok(isR(rgb(cc.vk)),T+'valeur à corriger en rouge ('+cc.vk+')'); ok(isR(rgb(cc.ck))&&isG(rgb(cc.cv)),T+'compteurs rouge / vert ('+cc.ck+' / '+cc.cv+')');
    ok(cc.sk==='✕'&&cc.sv==='✓',T+'symboles ✕ / ✓');
@@ -143,7 +145,7 @@ const SHOTS=process.env.SHOTS||'';
   await click('close'); ok(!(await p.evaluate(()=>!!document.getElementById('pcCtrlOv'))),L+'« Fermer » ferme la fenêtre'); await noSx('fenêtre fermée');
   /* tout vérifié → vert : la liste ne doit plus compter aucun contrôle rouge */
   await p.evaluate(()=>{ const t=state.tasks[0], dp=t.dimPC, res=dp.resultats; res.ferraillage.verifs.forEach(v=>{ if(v.etat==='ko'||v.etat==='nf') v.etat='ok'; }); if(res.plan){ res.plan.nonCalcules=[]; res.plan.avertissements=[]; } dp.enrobage_cm=Math.max(+dp.enrobage_cm||3,4); document.getElementById('pcResTest').innerHTML=window.pcResultatsTest(res,dp,t); });
-  const lg2=await verdict(), b2=await btnInfo(); ok(b2&&(lg2.v.bad===0?isGreen(b2.bg):isRed(b2.bg)),L+'bouton vert quand tout est vérifié (bad='+lg2.v.bad+', '+(b2&&b2.bg)+')'); if(b2&&b1) ok(Math.abs(b2.barH-b1.barH)<1,L+'aucun décalage de mise en page rouge → vert ('+Math.round(b1.barH)+' → '+Math.round(b2.barH)+')');
+  const lg2=await verdict(), b2=await btnInfo(); ok(b2&&(lg2.v.bad===0?isGreen(b2.bg):(lg2.v.ko>0?isRed(b2.bg):!isRed(b2.bg))),L+'bouton vert quand tout est vérifié (bad='+lg2.v.bad+', '+(b2&&b2.bg)+')'); if(b2&&b1) ok(Math.abs(b2.barH-b1.barH)<1,L+'aucun décalage de mise en page rouge → vert ('+Math.round(b1.barH)+' → '+Math.round(b2.barH)+')');
   }
   ok(!errs.length,L+'aucune erreur JS : '+errs.slice(0,2).join(' | '));
   await ctx.close();
