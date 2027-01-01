@@ -22,7 +22,7 @@ const PORT=9900+Math.floor(Math.random()*90), ROOT=path.join(__dirname,'..');
   ok(R.phases.includes('service'),'bloc « Vérifications en service » présent après le ferraillage : '+JSON.stringify(R.phases));
   ok(R.htmlIdx.srv>R.htmlIdx.fer&&R.htmlIdx.fer>=0,'bloc ELS placé après le ferraillage');
   const E=await p.evaluate(()=>{ const d=window.DIM_DATA.dimPC({}); return {am:window.elsBlockTest(d,'amont'),sv:window.elsBlockTest(d,'service')}; });
-  ok(/ELS et fissuration/.test(E.sv)&&!/Aciers autorisés|Effort tranchant/.test(E.sv),'bloc en service : seulement « ELS et fissuration »');
+  ok(/Fatigue du béton : non vérifiée/.test(E.sv),'mention « Fatigue du béton : non vérifiée » dans le bloc en service'); ok(/ELS et fissuration/.test(E.sv)&&!/Aciers autorisés|Effort tranchant/.test(E.sv),'bloc en service : seulement « ELS et fissuration »');
   ok(!/ELS et fissuration/.test(E.am)&&/Aciers autorisés/.test(E.am)&&/Effort tranchant/.test(E.am),'saisie amont : plus d\'ELS, aciers autorisés et tranchant conservés');
   ok(/<summary>Paramètres avancés<\/summary>/.test(E.am),'titre amont : « Paramètres avancés » (sans ELS)');
   ok(errs.length===0,'aucune erreur JavaScript : '+errs.join(' ; '));
