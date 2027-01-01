@@ -278,7 +278,8 @@ html[data-theme="sombre"] #pgAuth .bh .bh-essai .es-choix{border-color:#FFC400}h
 <p class="rv" style="margin: 22px 0 0; font-size: 19px; line-height: 1.6; color: var(--soft)">Laissez vos coordonnées : nous vous recontactons pour vous présenter la plateforme.</p>
 </div>
 <form data-bh-demo class="rv" style="flex: 1 1 460px; min-width: 0; background: var(--tint); border-radius: 24px; padding: 36px; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 18px">
-<label for="bh-nom" style="display: flex; flex-direction: column; gap: 8px; font-size: 15px; font-weight: 600">Nom et prénom<input id="bh-nom" name="nom" autocomplete="name" maxlength="60" required type="text" style="width: 100%; box-sizing: border-box; padding: 15px 16px; border: 1.5px solid var(--line2); border-radius: 12px; font-size: 16px; font-family: inherit; color: var(--ink); background: var(--bg)"></label>
+<label for="bh-prenom" style="display: flex; flex-direction: column; gap: 8px; font-size: 15px; font-weight: 600">Prénom<input id="bh-prenom" name="prenom" autocomplete="given-name" maxlength="40" required type="text" style="width: 100%; box-sizing: border-box; padding: 15px 16px; border: 1.5px solid var(--line2); border-radius: 12px; font-size: 16px; font-family: inherit; color: var(--ink); background: var(--bg)"></label>
+<label for="bh-nom" style="display: flex; flex-direction: column; gap: 8px; font-size: 15px; font-weight: 600">Nom<input id="bh-nom" name="nom" autocomplete="family-name" maxlength="40" required type="text" style="width: 100%; box-sizing: border-box; padding: 15px 16px; border: 1.5px solid var(--line2); border-radius: 12px; font-size: 16px; font-family: inherit; color: var(--ink); background: var(--bg)"></label>
 <label for="bh-entreprise" style="display: flex; flex-direction: column; gap: 8px; font-size: 15px; font-weight: 600">Entreprise<input id="bh-entreprise" name="entreprise" autocomplete="organization" maxlength="60" type="text" style="width: 100%; box-sizing: border-box; padding: 15px 16px; border: 1.5px solid var(--line2); border-radius: 12px; font-size: 16px; font-family: inherit; color: var(--ink); background: var(--bg)"></label>
 <label for="bh-metier" style="display: flex; flex-direction: column; gap: 8px; font-size: 15px; font-weight: 600">Votre métier<select id="bh-metier" name="type" style="width: 100%; box-sizing: border-box; padding: 15px 16px; border: 1.5px solid var(--line2); border-radius: 12px; font-size: 16px; font-family: inherit; color: var(--ink); background: var(--bg)"><option value="entreprise_generale">Entreprise générale, conduite de travaux</option><option value="bureau_etudes">Bureau d'études structure</option><option value="nettoyage">Société de nettoyage</option></select></label>
 <label for="bh-tel" style="display: flex; flex-direction: column; gap: 8px; font-size: 15px; font-weight: 600">Téléphone<input id="bh-tel" name="telephone" autocomplete="tel" maxlength="40" type="tel" style="width: 100%; box-sizing: border-box; padding: 15px 16px; border: 1.5px solid var(--line2); border-radius: 12px; font-size: 16px; font-family: inherit; color: var(--ink); background: var(--bg)"></label>
@@ -308,7 +309,8 @@ html[data-theme="sombre"] #pgAuth .bh .bh-essai .es-choix{border-color:#FFC400}h
 <button type="button" class="es-choix" data-bh="essai-metier" data-v="bureau_etudes">Bureau d’études structure</button>
 <button type="button" class="es-choix" data-bh="essai-metier" data-v="nettoyage">Société de nettoyage</button></div>
 <div class="es-2" hidden>
-<label>Nom et prénom<input name="nom" autocomplete="name" maxlength="60" required></label>
+<label>Prénom<input name="prenom" autocomplete="given-name" maxlength="40" required></label>
+<label>Nom<input name="nom" autocomplete="family-name" maxlength="40" required></label>
 <label>Entreprise<input name="entreprise" autocomplete="organization" maxlength="60"></label>
 <label>E-mail professionnel<input name="email" type="email" autocomplete="email" maxlength="160" required></label>
 <label>Téléphone<input name="telephone" type="tel" autocomplete="tel" maxlength="40"></label>
@@ -336,7 +338,7 @@ html[data-theme="sombre"] #pgAuth .bh .bh-essai .es-choix{border-color:#FFC400}h
   function etape(bh,n){
     const w=bh.querySelector('.bh-essai');
     w.querySelector('.es-1').hidden=n!==1; w.querySelector('.es-2').hidden=n!==2; w.querySelector('.es-etape').textContent='Étape '+n+' sur 2';
-    w.querySelector(n===1?'.es-choix':'[name=nom]').focus();
+    w.querySelector(n===1?'.es-choix':'[name=prenom]').focus();
   }
   let retour=null;
   function essai(bh,ouvert){

@@ -96,8 +96,8 @@
             ev.preventDefault(); const f = new FormData(fm), bt = fm.querySelector('button[type=submit]'), m = fm.querySelector('.bh-msg'), v = k=>String(f.get(k)||'').trim();
             bt.disabled = true; m.className = 'bh-msg'; m.textContent = T('Envoi…');
             try{
-              const nom = [v('nom'), v('entreprise')].filter(Boolean).join(' · ');
-              const r = await fetch(cfg.url+'/functions/v1/acces', {method:'POST', headers:{'Content-Type':'application/json', apikey:cfg.anonKey, Authorization:'Bearer '+cfg.anonKey}, body:JSON.stringify({action:'demande', email:v('email'), telephone:v('telephone'), nom, type:v('type'), origine, redirectTo:location.origin+location.pathname})});
+              const nom = [[v('prenom'), v('nom')].filter(Boolean).join(' '), v('entreprise')].filter(Boolean).join(' · ');   /* « nom » garde tout : le serveur actuel n'enregistre que ce champ ; prenom, nom_famille et entreprise sont envoyés à part pour la suite */
+              const r = await fetch(cfg.url+'/functions/v1/acces', {method:'POST', headers:{'Content-Type':'application/json', apikey:cfg.anonKey, Authorization:'Bearer '+cfg.anonKey}, body:JSON.stringify({action:'demande', email:v('email'), telephone:v('telephone'), nom, prenom:v('prenom'), nom_famille:v('nom'), entreprise:v('entreprise'), type:v('type'), origine, redirectTo:location.origin+location.pathname})});
               const j = await r.json().catch(()=>({})); if(!r.ok || j.error) throw new Error(j.error||'Envoi impossible');
               m.textContent = j.existe ? 'Un compte existe déjà avec cette adresse : connectez-vous.' : 'Votre demande a été envoyée. Merci, nous vous recontactons.'; if(!j.existe) fm.reset();
             }catch(e){ m.className = 'bh-msg ko'; m.textContent = e.message||'Envoi impossible'; }
