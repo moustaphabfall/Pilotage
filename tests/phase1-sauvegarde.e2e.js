@@ -13,6 +13,9 @@ const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
  await p.evaluate(()=>{ state.niveaux=['RDC','R+1']; state.tasks=[]; for(let i=0;i<50;i++) state.tasks.push({id:'T-'+i,quoi:'Ouvrage '+i,niveau:'RDC',etat:'afaire',pct:0,historique:[]});
   ['consultations','lotsProjet','budget','situations','notes','reserves'].forEach((k,i)=>{ if(!(k in state)) state[k]=i%2?{a:i}:[{id:'x'+i}]; }); state.zonesChantier=[{id:'Z1',nom:'Hall',niveau:'RDC'}];
   window.__alertes=[]; window.miniAlert=m=>{ window.__alertes.push(String(m)); }; window.__conf=[]; window.miniConfirm=(m,cb)=>{ window.__conf.push({m:String(m),cb:cb}); }; });
+ /* l'application normalise son état (effectifs, signatures) 1 à 2 s après une modification : on attend que deux sommes à 400 ms d'intervalle soient identiques avant tout instantané « avant » */
+ const stabiliser=async()=>{ await p.evaluate(()=>{ try{ renderAll(); }catch(e){} }); await p.waitForTimeout(600); let prev=null; for(let i=0;i<12;i++){ const v=await p.evaluate(()=>{ persistFlush(); return pgSomme(pgCanon(state)); }); if(v===prev) return v; prev=v; await p.waitForTimeout(400); } return prev; };
+ await stabiliser();
  const nbCles=await p.evaluate(()=>Object.keys(state).length); ok(nbCles>=56,'au moins 56 clés dans l’état de test ('+nbCles+')'); console.log('clés de l’état de test : '+nbCles);
  const base=await p.evaluate(()=>{ persistFlush(); return {s:pgSomme(pgCanon(state)),ls:localStorage.getItem('pilotage_state'),t:state.tasks.length}; });
  /* ---- S3/S4 : export avec preuve ---- */
@@ -29,13 +32,13 @@ const ok=(c,m)=>{ n++; if(!c){ bad++; console.error('ECHEC : '+m); } };
  /* le projet courant doit exister pour le test « autre projet » */
  autre._export.projet='AUTRE-PROJET';
  for(const [nom,txt] of fichiers){
-  await p.waitForTimeout(500); const av=await p.evaluate(()=>{ window.__alertes.length=0; persistFlush(); return {s:pgSomme(pgCanon(state)),ls:localStorage.getItem('pilotage_state')}; });
+  await stabiliser(); const av=await p.evaluate(()=>{ window.__alertes.length=0; persistFlush(); return {s:pgSomme(pgCanon(state)),ls:localStorage.getItem('pilotage_state')}; });
   await p.setInputFiles('#importInput',{name:nom,mimeType:'application/json',buffer:Buffer.from(txt,'utf8')}); await p.waitForTimeout(400);
   const r=await p.evaluate(()=>({t:state.tasks.length,s:pgSomme(pgCanon(state)),ls:localStorage.getItem('pilotage_state'),al:window.__alertes.join('|'),cf:window.__conf.length}));
   ok(r.t===50&&r.s===av.s&&r.ls===av.ls,'S2 '+nom+' : 0 effacement (ouvrages '+r.t+', état identique '+(r.s===av.s)+', stockage local identique '+(r.ls===av.ls)+')'); ok(/rien n’a été modifié/.test(r.al),'S2 '+nom+' : message clair « '+r.al.slice(0,90)+' »'); ok(r.cf===0,'S2 '+nom+' : pas de confirmation proposée');
  }
  /* ---- S2 : fichier valide mais avec moins de données → confirmation ; annuler = 0 effacement ---- */
- const moins=JSON.parse(ex.t); delete moins._export; moins.tasks=[]; const avantMoins=await p.evaluate(()=>{ persistFlush(); return pgSomme(pgCanon(state)); });
+ const moins=JSON.parse(ex.t); delete moins._export; moins.tasks=[]; await stabiliser(); const avantMoins=await p.evaluate(()=>{ persistFlush(); return pgSomme(pgCanon(state)); });
  await p.setInputFiles('#importInput',{name:'moins.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(moins))}); await p.waitForTimeout(400);
  let r=await p.evaluate(()=>({cf:window.__conf.length,m:(window.__conf[0]||{}).m,t:state.tasks.length}));
  ok(r.cf===1&&/tasks : 50 → 0/.test(r.m)&&r.t===50,'S2 : fichier plus pauvre → confirmation avec les chiffres, rien changé avant réponse ('+r.m+')');
