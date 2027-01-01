@@ -16,7 +16,7 @@ const PORT=9300+Math.floor(Math.random()*300), ROOT=path.join(__dirname,'..');
   d.poidsPropre=true; d.h_cm=30; d.b_cm=25; d.limiteH2=true; d.charges=[{type:'G',forme:'repartie',repere:'global',valeur_gauche:25},{type:'Q',forme:'repartie',repere:'global',valeur_gauche:15}];
   Object.assign(d,ex||{}); const r=window.pcComputeTest(d); const P=window.ferraillagePoutrePlan(r,d); const ph=[];
   P.travees.forEach(t=>{ (t.litInf||[]).forEach(q=>{ if(q&&q.diam) ph.push(q.diam); }); });
-  return {appuisW:P.appuisDessin.map(a=>a.w),parAppui:P.parametres.appui,pas1:P.travees.map(t=>t.cadres&&t.cadres.pas1_mm),leff:r.leff||null,phis:ph,warn:(P.avertissements||[]).join('|'),z0:P.travees[0].cadres&&P.travees[0].cadres.zones[0]}; },extra);
+  return {appuisW:P.appuisDessin.map(a=>a.w),parAppui:P.parametres.appui,pas1:P.travees.map(t=>t.cadres&&t.cadres.pas1_mm),leff0:(r.spans||[])[0],phis:ph,warn:(P.avertissements||[]).join('|'),z0:P.travees[0].cadres&&P.travees[0].cadres.zones[0]}; },extra);
  try{
   const A=await run({});
   ok(A.appuisW.every(w=>w===40),'appui dessiné = 40 cm (h = 30 cm) : '+JSON.stringify(A.appuisW));
@@ -27,6 +27,13 @@ const PORT=9300+Math.floor(Math.random()*300), ROOT=path.join(__dirname,'..');
   const D=await run({phiMinLong_mm:10,phiMaxLong_mm:10,litsMax:1,barresParLitMax:2,charges:[{type:'G',forme:'repartie',repere:'global',valeur_gauche:80},{type:'Q',forme:'repartie',repere:'global',valeur_gauche:40}]});
   ok(/limites d'acier saisies/.test(D.warn),'limites trop serrées : avertissement explicite : '+D.warn);
   ok(D.phis.every(q=>q===10),'aucun Ø hors limites même en échec : '+JSON.stringify(D.phis));
+  /* BAEL : le code existant (origine main v639) prend la distance entre axes SANS limite min(a ; h) — écart signalé à la coordination, non modifié ici */
+  for(const norme of ['ec2']){
+   const r1=await run({normeLeff:norme,h_cm:30,travees:[{portee_m:3}],appuis:[0,1].map(()=>({raideur_kN_m:null,blocage_rotation:false,a_cm:40}))});
+   const r2=await run({normeLeff:norme,h_cm:30,travees:[{portee_m:3}],appuis:[0,1].map(()=>({raideur_kN_m:null,blocage_rotation:false,a_cm:20}))});
+   ok(Math.abs(r1.leff0-3.3)<1e-6,'Leff utilise min(a ; h) ['+norme+'] : a = 40, h = 30 → appui pris à 30 : Leff = 3,30 m (obtenu '+r1.leff0+')');
+   ok(Math.abs(r2.leff0-3.2)<1e-6,'Leff utilise min(a ; h) ['+norme+'] : a = 20, h = 30 → appui pris à 20 : Leff = 3,20 m (obtenu '+r2.leff0+')');
+  }
   ok(errs.length===0,'aucune erreur JavaScript : '+errs.join(' ; '));
  }catch(e){ ok(false,'exception : '+e.message); }
  await b.close(); srv.kill(); console.log(bad?'ÉCHECS : '+bad+' / '+n:'OK : '+n+' contrôles'); process.exit(bad?1:0);
