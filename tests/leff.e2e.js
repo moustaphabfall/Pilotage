@@ -93,7 +93,7 @@ const ANCIENNES=[
   ok(await p.evaluate(()=>{ const l=document.querySelector('#modalBody .pcLfList'); return !!l&&!l.querySelector('.pcLfBody'); }),L+'bloc leff replié par défaut');
   await p.evaluate(()=>{ document.querySelector('#modalBody [data-pc-act="lfAll"][data-pc-open="1"]').click(); }); await p.waitForTimeout(300);
   ok(await p.evaluate(()=>/aria-checked="true"/.test(document.querySelector('#modalBody .pcLfLim').outerHTML)),L+'bouton « Limiter à h/2 » allumé par défaut');
-  ok(await p.evaluate(()=>document.querySelectorAll('#modalBody .pcLfList .pcLfBody').length===5&&document.querySelectorAll('#modalBody .pcLfList .pcLfClose').length===5),L+'Tout déplier : 5 blocs avec « Fermer » (remarque 1 : norme, appuis, entretoises, travées, comment)');
+  ok(await p.evaluate(()=>document.querySelectorAll('#modalBody .pcLfList .pcLfBody').length===7&&document.querySelectorAll('#modalBody .pcLfList .pcLfClose').length===7),L+'Tout déplier : 5 blocs avec « Fermer » (remarque 1 : norme, appuis, entretoises, travées, comment)');
   ok(await p.evaluate(()=>/Limiter à h\/2 \(Eurocode 2\)/.test(document.querySelector('#modalBody .pcLfList').textContent)&&/Comment c.est calculé/.test(document.querySelector('#modalBody .pcLfList').textContent)&&/à valider par l.ingénieur/.test(document.querySelector('#modalBody .pcLfList').textContent)),L+'libellés : bouton limite, encart, mention ingénieur');
   await p.evaluate(()=>{ document.querySelector('#modalBody [data-pc-act="lfLim"]').click(); }); await p.waitForTimeout(300);
   ok(await p.evaluate(()=>state.tasks[0].dimPC.limiteH2===false),L+'bouton : limite désactivée explicitement');
@@ -202,9 +202,9 @@ const ANCIENNES=[
   ok(['a = 30 cm','a = 50 cm','a = 24 cm'].every(x=>plM.indexOf(x)>=0)&&plM.indexOf('a = 30 cm')<plM.indexOf('a = 50 cm')&&plM.indexOf('a = 50 cm')<plM.indexOf('a = 24 cm'),L+'plan 2 travées : étiquettes 30 / 50 / 24 par appui, appui intermédiaire compris ('+planTxt(plM).join('|')+')');
   /* limite h/2 : h = 40, a = 50 -> largeur 40 */
   await prep({travees:[3],a:[50,50],h:40,lim:true,charges:[G('global','G','repartie',10)]}); await calculer(); let plL=await planDoc();
-  ok(planTxt(plL).length>0&&planTxt(plL).every(x=>x==='a = 40 cm'),L+'plan avec limite h/2 : a = 40 cm (min(a ; h)) ('+planTxt(plL).join('|')+')');
+  ok(planTxt(plL).length>0&&planTxt(plL).every(x=>x==='a = 50 cm'),L+'plan avec limite h/2 : a = 50 cm dessiné tel que saisi (remarque 3 ; le calcul garde min(a ; h)) ('+planTxt(plL).join('|')+')');
   await prep({def:true,travees:[3],a:[50,50],h:40,charges:[G('global','G','repartie',10)]}); await calculer(); const plD=await planDoc(); const sD=await etat();
-  ok(planTxt(plD).length>0&&planTxt(plD).every(x=>x==='a = 40 cm'),L+'plan par défaut (limite active) : a = 40 cm ('+planTxt(plD).join('|')+')'); ok(sD.spans&&near(sD.spans[0],3.4),L+'calcul par défaut : portée 3,40 m (obtenu '+(sD.spans||[]).join(';')+')');
+  ok(planTxt(plD).length>0&&planTxt(plD).every(x=>x==='a = 50 cm'),L+'plan par défaut (limite active) : a = 50 cm dessiné tel que saisi ('+planTxt(plD).join('|')+')'); ok(sD.spans&&near(sD.spans[0],3.4),L+'calcul par défaut : portée 3,40 m (obtenu '+(sD.spans||[]).join(';')+')');
   /* ancrage et effort tranchant cohérents : appui plus long => place d'ancrage plus grande, effort à la face plus petit */
   const calcPlan=(a)=>p.evaluate(a=>{ const dp=JSON.parse(JSON.stringify(state.tasks[0].dimPC)); dp.appuis.forEach(x=>{ x.a_cm=a; }); dp.limiteH2=false; try{ const pl=window.ferraillagePoutrePlan(dp.resultats,dp); return {a:pl.appuisDessin.map(x=>x.w),hyp:(pl.hypotheses||[]).filter(x=>/Appuis/.test(x)).join(' ').slice(0,200),anc:JSON.stringify(pl.travees).length}; }catch(e){ return {err:e.message}; } },a);
   const c20=await calcPlan(20), c50=await calcPlan(50);

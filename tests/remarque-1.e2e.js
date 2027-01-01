@@ -67,10 +67,10 @@ const G=(rep,type,forme,vg,extra)=>Object.assign({type:type||'G',forme:forme||'r
   for(const [i,v] of [[0,50],[1,50],[2,50]]){ const sel='#modalBody .pcBeamDraw input[data-pc-i="appuis.'+i+'.a_cm"]'; await p.fill(sel,String(v)); await p.dispatchEvent(sel,'change'); await p.waitForTimeout(300); }
   ok(await p.evaluate(()=>state.tasks[0].dimPC.appuis.map(a=>a.a_cm).join(',')==='50,50,50'),L+'a0, a1, a2 saisis sur le schéma');
   /* dans le formulaire (liste repliée par défaut, « Tout déplier / Tout replier » conservés) */
-  ok(await p.evaluate(()=>[...document.querySelectorAll('#modalBody .pcLfHd')].length===5&&[...document.querySelectorAll('#modalBody .pcLfHd')].every(b=>b.getAttribute('aria-expanded')==='false')),L+'cinq blocs, tous repliés par défaut');
+  ok(await p.evaluate(()=>[...document.querySelectorAll('#modalBody .pcLfHd')].length===7&&[...document.querySelectorAll('#modalBody .pcLfHd')].every(b=>b.getAttribute('aria-expanded')==='false')),L+'sept blocs, tous repliés par défaut');
   ok(await p.evaluate(()=>!!document.querySelector('#modalBody [data-pc-act="lfAll"][data-pc-open="1"]')&&!!document.querySelector('#modalBody [data-pc-act="lfAll"][data-pc-open="0"]')),L+'Tout déplier / Tout replier conservés');
   await p.evaluate(()=>document.querySelector('#modalBody [data-pc-act="lfAll"][data-pc-open="1"]').click()); await p.waitForTimeout(250);
-  ok(await p.evaluate(()=>[...document.querySelectorAll('#modalBody .pcLfHd')].every(b=>b.getAttribute('aria-expanded')==='true')),L+'Tout déplier ouvre les cinq blocs');
+  ok(await p.evaluate(()=>[...document.querySelectorAll('#modalBody .pcLfHd')].every(b=>b.getAttribute('aria-expanded')==='true')),L+'Tout déplier ouvre les sept blocs');
   ok(await p.evaluate(()=>[...document.querySelectorAll('#modalBody .pcLfBody')].every(b=>/Fermer/.test(b.textContent)&&!!b.querySelector('.pcLfClose'))),L+'« Fermer » sur chaque bloc');
   let T=await lfText(); ok(/a0 · largeur de l’appui 0/.test(T)&&/a1 · largeur/.test(T)&&/a2 · largeur/.test(T),L+'formulaire : a0, a1, a2 nommés'); ok(!/a1 de la travée|a2 de la travée/.test(T),L+'anciens noms locaux a1/a2 de travée supprimés');
   await noOverflow('liste dépliée'); await targets('#modalBody .pcLfList .pcLfNorm, #modalBody .pcLfList select, #modalBody .pcLfList input[type=number], #modalBody .pcLfList .pcLfHd, #modalBody .pcLfList .pcLfClose','liste dépliée');
