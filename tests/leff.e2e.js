@@ -202,9 +202,9 @@ const ANCIENNES=[
   ok(['a = 30 cm','a = 50 cm','a = 24 cm'].every(x=>plM.indexOf(x)>=0)&&plM.indexOf('a = 30 cm')<plM.indexOf('a = 50 cm')&&plM.indexOf('a = 50 cm')<plM.indexOf('a = 24 cm'),L+'plan 2 travées : étiquettes 30 / 50 / 24 par appui, appui intermédiaire compris ('+planTxt(plM).join('|')+')');
   /* limite h/2 : h = 40, a = 50 -> largeur 40 */
   await prep({travees:[3],a:[50,50],h:40,lim:true,charges:[G('global','G','repartie',10)]}); await calculer(); let plL=await planDoc();
-  ok(planTxt(plL).length>0&&planTxt(plL).every(x=>x==='a = 40 cm'),L+'plan avec limite h/2 : a = 40 cm (min(a ; h)) ('+planTxt(plL).join('|')+')');
+  ok(planTxt(plL).length>0&&planTxt(plL).every(x=>x==='a = 50 cm'),L+'plan avec limite h/2 : a réel = 50 cm saisi (remarque 6 : la limite h/2 ne concerne que Leff) ('+planTxt(plL).join('|')+')');
   await prep({def:true,travees:[3],a:[50,50],h:40,charges:[G('global','G','repartie',10)]}); await calculer(); const plD=await planDoc(); const sD=await etat();
-  ok(planTxt(plD).length>0&&planTxt(plD).every(x=>x==='a = 40 cm'),L+'plan par défaut (limite active) : a = 40 cm ('+planTxt(plD).join('|')+')'); ok(sD.spans&&near(sD.spans[0],3.4),L+'calcul par défaut : portée 3,40 m (obtenu '+(sD.spans||[]).join(';')+')');
+  ok(planTxt(plD).length>0&&planTxt(plD).every(x=>x==='a = 50 cm'),L+'plan par défaut (limite active) : a réel = 50 cm ('+planTxt(plD).join('|')+')'); ok(sD.spans&&near(sD.spans[0],3.4),L+'calcul par défaut : portée 3,40 m (obtenu '+(sD.spans||[]).join(';')+')');
   /* ancrage et effort tranchant cohérents : appui plus long => place d'ancrage plus grande, effort à la face plus petit */
   const calcPlan=(a)=>p.evaluate(a=>{ const dp=JSON.parse(JSON.stringify(state.tasks[0].dimPC)); dp.appuis.forEach(x=>{ x.a_cm=a; }); dp.limiteH2=false; try{ const pl=window.ferraillagePoutrePlan(dp.resultats,dp); return {a:pl.appuisDessin.map(x=>x.w),hyp:(pl.hypotheses||[]).filter(x=>/Appuis/.test(x)).join(' ').slice(0,200),anc:JSON.stringify(pl.travees).length}; }catch(e){ return {err:e.message}; } },a);
   const c20=await calcPlan(20), c50=await calcPlan(50);
